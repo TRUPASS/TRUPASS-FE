@@ -1,4 +1,5 @@
 import type { Combination, SearchVersion } from '@/shared/api/queries/searches';
+import { offerFlightsOf } from '@/mocks/fixtures/offers';
 import { requestRows, summaryOf } from './searchResult';
 
 const version = (change: Partial<SearchVersion> = {}): SearchVersion => ({
@@ -127,5 +128,25 @@ describe('선택한 조합 매핑', () => {
     const withAddon = summaryOf(combination({ addonAmount: 30000 })).sum.lines;
     expect(withAddon.at(-1)).toMatchObject({ k: '추가', p: 30000 });
     expect(summaryOf(combination()).pax).toBe('2명');
+  });
+
+  it('고른 추가 선택은 예시 화면 순서대로 둔다: 항공권 · 수하물 · 숙소 · 조식 (설명은 결과 목록에서)', () => {
+    const flights = offerFlightsOf({ versionNo: 1 });
+    const c = combination({
+      addons: [
+        { addonId: 951, kind: 'BREAKFAST', name: '조식 추가', amount: 48000 },
+        { addonId: 901, kind: 'BAGGAGE', name: '위탁 수하물 추가', amount: 44000 },
+      ],
+      addonAmount: 92000,
+      totalAmount: 1001000,
+    });
+    const { lines, total } = summaryOf(c, 2, flights).sum;
+    expect(lines.map((l) => [l.k, l.t, l.s, l.p])).toEqual([
+      ['항공권', '대한항공 KE 703 / KE 704', '이코노미, 성인 2명 왕복', 596400],
+      ['수하물', '위탁 수하물 추가', '성인 2명 왕복', 44000],
+      ['숙소', '우에노 스테이 인', '스탠다드 더블, 3박, 조식 불포함', 312600],
+      ['조식', '조식 추가', '2인 3박', 48000],
+    ]);
+    expect(total).toBe(1001000);
   });
 });

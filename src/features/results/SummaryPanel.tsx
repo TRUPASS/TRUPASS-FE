@@ -32,6 +32,8 @@ interface SummaryPanelProps {
   backTo?: string;
   /** 다음 단계에서 하는 일 */
   foot: string;
+  /** 고른 것을 서버에 보내는 중 (API 화면) */
+  busy?: boolean;
 }
 
 /** 오른쪽: 선택한 조합. 고른 항공권 · 숙소 · 추가 선택과 합계, 예산 대비 여유를 보여 준다. 금액은 받은 그대로 보여 준다. */
@@ -47,9 +49,10 @@ export function SummaryPanel({
   back,
   backTo,
   foot,
+  busy,
 }: SummaryPanelProps) {
   return (
-    <section className="pnl sum" aria-label="선택한 조합">
+    <section className="pnl sum" aria-label="선택한 조합" aria-busy={busy || undefined}>
       <div className="pnl-h jb">
         <h2 className="t-h3">선택한 조합</h2>
         <span className="t-xs c3 num">{ver}</span>
@@ -60,7 +63,7 @@ export function SummaryPanel({
         </p>
         <div>
           {sum.lines.map((l, i) => (
-            <div key={l.k} className={cx('sl', i === 0 && 'first')}>
+            <div key={`${i}-${l.k}`} className={cx('sl', i === 0 && 'first')}>
               <span className="k">{l.k}</span>
               <div className="g2 grow">
                 <span className="t-sm w5">{l.t}</span>

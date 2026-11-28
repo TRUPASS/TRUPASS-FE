@@ -1,0 +1,138 @@
+// 결과 화면(API)에서 고른 조합. 고를 때마다 조합 바꾸기(PUT …/combination)를 보내고, [선택한 조합] · 합계는 서버가 돌려준 값으로 바뀐다.
+// 화면의 라디오 · 체크는 누르는 즉시 바뀌고, 서버가 거절하면 마지막으로 저장된 조합으로 되돌린다.
+// 빠르게 여러 번 고르면 보내는 중에 고른 것은 모아 두었다가 마지막 것만 이어서 보낸다(서버에 남는 조합 = 마지막에 고른 것).
+import { useRef, useState } from 'react';
+import {
+  useChangeCombination,
+  type Combination,
+  type SearchKey,
+} from '@/shared/api/queries/searches';
+import type { PickControl } from './pick';
+import type { FlightView } from './view';
+
+interface Selection {
+  flightId: string;
+  stayId: string;
+  addOns: string[];
+}
+
+const fromCombination = (c: Combination): Selection => ({
+  flightId: String(c.flight.flightOfferId),
+  stayId: String(c.stay.stayOfferId),
+  addOns: c.addons.map((a) => String(a.addonId)),
+});
+
+const sameSelection = (a: Selection, b: Selection) =>
+  a.flightId === b.flightId &&
+  a.stayId === b.stayId &&
+  a.addOns.length === b.addOns.length &&
+  a.addOns.every((id) => b.addOns.includes(id));
+
+/** 항공권을 바꿀 때 이어서 고를 추가 선택: 전 항공권에서 고른 항공권 쪽 추가 선택과 같은 종류 (숙소 쪽 추가 선택은 풀린다) */
+function carriedAddOns(from: FlightView | undefined, to: FlightView, picked: readonly string[]) {
+  const kinds = new Set(
+    (from?.addOns ?? []).filter((a) => picked.includes(a.id)).map((a) => a.kind),
+  );
+  return to.addOns.filter((a) => kinds.has(a.kind)).map((a) => a.id);
+}
+
+export function useOfferChoice(
+  key: SearchKey,
+  flights: readonly FlightView[] | undefined,
+  combination: Combination | undefined,
+) {
+  const change = useChangeCombination(key);
+  // 누른 뒤 서버 응답을 기다리는 동안의 선택. 없으면 서버에 저장된 조합을 그대로 보인다
+  const [local, setLocal] = useState<Selection | null>(null);
+  const [open, setOpenList] = useState<string[]>([]);
+  const [error, setError] = useState<unknown>(null);
+  const [pending, setPending] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const queued = useRef<Selection | null>(null);
+  const sending = useRef(false);
+
+  const server = combination ? fromCombination(combination) : null;
+  const current = local ?? server;
+  const flightOf = (id: string) => flights?.find((f) => f.id === id);
+
+  async function flush() {
+    if (sending.current) return;
+    sending.current = true;
+    setPending(true);
+    let failed: unknown = null;
+    while (queued.current) {
+      const next = queued.current;
+      queued.current = null;
+      try {
+        await change.mutateAsync({
+          flightOfferId: Number(next.flightId),
+          stayOfferId: Number(next.stayId),
+          addonIds: next.addOns.map(Number),
+        });
+        failed = null;
+      } catch (e) {
+        failed = e;
+      }
+    }
+    sending.current = false;
+    setPending(false);
+    // 다 보냈으면 서버 값을 따른다. 마지막 것이 거절됐으면 마지막으로 저장된 조합으로 되돌리고 이유를 보인다
+    setError(failed);
+    setLocal(null);
+  }
+
+  const choose = (next: Selection) => {
+    if (!current || sameSelection(current, next)) return;
+    setLocal(next);
+    setTouched(true);
+    setError(null);
+    queued.current = next;
+    void flush();
+  };
+
+  const openRow = (f: string) => setOpenList((list) => (list.includes(f) ? list : [...list, f]));
+
+  const pick: PickControl = {
+    flightId: current?.flightId ?? '',
+    stayId: current?.stayId ?? '',
+    addOns: current?.addOns ?? [],
+    open,
+    setOpen: (f, on) =>
+      setOpenList((list) =>
+        list.includes(f) === on ? list : on ? [...list, f] : list.filter((x) => x !== f),
+      ),
+    /** 항공권을 고른다. 그 항공권의 숙소를 펼치고, 고른 숙소와 같은 숙소가 그 일정에 없으면 1순위 숙소로 바꾼다 */
+    pickFlight: (f) => {
+      openRow(f);
+      if (!current || current.flightId === f) return;
+      const to = flightOf(f);
+      const from = flightOf(current.flightId);
+      if (!to || !to.stays.length) return;
+      const name = from?.stays.find((h) => h.id === current.stayId)?.name;
+      const stay = to.stays.find((h) => h.name === name) ?? to.stays[0]!;
+      choose({ flightId: f, stayId: stay.id, addOns: carriedAddOns(from, to, current.addOns) });
+    },
+    /** 숙소를 고른다. 그 숙소가 딸린 항공권도 함께 고르고, 숙소 쪽 추가 선택(조식)은 풀린다 */
+    pickStay: (f, h) => {
+      if (!current) return;
+      const to = flightOf(f);
+      if (!to) return;
+      const from = flightOf(current.flightId);
+      const addOns =
+        current.flightId === f
+          ? current.addOns.filter((id) => to.addOns.some((a) => a.id === id))
+          : carriedAddOns(from, to, current.addOns);
+      choose({ flightId: f, stayId: h, addOns });
+    },
+    /** 추가 선택을 켜거나 끈다. 고른 항공권의 것만 받는다 */
+    setAddOn: (f, id, on) => {
+      if (!current || current.flightId !== f) return;
+      const addOns = on
+        ? [...new Set([...current.addOns, id])]
+        : current.addOns.filter((x) => x !== id);
+      choose({ ...current, addOns });
+    },
+  };
+
+  return { pick, pending, error, touched };
+}

@@ -16,7 +16,7 @@ export function failureText(progress: SearchProgress): string {
   return progress.failureReason?.trim() || SEARCH_FAILED_TEXT;
 }
 
-/** 테스트 요금 안내 (백엔드 결과 목록 API 의 dataNotice 와 같은 문장). 결과 목록 API 를 붙이기 전까지 고정 문구로 쓴다 */
+/** 테스트 요금 안내 (백엔드 결과 목록 API 의 dataNotice 와 같은 문장). 결과 목록에 dataNotice 가 없을 때 쓴다 */
 export const TEST_PRICE_NOTICE =
   '항공은 Duffel 테스트 모드, 숙소는 LiteAPI 샌드박스 데이터라 가격이 실제 판매가가 아닙니다.';
 
