@@ -24,10 +24,12 @@ const TRIP = {
   originCountry: '대한민국',
   destinationCountry: '일본',
   originCountryCode: 'KR',
+  originCity: '부산',
   destinationCountryCode: 'JP',
   destinationCity: '오사카',
   departDateFrom: '2027-01-09',
   departDateTo: '2027-01-09',
+  returnDate: '2027-01-11',
   departTimeFrom: null,
   departTimeTo: null,
   adultCount: 2,
@@ -160,11 +162,23 @@ export function createFakeBackend() {
       if (!bearer) return fail(401, 'COMMON401', '인증이 필요합니다.');
       if (!userId) return fail(401, 'COMMON401_1', 'access token이 올바르지 않거나 만료됐습니다.');
       if (req.method() === 'POST' && path === '/searches') {
+        // 항공 문장은 비울 수 없고, 숙소 · 체험 문장은 빈 문자열이 된다 (백엔드 SearchReqDTO.Start)
         const fields = ['flightSentence', 'staySentence', 'experienceSentence'];
         if (
-          fields.some((f) => typeof body[f] !== 'string' || !body[f].trim() || body[f].length > 500)
+          fields.some((f) => typeof body[f] !== 'string' || body[f].length > 500) ||
+          !body.flightSentence.trim()
         ) {
           return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+        }
+        const running = [...searches.values()].some(
+          (s) => s.userId === userId && phase(s, Date.now()).status === 'IN_PROGRESS',
+        );
+        if (running) {
+          return fail(
+            409,
+            'SEARCH409_1',
+            '이미 진행 중인 검색이 있습니다. 끝나거나 취소한 뒤 다시 시작해 주세요.',
+          );
         }
         const search = {
           searchId: searches.size + 1,
@@ -209,8 +223,14 @@ export function createFakeBackend() {
             ...base,
             progressStep: p.step,
             ...Object.fromEntries(Object.entries(TRIP).map(([k, v]) => [k, parsed ? v : null])),
-            flightOfferCount: p.step === 'STAY' || p.step === 'SUMMARY' ? 8 : null,
-            providerNames: { FLIGHT: ['Duffel'], STAY: ['LiteAPI'] }[p.step] ?? [],
+            flightOfferCount: ['STAY', 'SUMMARY'].includes(p.step) ? 8 : null,
+            stayOfferCount: p.step === 'SUMMARY' ? 15 : null,
+            providerNames:
+              p.status === 'IN_PROGRESS'
+                ? ({ FLIGHT: ['Duffel(테스트)'], STAY: ['LiteAPI(샌드박스)'] }[p.step] ?? [])
+                : [],
+            failureCode: null,
+            failureReason: null,
           });
         case 'POST /cancel':
           if (p.status !== 'IN_PROGRESS') return fail(409, 'SEARCH409_2', '이미 끝난 검색입니다.');
@@ -223,11 +243,14 @@ export function createFakeBackend() {
             changeSummary: null,
             conditions: parsed
               ? [
-                  ['FLIGHT', '구간', '부산 → 오사카'],
-                  ['FLIGHT', '출발', '01.09 (토)'],
+                  ['FLIGHT', '출발지', '부산(PUS)'],
+                  ['FLIGHT', '도착지', '오사카(OSA)'],
+                  ['FLIGHT', '가는 날', '2027.01.09 (토)'],
+                  ['FLIGHT', '오는 날', '2027.01.11 (월)'],
+                  ['FLIGHT', '출발 시간대', '저녁 18:00–23:59'],
                   ['FLIGHT', '인원', '성인 2명'],
-                  ['STAY', '위치', '난바역 근처'],
-                  ['STAY', '기간', '2박'],
+                  ['FLIGHT', '예산', '제한 없음'],
+                  ['STAY', '숙박', '2박'],
                 ].map(([category, label, value], i) => ({
                   conditionId: i + 1,
                   category,
@@ -238,6 +261,7 @@ export function createFakeBackend() {
                   sortOrder: i + 1,
                 }))
               : [],
+            notices: [],
             adultCount: parsed ? 2 : null,
             nights: parsed ? 2 : null,
             budgetAmount: null,
@@ -245,7 +269,11 @@ export function createFakeBackend() {
           });
         case 'GET /combination':
           if (p.status !== 'COMPLETED') {
-            return fail(404, 'COMBINATION404_1', '검색이 끝나지 않았거나 결과가 없습니다.');
+            return fail(
+              404,
+              'COMBINATION404_1',
+              '선택한 조합이 없습니다. 검색이 끝난 뒤 다시 확인해 주세요.',
+            );
           }
           return ok({
             combinationId: 40 + search.searchId,
