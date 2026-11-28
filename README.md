@@ -249,8 +249,9 @@ TRUPASS 용 OAuth 2.0 클라이언트(웹 애플리케이션)는 발급되어 �
 ## 검색 (API)
 
 새 검색 → 검색 중 → 검색 결과의 **요청 표와 선택한 조합**을 백엔드 검색 API 계약(팀 Notion "엔드포인트" DB, B1 · B2)에 맞춰 연결했습니다.
-배포된 백엔드에는 아직 검색 API 가 없어서 **Mock API(MSW)로 먼저 동작**하고, 백엔드가 공개 API 를 올리면 Mock 을 끄고 확인합니다.
-FE 는 백엔드의 `/internal/*` 주소를 부르지 않습니다.
+요청 · 응답 모양은 백엔드 develop 의 공개 API(`SearchController` · `SearchResDTO`)와 맞췄습니다. 운영 백엔드에 배포되기 전까지는
+**Mock API(MSW)로 동작**하고, 배포되면 Mock 을 끄고 확인합니다. FE 는 백엔드의 `/internal/*` 주소를 부르지 않습니다.
+결과 목록(`GET …/offers`)과 조합 바꾸기(`PUT …/combination`, B3)는 다음 PR 에서 붙입니다.
 
 ```
 새 검색(/search) ── 마지막 칸에서 엔터 ── POST /searches {flightSentence, staySentence, experienceSentence}
@@ -260,42 +261,49 @@ FE 는 백엔드의 `/internal/*` 주소를 부르지 않습니다.
    결과 ── GET /searches/{id}/versions/{n} (요청 표) + GET …/combination (선택한 조합 · 아래 합계 바)
 ```
 
+- **입력**: 항공 문장만 꼭 적어야 하고 숙소 · 체험 문장은 비워도 됩니다(빈 문자열로 보냅니다). 셋 다 500자까지입니다. API 에 붙은 설정에서는 칸을 시안 문장으로 미리 채우지 않고, 앞서 적어 둔 문장만 다시 채웁니다(예시는 빈 칸에 연하게만 보입니다).
 - **로그인 전에 시작하면** 적은 문장을 `sessionStorage` 에 둔 채 `/login?from=search` 로 보냅니다. 로그인(처음이면 회원 정보 입력)을 마치면 `/search?start=1` 로 와서 같은 문장으로 곧바로 검색합니다. 랜딩에서 로그인한 채 문장을 다 적어도 같습니다.
+- **시작 실패**는 백엔드 문장을 그대로 보여 주고 적은 문장은 남겨 둡니다: 진행 중인 검색이 이미 있음(`SEARCH409_1`), 하루 검색 횟수 초과(`SEARCH429_1`), 입력값 오류(`COMMON400_1`).
 - **단계**는 `progressStep` 으로 그립니다. 항공과 숙소를 동시에 찾아 폴링 사이에 단계를 건너뛸 수 있으므로, 지금 단계보다 앞선 단계는 모두 끝난 것으로 그립니다. 시간을 가정한 단계 움직임은 없습니다.
-- **지구본**은 나라 코드(alpha-2)를 숫자 코드로 바꿔 칠합니다(`src/features/search/countries.ts`: KR · JP · TH · TW · HK · SG · VN). 표에 없는 나라는 칠하지 않고, 문장 해석 전(나라를 모름)에는 기본 상태입니다. 경로는 나라 도형의 중심(`geoCentroid`)을 잇고, 지도 데이터에 도형이 없는 홍콩 · 싱가포르는 고정 좌표를 씁니다.
+- **지구본**은 나라 코드(alpha-2)를 숫자 코드로 바꿔 칠합니다(`src/features/search/countries.ts`: KR · JP · TH · TW · HK · SG · VN). 표에 없는 나라는 칠하지 않고, 문장 해석 전(나라를 모름)에는 기본 상태입니다. 응답에 좌표가 없으므로 경로는 나라 도형의 중심(`geoCentroid`)을 잇고, 지도 데이터에 도형이 없는 홍콩 · 싱가포르는 고정 좌표를 씁니다. 이름표는 도시(`originCity` · `destinationCity`)를 씁니다. 국내 노선(서울 → 제주처럼 같은 나라)은 경로 대신 도착지 점만 보입니다.
+- **실패 이유**: `FAILED` 면 백엔드의 `failureReason` 을 새 검색 화면에 보여 줍니다. 비어 있으면 "검색하지 못했습니다. 문장을 고쳐 다시 시도해 주세요." 입니다.
 - **3분**이 넘도록 진행 중이면 "오래 걸리고 있습니다" 안내와 [검색 취소]를 보입니다(서버의 `startedAt` 부터 셉니다). 취소가 409(`SEARCH409_2`, 이미 끝남)면 진행 상태를 한 번 다시 읽고 그 상태대로 갑니다.
-- **결과**: 금액은 서버의 `flightAmount` · `stayAmount` · `addonAmount` · `totalAmount` · `budgetGap` 을 그대로 보여 줍니다(FE 는 더하거나 빼지 않습니다). 항공권 표 · 수정 요청 독 · 검색 기록은 결과 목록 API(B3)가 생길 때까지 숨기고 "항공권 · 숙소 비교 목록은 준비 중입니다" 한 줄만 둡니다. 조합이 아직 없으면(`COMBINATION404_1`) 진행 상태를 보고 검색 중 · 새 검색으로 보냅니다.
+- **결과**: 금액은 서버의 `flightAmount` · `stayAmount` · `addonAmount` · `totalAmount` · `budgetGap` 을 그대로 보여 줍니다(FE 는 더하거나 빼지 않습니다). 오는 편(`inboundFlightNo`)이 없으면 편도로 보입니다. 요금은 테스트 데이터라 [선택한 조합] 아래에 고정 안내("항공은 Duffel 테스트 모드, 숙소는 LiteAPI 샌드박스 데이터라 가격이 실제 판매가가 아닙니다.")를 둡니다. 항공권 표 · 수정 요청 독 · 검색 기록은 결과 목록 API(B3)를 붙일 때까지 숨기고 "항공권 · 숙소 비교 목록은 준비 중입니다" 한 줄만 둡니다. 조합이 아직 없으면(`COMBINATION404_1`) 진행 상태를 보고 검색 중 · 새 검색으로 보냅니다.
+- **요청 표**의 조건 이름 칸은 가장 긴 이름에 맞춰 넓어집니다(최소 36px). 백엔드 라벨은 "출발 시간대"처럼 다섯 글자까지 있습니다.
 - 주소에 `searchId` · `versionNo` 가 없거나 `?rev=2` 면 지금의 예시 화면을 그대로 보여 줍니다. 로그인 없이 화면만 보는 설정(off)도 늘 예시 화면입니다.
 
 코드: 쿼리 훅 `src/shared/api/queries/searches.ts`, 화면 `src/features/search/SearchProgressScreen.tsx` · `src/features/results/SearchResultScreen.tsx`, 시작 `src/features/search/useStartSearch.ts`.
 
 ### Mock 시나리오
 
-`VITE_USE_MOCK=true` 로 띄우고 새 검색 주소에 `?mockScenario=` 를 붙여 검색을 시작합니다(예: `/search?mockScenario=searchSlow`). 진행 상태는 시작한 뒤 흐른 시간으로 바뀝니다: 0–2초 문장 해석, 2–5초 항공, 5–7초 숙소, 7–9초 결과 정리, 그 뒤 완료. Mock 은 문장과 상관없이 늘 같은 여행(인천 → 도쿄, 성인 2명 3박, 합계 909,000원)을 돌려줍니다.
+`VITE_USE_MOCK=true` 로 띄우고 새 검색 주소에 `?mockScenario=` 를 붙여 검색을 시작합니다(예: `/search?mockScenario=searchSlow`). 진행 상태는 시작한 뒤 흐른 시간으로 바뀝니다: 0–2초 문장 해석, 2–5초 항공, 5–7초 숙소, 7–9초 결과 정리, 그 뒤 완료. Mock 은 문장과 상관없이 늘 같은 여행(서울(인천) → 도쿄, 성인 2명 3박, 합계 909,000원)을 돌려주고, 요청 표의 조건 이름 · 값 모양과 오류 코드 · 문장은 백엔드와 같습니다. 백엔드처럼 진행 중인 검색이 있으면 새 검색은 `SEARCH409_1` 입니다(탭을 새로 열면 Mock 검색 기록이 비워집니다).
 
-| 시나리오       | 동작                                                                |
-| -------------- | ------------------------------------------------------------------- |
-| (없음)         | 네 단계를 거쳐 완료 → 결과                                          |
-| `searchFailed` | 문장 해석 중 3초 뒤 `FAILED` → 새 검색에 실패 안내                  |
-| `searchSlow`   | 숙소 단계에서 멈춤 → 시작 3분 뒤 "오래 걸리고 있습니다"와 취소 버튼 |
-| `skipStay`     | `FLIGHT` 에서 바로 `SUMMARY` (숙소 단계를 건너뜀)                   |
-| `noBudget`     | `budgetAmount` · `budgetGap` 이 null → 예산 "정하지 않음"           |
-| `overBudget`   | `budgetGap` 이 음수 → "109,000원 초과"                              |
-| `rateLimited`  | 검색 시작이 429 → 백엔드 문장을 새 검색에 보임                      |
+| 시나리오       | 동작                                                                         |
+| -------------- | ---------------------------------------------------------------------------- |
+| (없음)         | 네 단계를 거쳐 완료 → 결과                                                   |
+| `searchFailed` | 문장 해석 중 3초 뒤 `FAILED` → 새 검색에 `failureReason`(지원하지 않는 도시) |
+| `searchSlow`   | 숙소 단계에서 멈춤 → 시작 3분 뒤 "오래 걸리고 있습니다"와 취소 버튼          |
+| `skipStay`     | `FLIGHT` 에서 바로 `SUMMARY` (숙소 단계를 건너뜀)                            |
+| `noBudget`     | `budgetAmount` · `budgetGap` 이 null → 예산 "정하지 않음"                    |
+| `overBudget`   | `budgetGap` 이 음수 → "109,000원 초과"                                       |
+| `rateLimited`  | 검색 시작이 429(`SEARCH429_1`) → 백엔드 문장을 새 검색에 보임                |
 
-### 실제 백엔드로 확인하기 (B1 · B2 가 develop 에 들어간 뒤)
+### 실제 백엔드로 확인하기
 
-1. 백엔드를 로컬(`http://localhost:8080`)에서 띄우고 `pnpm gen:api --remote` 로 `/v3/api-docs` 의 스키마를 뽑아, `openapi/trupass.yaml` 에 손으로 쓴 검색 정의와 비교합니다. 다르면 백엔드에 알립니다(Swagger: `http://localhost:8080/swagger-ui`).
+검색 공개 API 는 백엔드 develop 에 들어와 있습니다(TRUPASS-BE PR #22). `openapi/trupass.yaml` 의 검색 정의는 그 코드(`SearchResDTO`)와 맞췄습니다.
+
+1. 백엔드를 로컬(`http://localhost:8080`)에서 띄우고 `pnpm gen:api --remote` 로 `/v3/api-docs` 의 스키마를 뽑아 손으로 쓴 정의와 한 번 더 비교합니다. 다르면 백엔드에 알립니다(Swagger: `http://localhost:8080/swagger-ui`).
 2. `.env.local` 을 `VITE_USE_MOCK=false` · `VITE_API_BASE_URL=http://localhost:8080` · `VITE_GOOGLE_CLIENT_ID=<클라이언트 ID>` 로 두고 검색 한 번이 끝까지(결과의 요청 표 · 선택한 조합) 되는지 봅니다.
 3. 운영 확인은 백엔드가 검색 API 를 배포한 뒤에 합니다. **그 전에 이 화면이 운영에 나가면 Google 로그인을 켠 배포에서는 검색 시작이 실패합니다**(운영 백엔드에 `POST /searches` 가 없음).
 
-### 백엔드에 물어볼 것
+### 백엔드와 정리한 것
 
-- **오류 코드 이름**: 계약의 `SEARCH404_1` · `SEARCH404_2`(없는 검색 · 버전)가 백엔드 develop 의 `SearchErrorCode` 에서는 "조건에 맞는 항공편 · 숙소가 없음"으로 이미 쓰이고 있습니다. 429 의 코드 이름도 아직 정해지지 않았습니다(Mock 은 `SEARCH429_1`). FE 는 코드가 아니라 상태(404 · 409 · 429)와 백엔드 문장으로 처리하고, 코드로 가르는 곳은 `COMBINATION404_1` 하나입니다.
-- **실패 이유**: `failureReason`(사용자에게 보여 줄 한국어 문장)을 추가하는지. FE 는 값이 있으면 보여 주고, 없으면 "검색하지 못했습니다. 문장을 고쳐 다시 시도해 주세요." 입니다. 지금 백엔드의 `SEARCH422_*`(지원하지 않는 도착지 · 출발일 없음 · 같은 도시 · 인원 초과) 문장이 그 값으로 알맞아 보입니다.
-- **테스트 요금 안내 문구**: 지금 요금은 Duffel 테스트 · LiteAPI 샌드박스 값입니다. 화면에 안내를 둘지, 둔다면 문구를 백엔드(예: develop 의 `dataNotice`)가 줄지.
-- **좌표 · 출발 도시**: 응답에 좌표와 출발 도시가 없어 지구본은 나라 중심을 잇고 출발 이름표에 나라 이름을 씁니다. 국내 노선(서울 → 제주처럼 같은 나라)은 경로를 그리지 못해 도착지 점만 보입니다. 공항 좌표나 출발 도시가 필요해지면 필드를 요청합니다.
-- **시각 형식**: `departTimeFrom` · `departTimeTo` 가 `"06:00"` 으로 오는지 `"06:00:00"` 으로 오는지(FE 는 둘 다 받습니다).
+- **오류 코드**: 없는 검색 · 버전(또는 남의 검색)은 `SEARCH404_1` · `SEARCH404_2`, 조건에 맞는 항공편 · 숙소 없음은 `SEARCH404_3` · `SEARCH404_4` 입니다. 진행 중인 검색이 있으면 `SEARCH409_1`, 이미 끝난 검색을 취소하면 `SEARCH409_2`, 하루 검색 횟수를 넘으면 `SEARCH429_1` 입니다. FE 는 코드가 아니라 상태와 백엔드 문장으로 처리하고, 코드로 가르는 곳은 `COMBINATION404_1` 하나입니다.
+- **실패 이유**: `FAILED` 일 때 `failureReason` 에 한국어 문장이 들어옵니다(`failureCode` 도 함께 옵니다). FE 는 그 문장을 보여 줍니다.
+- **테스트 요금 안내**: 백엔드의 `dataNotice` 는 결과 목록(`/offers`)에만 있습니다. 지금 화면은 같은 문장을 고정 문구로 씁니다. 필요하면 백엔드가 다른 응답에도 넣어 줍니다.
+- **좌표 · 출발 도시**: 좌표는 주지 않습니다. 출발 도시는 `originCity` 로 옵니다.
+- **시각 형식**: TRUPASS-BE PR #24 가 머지되면 `departTimeFrom` · `departTimeTo` 가 `"06:00"` 으로 옵니다. FE 는 앞 다섯 글자만 쓰므로 `"06:00:00"` 이어도 괜찮습니다.
+- **입력 규칙**: 항공 문장은 비울 수 없고 숙소 · 체험 문장은 빈 문자열이 됩니다(`SearchReqDTO.Start`). 새 검색 화면도 같은 규칙입니다. 랜딩의 질문 세 개는 지금처럼 모두 적어야 넘어갑니다.
 
 ## 테스트
 
