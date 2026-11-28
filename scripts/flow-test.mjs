@@ -320,23 +320,74 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     stages.join('>') + ' · ' + ((Date.now() - t0) / 1000).toFixed(1) + '초',
   );
   await page.waitForSelector('.sum .t-h1.num', { timeout: 4000 }).catch(() => {});
+  await page.waitForSelector('article.fo', { timeout: 4000 }).catch(() => {});
   const api = await page.evaluate(() => ({
     sentence: document.querySelector('.rq-t .rq-s')?.textContent,
     total: document.querySelector('.sum .t-h1.num')?.textContent,
     budget: document.querySelector('.sum')?.textContent.includes('정하지 않음'),
     bar: document.querySelector('.cta-bar .t-h3.num')?.textContent,
-    rows: document.querySelectorAll('.fo').length,
+    airlines: [...document.querySelectorAll('.fo .fo-a .t-h3')].map((e) => e.textContent),
+    picked: document.querySelector('input[name="flight"]:checked')?.value,
+    toggle: document.querySelector('.fo.on .fo-st .t-sm.w5')?.textContent,
     dock: document.querySelectorAll('.dock').length,
   }));
   ok(
-    '결과(API): 보낸 문장 · 서버 합계를 보이고 항공권 표와 독은 숨긴다',
+    '결과(API): 항공권 1~3순위와 기본 조합(1순위 + 1순위)의 서버 합계 · 수정 요청 독을 보인다',
     api.sentence.includes('부산에서 오사카') &&
       api.total === '594,400원' &&
       api.bar === '594,400원' &&
       api.budget &&
-      api.rows === 0 &&
-      api.dock === 0,
+      api.airlines.join(',') === '제주항공,피치항공,대한항공' &&
+      api.picked === '101' &&
+      api.toggle === '고른 숙소 난바 리버사이드 호텔' &&
+      api.dock === 1,
     JSON.stringify(api),
+  );
+  // 1순위 항공권의 숙소를 펼쳐 2순위 숙소를 고르면 조합 바꾸기를 보내고 서버 합계로 바뀐다
+  await page.click('.fo.on summary.fo-tg');
+  await page.waitForTimeout(900);
+  const putAt = backend.calls.length;
+  await page.click('.fo.on label.sc:nth-child(2)');
+  await page
+    .waitForFunction(
+      () => document.querySelector('.sum .t-h1.num')?.textContent === '559,000원',
+      null,
+      {
+        timeout: 4000,
+      },
+    )
+    .catch(() => {});
+  ok(
+    '결과(API): 숙소를 고르면 PUT …/combination 을 보내고 [선택한 조합] · 합계 바가 서버 금액으로 바뀐다',
+    backend.calls.slice(putAt).includes('PUT /searches/1/versions/1/combination (토큰)') &&
+      (await total(page)) === '559,000원' &&
+      (await page.evaluate(() => document.querySelector('.cta-bar .t-h3.num')?.textContent)) ===
+        '559,000원',
+    backend.calls.slice(putAt).join(', '),
+  );
+  // 수정 요청 독: 다시 검색 → v2 검색 중 → v2 결과(검색 기록 두 줄)
+  await page.click('.dock-h');
+  await page.fill('.dock textarea', '숙소를 도톤보리 쪽으로 바꿔 주세요');
+  await go(page, '**/search/progress?searchId=1&versionNo=2', () =>
+    page.click('.dock .pbox-a .btn'),
+  );
+  ok(
+    '수정 요청: 새 버전으로 다시 검색해 검색 중 화면으로 간다',
+    at(page, '/search/progress?searchId=1&versionNo=2'),
+  );
+  await page.waitForURL('**/results?searchId=1&versionNo=2', { timeout: 12000 }).catch(() => {});
+  await page.waitForSelector('.ver', { timeout: 4000 }).catch(() => {});
+  const v2 = await page.evaluate(() => ({
+    head: document.querySelector('h1')?.textContent,
+    history: [...document.querySelectorAll('.ver')].map((e) => e.textContent),
+  }));
+  ok(
+    '수정 요청: 다시 찾은 결과에 검색 기록(v2 · v1)을 보인다',
+    at(page, '/results?searchId=1&versionNo=2') &&
+      v2.head === '조건을 바꿔 다시 찾았습니다' &&
+      v2.history.length === 2 &&
+      v2.history[0].includes('도톤보리'),
+    JSON.stringify(v2),
   );
   // 로그인한 채 새 검색을 다시 시작해 진행 중에 취소한다
   await page.goto(url('/search'));
