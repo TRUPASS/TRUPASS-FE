@@ -1,6 +1,7 @@
 // 검색 API (팀 Notion "엔드포인트" DB 의 B1 · B2): 시작 → 진행 상태 폴링 → 취소 · 검색 조건 · 선택한 조합.
+// 결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록(B3)은 FE 가 배포본 결과 화면에 맞춰 먼저 적은 계약이다(openapi/trupass.yaml).
 // 금액은 모두 백엔드가 계산한 값이다. 여기서도, 화면에서도 더하거나 빼지 않는다.
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiClient, unwrapResult, type Schemas } from '../client';
 import { queryKeys } from './keys';
 
@@ -12,6 +13,13 @@ export type SearchProgress = Schemas['SearchProgress'];
 export type SearchVersion = Schemas['SearchVersion'];
 export type SearchCondition = Schemas['SearchCondition'];
 export type Combination = Schemas['Combination'];
+export type SearchOffers = Schemas['SearchOffers'];
+export type OfferFlight = Schemas['OfferFlight'];
+export type OfferStay = Schemas['OfferStay'];
+export type OfferAddon = Schemas['OfferAddon'];
+export type FlightLeg = Schemas['FlightLeg'];
+export type ChangeCombinationBody = Schemas['ChangeCombinationBody'];
+export type SearchVersionSummary = Schemas['SearchVersionSummary'];
 
 /** 검색 한 건의 한 버전 (주소의 searchId · versionNo) */
 export interface SearchKey {
@@ -112,5 +120,93 @@ export function useCombination(searchId: number, versionNo: number) {
         ),
       ),
     retry: retryOnce,
+  });
+}
+
+/**
+ * 결과 목록이 항공권마다 숙소 목록을 담은 모양인가. 백엔드가 이 계약으로 바꾸기 전의 응답(평평한 flights · stays)이 오면
+ * 화면이 깨지지 않게 불러오지 못한 것으로 둔다.
+ */
+function isRankedOffers(o: SearchOffers): boolean {
+  return (
+    Array.isArray(o.flights) &&
+    o.flights.every(
+      (f) => Array.isArray(f.stays) && Array.isArray(f.addons) && Array.isArray(f.tags),
+    )
+  );
+}
+
+/** 결과 화면의 항공권 표: 항공권 순위 목록과 항공권마다의 숙소 순위 목록 */
+export function useSearchOffers(
+  searchId: number,
+  versionNo: number,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: queryKeys.searchOffers(searchId, versionNo),
+    queryFn: async () => {
+      const offers = resultOf(
+        await apiClient.GET(
+          '/searches/{searchId}/versions/{versionNo}/offers',
+          path({ searchId, versionNo }),
+        ),
+      );
+      if (!isRankedOffers(offers)) {
+        throw new ApiError(422, {
+          isSuccess: false,
+          code: 'OFFERS_SHAPE',
+          message: '항공권 목록을 아직 이 화면에서 보여 줄 수 없습니다.',
+        });
+      }
+      return offers;
+    },
+    enabled,
+    retry: retryOnce,
+  });
+}
+
+/** 항공권 · 숙소 · 추가 선택을 고르면 보낸다. 서버가 다시 계산한 조합으로 [선택한 조합]과 아래 합계 바를 바꾼다 */
+export function useChangeCombination({ searchId, versionNo }: SearchKey) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: ChangeCombinationBody) =>
+      resultOf(
+        await apiClient.PUT('/searches/{searchId}/versions/{versionNo}/combination', {
+          ...path({ searchId, versionNo }),
+          body,
+        }),
+      ),
+    onSuccess: (combination) =>
+      client.setQueryData(queryKeys.combination(searchId, versionNo), combination),
+  });
+}
+
+/** 결과 화면 오른쪽 [검색 기록]: 이 검색의 버전 목록 (최신이 맨 앞) */
+export function useSearchHistory(searchId: number, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: queryKeys.searchHistory(searchId),
+    queryFn: async () =>
+      resultOf(
+        await apiClient.GET('/searches/{searchId}/versions', {
+          params: { path: { searchId } },
+        }),
+      ),
+    enabled,
+    // 다시 검색할 때마다 버전이 늘어나므로 화면을 열 때마다 다시 묻는다
+    staleTime: 0,
+    retry: retryOnce,
+  });
+}
+
+/** 수정 요청 독: 적은 문장으로 다시 검색한다. 응답의 versionNo 로 검색 중 화면에 간다 */
+export function useReviseSearch(searchId: number) {
+  return useMutation({
+    mutationFn: async (revisionRequest: string) =>
+      resultOf(
+        await apiClient.POST('/searches/{searchId}/versions', {
+          params: { path: { searchId } },
+          body: { revisionRequest },
+        }),
+      ),
   });
 }
