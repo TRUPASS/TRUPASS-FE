@@ -1788,6 +1788,14 @@ body[data-stage='done'] .dots.live {
   gap: 2px 8px;
   font-weight: 500;
 }
+/* 백엔드가 조건을 채워 넣은 이유(문장). 알약에 넣기엔 길어 값 아래 한 줄로 둔다 */
+.rq-n {
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--tx-3);
+}
 .rq-e {
   align-self: flex-start;
   padding: 0 var(--pad) 14px;

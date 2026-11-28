@@ -4,6 +4,7 @@ import { cx } from '@/shared/lib/cx';
 import { usePromptText, type PromptKey } from '@/shared/lib/prompts';
 import { APPLIED, PROMPTS, type Cond, type Prompt } from '@/shared/sample/data';
 import { Icon } from '@/shared/ui/Icon';
+import { Tag } from '@/shared/ui/Status';
 
 /** 수정 요청으로 바뀐 조건. 문장마다 같은 이름의 조건을 바꿔 끼운다: { stay: [['위치', '우에노역 도보 5분 이내', '변경']] } */
 export type CondChange = Partial<Record<PromptKey, Cond[]>>;
@@ -31,9 +32,13 @@ const fromCond = ([name, value, mark]: Cond): CondRow => ({
   changed: mark === '변경',
 });
 
-/** 조건 묶음. 이름 칸의 폭을 맞춰 값이 같은 자리에서 시작한다. 표식은 테두리 없이 글자로만 붙인다. */
+/** 표식이 문장이면(마침표로 끝나거나 알약에 넣기 긴 설명) 알약 대신 값 아래 작은 글로 둔다. 시안의 짧은 표식은 알약 그대로다 */
+const TAG_MAX = 16;
+const isSentence = (mark: string) => /[.!?]$/.test(mark.trim()) || mark.length > TAG_MAX;
+
+/** 조건 묶음: [이름, 값, 표식]. 이름 칸의 폭을 맞춰 값이 같은 자리에서 시작한다. */
 function Conds({ rows }: { rows: CondRow[] }) {
-  if (!rows.length) return <p className="t-sm c3">해당 조건 없음</p>;
+  if (!rows.length) return <p className="c3">해당 조건 없음</p>;
   return (
     <dl className="rq-d">
       {rows.map((r) => (
@@ -41,7 +46,13 @@ function Conds({ rows }: { rows: CondRow[] }) {
           <dt>{r.name}</dt>
           <dd>
             <span>{r.value}</span>
-            {r.mark && <span className={cx('rq-m', r.changed && 'chg')}>{r.mark}</span>}
+            {r.changed && r.mark !== '변경' && <Tag tone="y">변경</Tag>}
+            {r.mark &&
+              (isSentence(r.mark) ? (
+                <span className="rq-n">{r.mark}</span>
+              ) : (
+                <Tag tone={r.mark === '변경' ? 'y' : 'b'}>{r.mark}</Tag>
+              ))}
           </dd>
         </div>
       ))}
@@ -99,8 +110,25 @@ interface RequestPanelProps {
 export function RequestPanel({ change, edit = true, data }: RequestPanelProps) {
   return (
     <section className="pnl rq">
-      <table className="rq-t">
-        <caption className="vh">적은 문장과 검색에 적용한 조건</caption>
+      <table className="rq-t" aria-label="적은 문장과 검색에 적용한 조건">
+        <thead>
+          <tr>
+            <th scope="col">
+              <span className="vh">구분</span>
+            </th>
+            <th scope="col">적은 문장</th>
+            <th scope="col">
+              <div className="row jb g12">
+                <span>이렇게 찾았습니다</span>
+                {edit && (
+                  <Link className="lnk w5" to={routes.search}>
+                    문장 다시 적기
+                  </Link>
+                )}
+              </div>
+            </th>
+          </tr>
+        </thead>
         <tbody>
           {PROMPTS.map((p) =>
             data ? (
@@ -118,7 +146,7 @@ export function RequestPanel({ change, edit = true, data }: RequestPanelProps) {
         </tbody>
       </table>
       {edit && (
-        <Link className="lnk w5 t-sm rq-e" to={routes.search}>
+        <Link className="lnk w5 t-sm rq-e m-only" to={routes.search}>
           문장 다시 적기
         </Link>
       )}
