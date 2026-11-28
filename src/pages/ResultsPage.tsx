@@ -1,5 +1,6 @@
 import { useLocation, useSearchParams } from 'react-router';
 import { routes } from '@/app/routes';
+import { DOCK_TEXT } from '@/features/results/dockText';
 import { ResultScreen } from '@/features/results/ResultScreen';
 import { SearchResultScreen } from '@/features/results/SearchResultScreen';
 import { readSearchKey, searchApiOn } from '@/features/search/searchRef';
@@ -47,7 +48,7 @@ export function ResultsPage() {
           { v: 'v2', at: T2, text: REV.text },
           { v: 'v1', at: T1, text: '첫 검색', to: routes.results },
         ]}
-        dock={{ placeholder: '예) 조식이 포함된 숙소만 보여 주세요' }}
+        dock={{ placeholder: DOCK_TEXT.placeholder2 }}
       />
     );
   }

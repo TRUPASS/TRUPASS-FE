@@ -13,6 +13,7 @@ import {
   type StayMap,
   type SumLine,
 } from '@/shared/sample/data';
+import type { PickControl } from './pick';
 
 /** 고른 조합: 항공권(f) · 숙소(h) · 수하물 추가(bag) · 조식 추가(meal) */
 export interface Choice {
@@ -104,8 +105,22 @@ export function useChoice(start: Combo, openStart: boolean) {
     );
 
   const sum = summarize(map, state.choice);
+  const { choice } = state;
+  // 항공권 표(PickControl)는 문자열 id 로 묻는다. 예시 데이터에 있는 id 만 받는다
+  const isFlight = (f: string): f is FlightId => f in map;
+  const isAddOn = (k: string): k is AddOnKey => k === 'bag' || k === 'meal';
+  const pick: PickControl = {
+    flightId: choice.f,
+    stayId: choice.h,
+    addOns: [choice.bag && 'bag', choice.meal && 'meal'].filter((k): k is AddOnKey => !!k),
+    open: state.open,
+    setOpen: (f, on) => isFlight(f) && setOpen(f, on),
+    pickFlight: (f) => isFlight(f) && pickFlight(f),
+    pickStay: (f, h) => isFlight(f) && pickStay(f, h as HotelId),
+    setAddOn: (f, k, on) => isFlight(f) && isAddOn(k) && setAddOn(f, k, on),
+  };
   return {
-    choice: state.choice,
+    choice,
     open: state.open,
     sum,
     /** 바뀐 합계를 스크린리더에 알리는 문구. 고른 것을 바꾸기 전에는 비어 있다. */
@@ -114,6 +129,8 @@ export function useChoice(start: Combo, openStart: boolean) {
     pickStay,
     setAddOn,
     setOpen,
+    /** 항공권 표에 넘기는 것 */
+    pick,
   };
 }
 

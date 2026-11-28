@@ -1,25 +1,27 @@
-import type { ComponentProps, ReactNode } from 'react';
+import { useMemo, type ComponentProps, type ReactNode } from 'react';
 import { AppFooter } from '@/app/layout/AppFooter';
 import { AppHeader } from '@/app/layout/AppHeader';
 import { routes } from '@/app/routes';
 import { RequestPanel, type CondChange } from '@/features/search/RequestPanel';
 import { useBodyClass } from '@/shared/hooks/useBodyClass';
 import { cx } from '@/shared/lib/cx';
-import { REQ, type Combo } from '@/shared/sample/data';
+import { FLIGHTS, NEW_IN_V2, REQ, stays, type Combo } from '@/shared/sample/data';
 import { Bottom, Dock } from '@/shared/ui/Dock';
 import { PageHead } from '@/shared/ui/PageHead';
 import { useChoice } from './choice';
 import { CtaBar } from './CtaBar';
+import { DOCK_TEXT } from './dockText';
 import { HistoryPanel, type SearchVersion } from './HistoryPanel';
 import { OptionTable } from './OptionTable';
 import { SummaryPanel } from './SummaryPanel';
+import { sampleFlightView } from './view';
 
 type DockProps = ComponentProps<typeof Dock>;
 
 const DOCK: DockProps = {
-  placeholder: '예) 숙소를 우에노역에서 더 가까운 곳으로 바꿔 주세요',
-  hint: '항공권 · 숙소 · 장소를 바뀐 조건으로 다시 검색합니다.',
-  examples: ['숙소를 더 저렴한 곳으로', '오후 출발 항공권도 포함', '조식 포함 숙소만'],
+  placeholder: DOCK_TEXT.placeholder,
+  hint: DOCK_TEXT.hint,
+  examples: DOCK_TEXT.examples,
   to: `${routes.results}?rev=2`,
 };
 
@@ -63,6 +65,16 @@ export function ResultScreen({
 }: ResultScreenProps) {
   useBodyClass(cx('has-dock', vp && 'vp'));
   const ctl = useChoice(start, open);
+  const flights = useMemo(
+    () =>
+      FLIGHTS.map((f) =>
+        sampleFlightView(f, stays(start.map, f.id), {
+          changed,
+          isNew: (h) => !!changed && NEW_IN_V2.includes(h.id),
+        }),
+      ),
+    [start.map, changed],
+  );
 
   return (
     <>
@@ -75,7 +87,13 @@ export function ResultScreen({
             <div className="two-m">
               {top}
               <RequestPanel change={change} />
-              <OptionTable map={start.map} changed={changed} ctl={ctl} />
+              <OptionTable
+                flights={flights}
+                meta="왕복, 성인 2명"
+                at={REQ.at}
+                fare="왕복 요금"
+                ctl={ctl.pick}
+              />
             </div>
             <aside className="two-r stick">
               <SummaryPanel
