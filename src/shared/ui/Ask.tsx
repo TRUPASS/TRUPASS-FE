@@ -35,7 +35,7 @@ interface AskProps {
   plain?: boolean;
   /** 마지막 칸: 버튼이 [검색]이 된다 */
   last?: boolean;
-  /** 문장을 적어야 제출할 수 있다 */
+  /** 꼭 적어야 하는 칸이라고 스크린리더에 알린다. 모양 · 엔터 동작은 그대로 두고, 비었는지는 마지막 제출에서 본다 */
   required?: boolean;
   /** 적을 수 있는 최대 글자 수 */
   maxLength?: number;
@@ -85,7 +85,7 @@ export function Ask({
       aria-busy={busy || undefined}
       onSubmit={(e) => {
         e.preventDefault();
-        if (busy || (required && !answer)) return;
+        if (busy) return;
         prompts.put(p.k, answer);
         onSubmit();
       }}
@@ -97,7 +97,7 @@ export function Ask({
         name={p.k}
         placeholder={p.ph}
         value={value}
-        required={required}
+        aria-required={required || undefined}
         maxLength={maxLength}
         autoComplete="off"
         enterKeyHint={last ? 'search' : 'next'}
@@ -107,12 +107,7 @@ export function Ask({
           prompts.put(p.k, e.target.value.trim());
         }}
       />
-      <button
-        className="go"
-        type="submit"
-        aria-label={last ? '검색' : '다음'}
-        disabled={busy || (required && !answer)}
-      >
+      <button className="go" type="submit" aria-label={last ? '검색' : '다음'} disabled={busy}>
         <Icon name={last ? 'search' : 'arrow--right'} size={22} />
       </button>
     </form>
