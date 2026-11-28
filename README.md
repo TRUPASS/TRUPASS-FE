@@ -90,15 +90,15 @@ Mock 시나리오는 URL 쿼리로 바꿀 수 있습니다.
 | `/search`          | 새 검색 (로그인 후)                                             |
 | `/search/progress` | 검색 중 — 지구본 위 비행기와 호텔                               |
 | `/results`         | 검색 결과 — 항공권과 숙소 조합. `?rev=2` 는 수정 요청 뒤의 결과 |
+| `/places`          | 숙소 주변 추천 장소                                             |
+| `/pay/mandate`     | 결제 권한 등록 (첫 결제 때 한 번)                               |
+| `/pay/checkout`    | 결제 확인                                                       |
+| `/pay/processing`  | 결제 진행                                                       |
+| `/pay/complete`    | 결제 완료                                                       |
+| `/trips`           | 내 여행                                                         |
+| `/styleguide`      | 디자인 기준 — 색 · 글꼴 · 컴포넌트 · 움직임을 한 장에 모은 문서 |
 
 검색 중 · 검색 결과는 주소에 `?searchId=12&versionNo=1` 이 붙으면 백엔드 검색 API 로 그리고, 없으면 예시 화면입니다. 아래 [검색 (API)](#검색-api).
-| `/places` | 숙소 주변 추천 장소 |
-| `/pay/mandate` | 결제 권한 등록 (첫 결제 때 한 번) |
-| `/pay/checkout` | 결제 확인 |
-| `/pay/processing` | 결제 진행 |
-| `/pay/complete` | 결제 완료 |
-| `/trips` | 내 여행 |
-| `/styleguide` | 디자인 기준 — 색 · 글꼴 · 컴포넌트 · 움직임을 한 장에 모은 문서 |
 
 아래는 API 연동 뼈대 페이지입니다. 위 화면에 API 를 붙이면서 하나씩 합칩니다.
 
@@ -129,7 +129,7 @@ Mock 시나리오는 URL 쿼리로 바꿀 수 있습니다.
   `Status`(Status · Tag · Kv · Note), `Steps`, `PageHead`, `Ask`(문장 입력), `Dock`(수정 요청), `Icon`, `Logo`, `BrandMark` 입니다.
 - **예시 데이터** — `src/shared/sample/data.ts` 한 곳에 있습니다. API 를 붙이면서 걷어 낼 대상입니다.
   결과 화면의 합계도 지금은 예시 데이터에서 더해서 보여 줍니다. API 를 붙일 때 백엔드가 준 금액으로 바꿉니다(아래 원칙).
-- **움직임** — 검색 중 화면의 지구본은 `src/features/search/globe.ts`,
+- **움직임** — 랜딩의 스크롤 연출은 `src/features/landing/scroll.ts`, 검색 중 화면의 지구본은 `src/features/search/globe.ts`,
   로그인으로 넘어갈 때의 구름 장막은 `src/app/layout/useLeave.ts` 에 있습니다. 움직임 줄이기를 켠 기기에서는 최종 상태만 보여 줍니다.
 - **정지 화면** — 주소 끝에 `#still` 을 붙이면 자동 이동과 움직임을 멈춘 화면이 나옵니다. 화면을 찍어 비교할 때 씁니다.
 - **로고 · 파비콘** — `scripts/logo/trupass-logo.webp`(팀이 만든 원본)에서 `python3 scripts/logo/make-logo.py` 로 만듭니다
@@ -152,6 +152,8 @@ Mock 시나리오는 URL 쿼리로 바꿀 수 있습니다.
 
 ### 가정한 것과 확인이 필요한 것
 
+- 랜딩의 숫자(연동 API 6개, 항공편 23건, 숙소 조합 9가지, 약 30초)는 예시 검색 한 건에서 나온 값입니다.
+  실제 수치가 정해지면 `src/shared/sample/data.ts` 의 `STATS` 를 바꿉니다. 화면에도 예시 값이라고 적혀 있습니다.
 - 항공사(대한항공 · 제주항공)와 요금 조회처 · 지도 · 후기 사이트는 실제 회사 이름을 씁니다.
   **연동을 가정한 예시이며 제휴 관계가 아닙니다.** 편명 · 시각 · 요금 · 평점은 예시 값입니다.
   연동할 곳이 정해지면 `src/shared/ui/brands.ts` 와 예시 데이터를 바꿉니다.
@@ -236,7 +238,7 @@ TRUPASS 용 OAuth 2.0 클라이언트(웹 애플리케이션)는 발급되어 �
   access token 이 만료되면(또는 401 을 받으면) `POST /auth/refresh` 로 새 쌍을 받아 같은 요청을 한 번 더 보냅니다.
   refresh token 은 한 번만 쓸 수 있어서(다시 쓰면 백엔드가 그 사람의 토큰을 모두 폐기한다) 동시에 여러 요청이 만료돼도 한 번만 바꾸고, 다른 탭과는 Web Locks 로 차례를 맞춥니다.
 - refresh token 까지 거절되면 로그인 상태를 지웁니다. 앱을 열 때 `GET /users/me` 로 로그인이 유효한지 확인하고 이름 · 사진을 최신으로 맞춥니다 (`src/app/SessionSync.tsx`).
-- 로그아웃은 상단 바의 계정 메뉴(모바일은 메뉴 단추)와 회원 정보 입력 화면의 [로그아웃]에 있습니다. `POST /auth/logout` 으로 refresh token 을 폐기합니다.
+- 로그아웃은 상단 바의 계정 메뉴(모바일은 메뉴 단추), 회원 정보 입력 화면의 [로그아웃], 랜딩 푸터(로그인한 상태면 [로그인] 자리가 같은 모양의 [로그아웃]이 됩니다)에 있습니다. `POST /auth/logout` 으로 refresh token 을 폐기합니다.
 - 로그인해야 볼 수 있는 화면은 지금 회원 정보 입력 하나입니다(`RequireSession`). 검색은 화면을 막지 않고, 로그인 전에 검색을 시작하면 적은 문장을 남겨 둔 채 로그인으로 보냅니다(아래 [검색 (API)](#검색-api)). 결제 화면은 아직 예시 데이터라 막지 않았습니다.
 
 ### 백엔드에 아직 없는 것
