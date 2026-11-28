@@ -10,6 +10,7 @@ import {
   parseSearchScenario,
   progressOf,
   searchPhase,
+  searchRunning,
   versionOf,
   type MockSearch,
   type SearchScenario,
@@ -71,13 +72,17 @@ function signedInUser(request: Request): MockUser | Response {
 const SENTENCE_FIELDS = ['flightSentence', 'staySentence', 'experienceSentence'] as const;
 const SENTENCE_MAX = 500;
 
-/** 검색 문장 검사 (백엔드의 @NotBlank · @Size(max = 500) 와 같은 규칙과 메시지) */
+/**
+ * 검색 문장 검사. 백엔드(SearchReqDTO.Start)와 같은 규칙과 메시지다: 항공 문장은 @NotBlank,
+ * 숙소 · 체험 문장은 @NotNull(빈 문자열은 된다), 셋 다 @Size(max = 500)
+ */
 function sentenceErrors(body: unknown): Record<string, string> | null {
   const errors: Record<string, string> = {};
   const record = (body ?? {}) as Record<string, unknown>;
   for (const field of SENTENCE_FIELDS) {
     const value = record[field];
-    if (typeof value !== 'string' || !value.trim()) errors[field] = '공백일 수 없습니다';
+    if (typeof value !== 'string') errors[field] = '널이어서는 안됩니다';
+    else if (field === 'flightSentence' && !value.trim()) errors[field] = '공백일 수 없습니다';
     else if (value.length > SENTENCE_MAX)
       errors[field] = `크기가 0에서 ${SENTENCE_MAX} 사이여야 합니다`;
   }
@@ -154,10 +159,22 @@ export function createHandlers({
       const scenario =
         searchScenario ??
         parseSearchScenario(new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM));
-      if (scenario === 'rateLimited') {
-        // 코드 이름은 백엔드 B1 에서 정해진다 (아직 확정 전)
+      // 한 사람이 동시에 하나만 돌릴 수 있다
+      if (mockDb.searchesOf(user.userId).some((s) => searchRunning(s, Date.now()))) {
         return json(
-          failure('SEARCH429_1', '검색 요청이 너무 잦습니다. 잠시 후 다시 시도해 주세요.'),
+          failure(
+            'SEARCH409_1',
+            '이미 진행 중인 검색이 있습니다. 끝나거나 취소한 뒤 다시 시작해 주세요.',
+          ),
+          409,
+        );
+      }
+      if (scenario === 'rateLimited') {
+        return json(
+          failure(
+            'SEARCH429_1',
+            '오늘 검색할 수 있는 횟수를 모두 썼습니다. 내일 다시 시도해 주세요.',
+          ),
           429,
         );
       }
@@ -215,7 +232,13 @@ export function createHandlers({
       const combination = combinationOf(search, Date.now());
       return combination
         ? json(ok(combination))
-        : json(failure('COMBINATION404_1', '검색이 끝나지 않았거나 결과가 없습니다.'), 404);
+        : json(
+            failure(
+              'COMBINATION404_1',
+              '선택한 조합이 없습니다. 검색이 끝난 뒤 다시 확인해 주세요.',
+            ),
+            404,
+          );
     }),
 
     http.get(api('/searches/:searchId/versions/:versionNo'), ({ request, params }) => {

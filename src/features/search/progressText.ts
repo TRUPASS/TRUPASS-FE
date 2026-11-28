@@ -11,14 +11,14 @@ export function apiErrorText(error: unknown, fallback: string): string {
   return error instanceof ApiError && error.serverMessage ? error.serverMessage : fallback;
 }
 
-/**
- * FAILED 일 때 보여 줄 문장. 백엔드가 failureReason(사용자에게 보여 줄 한국어 문장)을 주면 그 문장, 없으면 기본 안내.
- * failureReason 은 아직 계약에 없다. 백엔드가 추가를 제안할 예정이라 있으면 읽기만 한다.
- */
+/** FAILED 일 때 보여 줄 문장. 백엔드가 준 failureReason(사용자에게 보여 줄 한국어 문장)이 있으면 그 문장, 없으면 기본 안내 */
 export function failureText(progress: SearchProgress): string {
-  const reason = (progress as { failureReason?: unknown }).failureReason;
-  return typeof reason === 'string' && reason.trim() ? reason.trim() : SEARCH_FAILED_TEXT;
+  return progress.failureReason?.trim() || SEARCH_FAILED_TEXT;
 }
+
+/** 테스트 요금 안내 (백엔드 결과 목록 API 의 dataNotice 와 같은 문장). 결과 목록 API 를 붙이기 전까지 고정 문구로 쓴다 */
+export const TEST_PRICE_NOTICE =
+  '항공은 Duffel 테스트 모드, 숙소는 LiteAPI 샌드박스 데이터라 가격이 실제 판매가가 아닙니다.';
 
 const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
 

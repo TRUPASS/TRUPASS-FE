@@ -20,12 +20,14 @@ const NAMES: Record<PromptKey, string> = {
   exp: '체험 · 여행 요구사항',
 };
 
-/** 보내기 전에 확인한다. 비었거나 너무 길면 그 이유, 괜찮으면 null (백엔드도 같은 규칙으로 400 을 준다) */
+/**
+ * 보내기 전에 확인한다. 문제가 있으면 그 이유, 괜찮으면 null. 백엔드(SearchReqDTO.Start)와 같은 규칙이다:
+ * 항공 문장은 비울 수 없고, 숙소 · 체험 문장은 비워도 된다(빈 문자열로 보낸다). 셋 다 500자까지.
+ */
 export function sentenceProblem(sentences: Sentences): string | null {
+  if (!sentences.flight) return `${NAMES.flight} 문장을 적어 주세요.`;
   for (const key of ['flight', 'stay', 'exp'] as const) {
-    const text = sentences[key];
-    if (!text) return `${NAMES[key]} 문장을 적어 주세요.`;
-    if (text.length > SENTENCE_MAX) {
+    if (sentences[key].length > SENTENCE_MAX) {
       return `${NAMES[key]} 문장은 ${SENTENCE_MAX}자까지 적을 수 있습니다.`;
     }
   }

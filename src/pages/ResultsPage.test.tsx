@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { SEARCH_FAILED_TEXT } from '@/features/search/progressText';
+import { TEST_PRICE_NOTICE } from '@/features/search/progressText';
 import { mockDb } from '@/mocks/db';
 import { ok } from '@/mocks/fixtures/auth';
 import { versionOf, type SearchScenario } from '@/mocks/fixtures/search';
@@ -54,11 +54,31 @@ describe('검색 결과 (API)', () => {
     expect(
       within(table).getByText('12월 18일 인천에서 도쿄, 아침 출발. 성인 2명'),
     ).toBeInTheDocument();
-    expect(within(table).getByText('서울(인천) → 도쿄')).toBeInTheDocument();
+    expect(within(table).getByText('서울(SEL)')).toBeInTheDocument();
+    // 다섯 글자 라벨도 그대로 (이름 칸이 가장 긴 이름에 맞춰 넓어진다)
+    expect(within(table).getByText('출발 시간대')).toBeInTheDocument();
+    expect(within(table).getByText('오전 06:00–12:00')).toBeInTheDocument();
     expect(
-      within(table).getByText('앞뒤 날짜는 아직 넓혀 찾지 않아 12월 18일로 검색'),
+      within(table).getByText('돌아오는 날을 적지 않아 숙박 일수(3박)로 정했습니다.'),
     ).toBeInTheDocument();
-    expect(within(table).getByText('항공 + 숙소 1,600,000원 이하')).toBeInTheDocument();
+    expect(within(table).getByText('1,600,000원')).toBeInTheDocument();
+    // 요금은 테스트 데이터라는 고정 안내
+    expect(screen.getByText(TEST_PRICE_NOTICE)).toBeInTheDocument();
+  });
+
+  it('비워 두고 보낸 문장은 "적지 않았습니다"로 보인다', async () => {
+    const user = signInMock();
+    mockDb.createSearch({
+      userId: user.userId,
+      flightSentence: '12월 18일 인천에서 도쿄',
+      staySentence: '',
+      experienceSentence: '',
+      startedAt: Date.now() - 60_000,
+    });
+    renderSearchApp(PATH);
+
+    const table = await screen.findByRole('table', { name: '적은 문장과 검색에 적용한 조건' });
+    expect(within(table).getAllByText('적지 않았습니다')).toHaveLength(2);
   });
 
   it('항공권 표 · 수정 요청 독 · 검색 기록은 숨기고 준비 중 안내 한 줄만 둔다', async () => {
@@ -117,12 +137,12 @@ describe('검색 결과 (API)', () => {
     await waitFor(() => expect(where(router)).toBe('/search/progress?searchId=1&versionNo=1'));
   });
 
-  it('조합이 아직 없고 검색이 실패했으면 새 검색으로 보낸다', async () => {
+  it('조합이 아직 없고 검색이 실패했으면 새 검색으로 보내 실패 이유를 보인다', async () => {
     searchStarted(10_000, 'searchFailed');
     const router = renderSearchApp(PATH);
 
     await waitFor(() => expect(where(router)).toBe('/search'));
-    expect(await screen.findByRole('alert')).toHaveTextContent(SEARCH_FAILED_TEXT);
+    expect(await screen.findByRole('alert')).toHaveTextContent('아직 지원하지 않는 도시입니다.');
   });
 
   it('쿼리가 없으면 예시 결과를 그대로 보여 준다', async () => {

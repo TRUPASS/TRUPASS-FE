@@ -27,7 +27,8 @@ function sentencesIn(asks: (AskHandle | null)[]): Sentences {
  * 엔터를 누르면 다음 칸으로, 마지막 칸에서는 검색을 시작한다.
  * - API 에 붙으면: POST /searches 를 보내고 받은 searchId · versionNo 로 검색 중 화면에 간다. 주소에 ?start=1 이 붙어 오면
  *   (로그인 직후 등) 적어 둔 문장으로 곧바로 보낸다. 검색이 실패 · 취소돼 돌아오면 그 안내를 보여 주고, 문장은 그대로 남아 있다.
- * - 로그인 없이 화면만 볼 때(off): 예시 검색 중 화면으로 간다.
+ *   칸은 시안 문장으로 미리 채우지 않는다(적어 둔 문장만 다시 채운다). 항공 문장만 꼭 적어야 하고 숙소 · 체험은 비워도 된다.
+ * - 로그인 없이 화면만 볼 때(off): 시안 문장을 채워 보여 주고, 예시 검색 중 화면으로 간다.
  */
 export function SearchPage() {
   const navigate = useNavigate();
@@ -45,7 +46,10 @@ export function SearchPage() {
       return;
     }
     setNotice(null);
-    start(sentencesIn(asks.current));
+    const sentences = sentencesIn(asks.current);
+    // 항공 문장이 비었으면 그 칸으로 커서를 옮긴다 (안내 문구는 start 가 보인다)
+    if (!sentences.flight) asks.current[0]?.focus();
+    start(sentences);
   };
 
   const auto = searchApiOn && new URLSearchParams(location.search).get(START_PARAM) === '1';
@@ -86,9 +90,9 @@ export function SearchPage() {
                       asks.current[i] = handle;
                     }}
                     prompt={p}
-                    filled
+                    filled={!searchApiOn}
                     last={i === last}
-                    required={searchApiOn}
+                    required={searchApiOn && p.k === 'flight'}
                     maxLength={searchApiOn ? SENTENCE_MAX : undefined}
                     busy={i === last && busy}
                     onSubmit={() => (i < last ? asks.current[i + 1]?.focus() : submit())}

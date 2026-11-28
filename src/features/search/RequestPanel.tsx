@@ -107,7 +107,7 @@ export function RequestPanel({ change, edit = true, data }: RequestPanelProps) {
               <Row
                 key={p.k}
                 prompt={p}
-                text={data[p.k].sentence}
+                text={data[p.k].sentence || '적지 않았습니다'}
                 empty={!data[p.k].sentence}
                 rows={data[p.k].conds}
               />

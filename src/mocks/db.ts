@@ -118,6 +118,10 @@ export const mockDb = {
   findSearch(searchId: number) {
     return allSearches().find((s) => s.searchId === searchId);
   },
+  /** 한 사람의 검색들 */
+  searchesOf(userId: number) {
+    return allSearches().filter((s) => s.userId === userId);
+  },
   /** 검색 하나를 바꿔 저장한다 (취소한 시각 등) */
   updateSearch(searchId: number, change: Partial<MockSearch>) {
     const list = allSearches();

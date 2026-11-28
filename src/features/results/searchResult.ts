@@ -49,11 +49,15 @@ export function paxText(c: Combination, adults?: number | null): string {
 /** [선택한 조합]: 줄마다 서버가 준 금액, 합계는 totalAmount, 예산 대비는 budgetGap 을 그대로 쓴다 */
 export function summaryOf(c: Combination, adults?: number | null) {
   const pax = paxText(c, adults);
+  const { airlineName, outboundFlightNo, inboundFlightNo, cabinClass } = c.flight;
   const lines: SummaryLine[] = [
     {
       k: '항공권',
-      t: `${c.flight.airlineName} ${c.flight.outboundFlightNo} / ${c.flight.inboundFlightNo}`,
-      s: `${CABIN[c.flight.cabinClass] ?? c.flight.cabinClass}, ${pax} 왕복`,
+      // 오는 편이 없으면(null) 편도다
+      t: inboundFlightNo
+        ? `${airlineName} ${outboundFlightNo} / ${inboundFlightNo}`
+        : `${airlineName} ${outboundFlightNo}`,
+      s: `${CABIN[cabinClass] ?? cabinClass}, ${pax} ${inboundFlightNo ? '왕복' : '편도'}`,
       p: c.flightAmount,
     },
     {

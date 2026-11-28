@@ -1,4 +1,5 @@
-// 검색 API 목 응답. 필드 이름 · null · 공통 응답 형식을 계약(팀 Notion "엔드포인트" DB, B1 · B2)과 같게 맞춘다.
+// 검색 API 목 응답. 필드 이름 · null · 공통 응답 형식 · 조건 라벨과 값의 모양을 계약(팀 Notion "엔드포인트" DB, B1 · B2)과
+// 백엔드 develop 의 SearchResDTO · SearchConditionBuilder 에 맞춘다.
 // 진행 상태는 검색을 시작한 뒤 흐른 시간으로 정한다. 금액은 모두 아래에 고정값으로 적는다 (목에서도 합계를 계산하지 않는다).
 import type { Schemas } from '@/shared/api/client';
 
@@ -8,7 +9,7 @@ type SearchCondition = Schemas['SearchCondition'];
 
 /**
  * 검색 목 시나리오 (?mockScenario= 로 고른다. 검색을 시작할 때 정해져 그 검색 내내 쓴다)
- * - searchFailed: 문장 해석 중 몇 초 뒤 FAILED
+ * - searchFailed: 문장 해석 중 몇 초 뒤 FAILED (failureReason: 지원하지 않는 도시)
  * - searchSlow: 숙소 검색에서 멈춰 3분이 넘도록 IN_PROGRESS
  * - skipStay: FLIGHT 다음 STAY 를 건너뛰고 바로 SUMMARY
  * - noBudget: 예산을 말하지 않음 (budgetAmount · budgetGap 이 null)
@@ -82,15 +83,17 @@ export function searchPhase(s: MockSearch, now: number): Phase {
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-// 문장 해석이 끝나면 알게 되는 여행 조건 (목은 늘 같은 여행: 인천 → 도쿄, 성인 2명 3박)
+// 문장 해석이 끝나면 알게 되는 여행 조건 (목은 늘 같은 여행: 서울(인천) → 도쿄, 성인 2명 3박)
 const TRIP = {
   originCountry: '대한민국',
   destinationCountry: '일본',
   originCountryCode: 'KR',
+  originCity: '서울',
   destinationCountryCode: 'JP',
   destinationCity: '도쿄',
   departDateFrom: '2026-12-18',
   departDateTo: '2026-12-18',
+  returnDate: '2026-12-21',
   departTimeFrom: '06:00',
   departTimeTo: '12:00',
   adultCount: 2,
@@ -100,26 +103,37 @@ const UNKNOWN_TRIP: { [K in keyof typeof TRIP]: null } = {
   originCountry: null,
   destinationCountry: null,
   originCountryCode: null,
+  originCity: null,
   destinationCountryCode: null,
   destinationCity: null,
   departDateFrom: null,
   departDateTo: null,
+  returnDate: null,
   departTimeFrom: null,
   departTimeTo: null,
   adultCount: null,
   nights: null,
 };
 const FLIGHT_OFFER_COUNT = 12;
+const STAY_OFFER_COUNT = 24;
+// 백엔드가 단계마다 주는 출처 이름 그대로
 const PROVIDERS: Record<SearchProgressStep, string[]> = {
   PARSING: [],
-  FLIGHT: ['Duffel'],
-  STAY: ['LiteAPI'],
+  FLIGHT: ['Duffel(테스트)'],
+  STAY: ['LiteAPI(샌드박스)'],
   SUMMARY: [],
 };
+// searchFailed 의 실패 이유 (백엔드 SEARCH422_1)
+const FAILURE = { failureCode: 'SEARCH422_1', failureReason: '아직 지원하지 않는 도시입니다.' };
 
 const parsed = (p: Phase) => p.step !== 'PARSING';
 const flightFound = (p: Phase) =>
   p.step === 'STAY' || p.step === 'SUMMARY' || p.status === 'COMPLETED';
+const stayFound = (p: Phase) => p.step === 'SUMMARY' || p.status === 'COMPLETED';
+
+/** 아직 진행 중인 검색인가 (한 사람이 동시에 하나만 돌릴 수 있다: SEARCH409_1) */
+export const searchRunning = (s: MockSearch, now: number) =>
+  searchPhase(s, now).status === 'IN_PROGRESS';
 
 export function progressOf(s: MockSearch, now: number): Schemas['SearchProgress'] {
   const phase = searchPhase(s, now);
@@ -134,55 +148,52 @@ export function progressOf(s: MockSearch, now: number): Schemas['SearchProgress'
     revisionRequest: null,
     ...(parsed(phase) ? TRIP : UNKNOWN_TRIP),
     flightOfferCount: flightFound(phase) ? FLIGHT_OFFER_COUNT : null,
+    stayOfferCount: stayFound(phase) ? STAY_OFFER_COUNT : null,
     providerNames: phase.status === 'IN_PROGRESS' ? PROVIDERS[phase.step] : [],
+    ...(phase.status === 'FAILED' ? FAILURE : { failureCode: null, failureReason: null }),
     startedAt: iso(s.startedAt),
     completedAt: phase.endedAt === undefined ? null : iso(phase.endedAt),
   };
 }
 
 // 예산: 시나리오마다 고정값. budgetGap 도 계산하지 않고 적어 둔다 (909,000원 조합 기준)
-type Budget = { budgetAmount: number | null; budgetGap: number | null; text: string | null };
+type Budget = { budgetAmount: number | null; budgetGap: number | null; text: string };
 const BUDGETS: Record<'normal' | 'over' | 'none', Budget> = {
-  normal: { budgetAmount: 1600000, budgetGap: 691000, text: '항공 + 숙소 1,600,000원 이하' },
-  over: { budgetAmount: 800000, budgetGap: -109000, text: '항공 + 숙소 800,000원 이하' },
-  none: { budgetAmount: null, budgetGap: null, text: null },
+  normal: { budgetAmount: 1600000, budgetGap: 691000, text: '1,600,000원' },
+  over: { budgetAmount: 800000, budgetGap: -109000, text: '800,000원' },
+  none: { budgetAmount: null, budgetGap: null, text: '제한 없음' },
 };
 const budgetOf = (s: MockSearch) =>
   BUDGETS[s.scenario === 'overBudget' ? 'over' : s.scenario === 'noBudget' ? 'none' : 'normal'];
 
+const RETURN_NOTE = '돌아오는 날을 적지 않아 숙박 일수(3박)로 정했습니다.';
+
+/** 요청 표 조건. 백엔드 SearchConditionBuilder 와 같은 라벨 · 순서 · 값 모양이다 (예산은 항공 쪽에 있다) */
 function conditionsOf(s: MockSearch): SearchCondition[] {
-  const budget = budgetOf(s).text;
-  const rows: Omit<SearchCondition, 'conditionId' | 'sortOrder'>[] = [
-    { category: 'FLIGHT', label: '구간', value: '서울(인천) → 도쿄', note: null, changed: false },
-    {
-      category: 'FLIGHT',
-      label: '출발',
-      value: '12.18 (금), 오전 06:00 ~ 12:00',
-      note: '앞뒤 날짜는 아직 넓혀 찾지 않아 12월 18일로 검색',
-      changed: false,
-    },
-    { category: 'FLIGHT', label: '인원', value: '성인 2명', note: null, changed: false },
+  const rows: Omit<SearchCondition, 'conditionId' | 'sortOrder' | 'changed'>[] = [
+    { category: 'FLIGHT', label: '출발지', value: '서울(SEL)', note: null },
+    { category: 'FLIGHT', label: '도착지', value: '도쿄(TYO)', note: null },
+    { category: 'FLIGHT', label: '가는 날', value: '2026.12.18 (금)', note: null },
+    { category: 'FLIGHT', label: '오는 날', value: '2026.12.21 (월)', note: RETURN_NOTE },
+    { category: 'FLIGHT', label: '출발 시간대', value: '오전 06:00–12:00', note: null },
+    { category: 'FLIGHT', label: '인원', value: '성인 2명', note: null },
+    { category: 'FLIGHT', label: '예산', value: budgetOf(s).text, note: null },
+    { category: 'STAY', label: '숙박', value: '3박', note: null },
+    { category: 'STAY', label: '리뷰 점수', value: '제한 없음', note: null },
     {
       category: 'STAY',
-      label: '위치',
-      value: '미술관과 가까운 조용한 호텔',
-      note: null,
-      changed: false,
+      label: '숙소 선호',
+      value: '미술관 근처, 조용한 곳',
+      note: '추천 이유에 반영합니다.',
     },
-    { category: 'STAY', label: '기간', value: '3박 (12.18 ~ 12.21)', note: null, changed: false },
-    ...(budget
-      ? [{ category: 'STAY' as const, label: '예산', value: budget, note: null, changed: false }]
-      : []),
     {
       category: 'EXPERIENCE',
-      label: '장소',
-      value: '미술관, 건축물 위주',
-      note: null,
-      changed: false,
+      label: '여행 목적',
+      value: '미술관과 건축물 탐방',
+      note: '체험 검색은 아직 하지 않습니다. 추천 이유에만 반영합니다.',
     },
-    { category: 'EXPERIENCE', label: '쇼핑', value: '하루만', note: null, changed: false },
   ];
-  return rows.map((row, i) => ({ conditionId: i + 1, sortOrder: i + 1, ...row }));
+  return rows.map((row, i) => ({ conditionId: i + 1, sortOrder: i + 1, changed: false, ...row }));
 }
 
 export function versionOf(s: MockSearch, now: number): Schemas['SearchVersion'] {
@@ -199,6 +210,7 @@ export function versionOf(s: MockSearch, now: number): Schemas['SearchVersion'] 
     revisionRequest: null,
     changeSummary: null,
     conditions: known ? conditionsOf(s) : [],
+    notices: known ? [RETURN_NOTE] : [],
     adultCount: known ? TRIP.adultCount : null,
     nights: known ? TRIP.nights : null,
     budgetAmount: known ? budgetOf(s).budgetAmount : null,

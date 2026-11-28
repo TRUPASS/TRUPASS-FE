@@ -115,6 +115,13 @@ describe('선택한 조합 매핑', () => {
     ]);
   });
 
+  it('오는 편이 없으면(inboundFlightNo null) 편도로 보인다', () => {
+    const c = combination();
+    const line = summaryOf({ ...c, flight: { ...c.flight, inboundFlightNo: null } }, 2).sum
+      .lines[0];
+    expect(line).toMatchObject({ t: '대한항공 KE 703', s: '이코노미, 성인 2명 편도' });
+  });
+
   it('예산이 없으면 left 는 null, 추가 선택 금액이 있을 때만 그 줄을 보인다', () => {
     expect(summaryOf(combination({ budgetAmount: null, budgetGap: null })).sum.left).toBeNull();
     const withAddon = summaryOf(combination({ addonAmount: 30000 })).sum.lines;

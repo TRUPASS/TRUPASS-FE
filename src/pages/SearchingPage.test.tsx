@@ -30,6 +30,7 @@ const PARSED = {
   originCountry: '대한민국',
   destinationCountry: '일본',
   originCountryCode: 'KR',
+  originCity: '서울',
   destinationCountryCode: 'JP',
   destinationCity: '도쿄',
   departDateFrom: '2026-12-18',
@@ -84,12 +85,12 @@ function respond(...list: SearchProgress[]) {
 
 describe('검색 중 (API)', () => {
   it('진행 상태로 단계 · 지구본 · 여행 조건 · 출처를 그린다', async () => {
-    respond(snapshot({ ...PARSED, progressStep: 'FLIGHT', providerNames: ['Duffel'] }));
+    respond(snapshot({ ...PARSED, progressStep: 'FLIGHT', providerNames: ['Duffel(테스트)'] }));
     renderSearchApp(PATH);
 
     await waitFor(() => expect(document.body.dataset.stage).toBe('flight'));
     expect(
-      screen.getByText('대한민국에서 도쿄로 가는 항공편을 Duffel에서 조회하고 있습니다.'),
+      screen.getByText('서울에서 도쿄로 가는 항공편을 Duffel(테스트)에서 조회하고 있습니다.'),
     ).toBeInTheDocument();
     expect(
       screen.getByText('12.18 (금) 출발 · 오전 06:00 ~ 12:00 · 성인 2명 · 3박'),
@@ -97,9 +98,9 @@ describe('검색 중 (API)', () => {
     expect(screen.getByText('대한민국 출발')).toBeInTheDocument();
     expect(screen.getByText('일본 도착')).toBeInTheDocument();
     expect(screen.getByText('미술관 근처 조용한 호텔 3박')).toBeInTheDocument();
-    // 지구본: alpha-2(KR, JP)를 숫자 코드로 바꿔 칠한다
+    // 지구본: alpha-2(KR, JP)를 숫자 코드로 바꿔 칠하고, 이름표는 도시(originCity · destinationCity)
     expect(globe.target).toMatchObject({
-      from: { id: '410', label: '대한민국' },
+      from: { id: '410', label: '서울' },
       to: { id: '392', label: '도쿄' },
       scene: 'flight',
     });
@@ -121,7 +122,7 @@ describe('검색 중 (API)', () => {
   it('폴링 사이에 숙소 단계를 건너뛰어도(FLIGHT → SUMMARY) 그 단계로 바로 그리고, 찾은 항공권 수만 보여 준다', async () => {
     const seen = respond(
       snapshot({ ...PARSED, progressStep: 'FLIGHT' }),
-      snapshot({ ...PARSED, progressStep: 'SUMMARY', flightOfferCount: 12 }),
+      snapshot({ ...PARSED, progressStep: 'SUMMARY', flightOfferCount: 12, stayOfferCount: 24 }),
     );
     renderSearchApp(PATH);
 
@@ -129,7 +130,7 @@ describe('검색 중 (API)', () => {
     await waitFor(() => expect(document.body.dataset.stage).toBe('done'), { timeout: 4000 });
     expect(seen.count).toBeGreaterThanOrEqual(2);
     expect(
-      screen.getByText('찾은 항공권 12건과 숙소로 요청에 가까운 조합을 고르고 있습니다.'),
+      screen.getByText('찾은 항공권 12건과 숙소 24곳으로 요청에 가까운 조합을 고르고 있습니다.'),
     ).toBeInTheDocument();
   });
 
@@ -141,10 +142,13 @@ describe('검색 중 (API)', () => {
   });
 
   it('FAILED 면 새 검색으로 돌아가 실패 이유를 보여 준다 (failureReason 이 있으면 그 문장)', async () => {
-    respond({
-      ...snapshot({ status: 'FAILED' }),
-      failureReason: '아직 지원하지 않는 도시입니다.',
-    } as SearchProgress);
+    respond(
+      snapshot({
+        status: 'FAILED',
+        failureCode: 'SEARCH422_1',
+        failureReason: '아직 지원하지 않는 도시입니다.',
+      }),
+    );
     const router = renderSearchApp(PATH);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('아직 지원하지 않는 도시입니다.');

@@ -9,6 +9,7 @@ import {
   clockText,
   failureText,
   SEARCH_CANCELED_TEXT,
+  TEST_PRICE_NOTICE,
 } from '@/features/search/progressText';
 import { RequestPanel } from '@/features/search/RequestPanel';
 import { searchPaths } from '@/features/search/searchRef';
@@ -101,15 +102,20 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
   let aside: ReactNode;
   if (c && picked) {
     aside = (
-      <SummaryPanel
-        sum={picked.sum}
-        budget={c.budgetAmount ?? null}
-        pax={picked.pax}
-        ver={ver}
-        cta={CTA}
-        to={routes.places}
-        foot={FOOT}
-      />
+      <>
+        <SummaryPanel
+          sum={picked.sum}
+          budget={c.budgetAmount ?? null}
+          pax={picked.pax}
+          ver={ver}
+          cta={CTA}
+          to={routes.places}
+          foot={FOOT}
+        />
+        <Note tone="y" icon="information">
+          {TEST_PRICE_NOTICE}
+        </Note>
+      </>
     );
   } else if (notReady && progress.data?.status === 'COMPLETED') {
     aside = (

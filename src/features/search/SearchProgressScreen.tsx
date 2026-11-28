@@ -92,11 +92,18 @@ const SENTENCE: Record<PromptKey, (p: SearchProgress) => string> = {
 /** 단계마다의 제목과 설명. 진행 상태에서 아는 값만 넣는다 */
 function stageTexts(p: SearchProgress | undefined): Record<Stage, [title: string, desc: string]> {
   const city = p?.destinationCity || p?.destinationCountry || '';
-  const origin = p?.originCountry || '';
+  const origin = p?.originCity || p?.originCountry || '';
   const providers = providerText(p?.providerNames);
   const at = providers ? `${providers}에서 ` : '';
   const count = p?.flightOfferCount;
+  const stays = p?.stayOfferCount;
   const route = city ? `${origin ? `${origin}에서 ` : ''}${withRo(city)} 가는 ` : '';
+  const found =
+    count != null && stays != null
+      ? `찾은 항공권 ${count}건과 숙소 ${stays}곳으로`
+      : count != null
+        ? `찾은 항공권 ${count}건과 숙소로`
+        : '찾은 항공권과 숙소로';
   return {
     parse: [
       '문장을 해석하고 있습니다',
@@ -107,10 +114,7 @@ function stageTexts(p: SearchProgress | undefined): Record<Stage, [title: string
       '숙소를 검색 중입니다',
       `${count != null ? `항공권 ${count}건을 찾았고, ` : ''}${city ? `${city}에서 ` : ''}머물 숙소를 ${at}찾고 있습니다.`,
     ],
-    done: [
-      '결과를 정리하고 있습니다',
-      `${count != null ? `찾은 항공권 ${count}건과 숙소로` : '찾은 항공권과 숙소로'} 요청에 가까운 조합을 고르고 있습니다.`,
-    ],
+    done: ['결과를 정리하고 있습니다', `${found} 요청에 가까운 조합을 고르고 있습니다.`],
   };
 }
 
@@ -149,14 +153,24 @@ export function SearchProgressScreen({ searchKey }: { searchKey: SearchKey }) {
 
   const origin = data?.originCountry ?? null;
   const destination = data?.destinationCountry ?? null;
+  const fromCity = data?.originCity ?? null;
   const city = data?.destinationCity ?? null;
+  // 지구본 이름표는 도시(없으면 나라), 아래 범례는 나라 색을 설명하므로 나라 이름을 쓴다
   const target = useMemo<LiveTarget>(
     () => ({
-      from: globePlace(data?.originCountryCode, origin ?? ''),
+      from: globePlace(data?.originCountryCode, fromCity || origin || ''),
       to: globePlace(data?.destinationCountryCode, city || destination || ''),
       scene: SCENE[stage],
     }),
-    [data?.originCountryCode, data?.destinationCountryCode, origin, destination, city, stage],
+    [
+      data?.originCountryCode,
+      data?.destinationCountryCode,
+      origin,
+      destination,
+      fromCity,
+      city,
+      stage,
+    ],
   );
 
   const onCancel = () => {
@@ -290,7 +304,8 @@ export function SearchProgressScreen({ searchKey }: { searchKey: SearchKey }) {
         )}
         {data && (
           <div className="srch-rc">
-            {PROMPTS.map((p) => (
+            {/* 비워 두고 보낸 문장(숙소 · 체험)은 빼고 보인다 */}
+            {PROMPTS.filter((p) => SENTENCE[p.k](data)).map((p) => (
               <span key={p.k} className="q">
                 <Icon name={p.icon} size={16} />
                 <span>{SENTENCE[p.k](data)}</span>

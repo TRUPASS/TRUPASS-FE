@@ -95,7 +95,7 @@ export interface paths {
         put?: never;
         /**
          * 검색 시작 (비동기)
-         * @description 문장 세 개를 받아 검색을 시작한다. 응답은 바로 오고 검색은 서버 뒤에서 돈다. 진행 상태는 progress 를 폴링해서 본다. 로그인이 필요하고 사용자별 요청 한도가 있다.
+         * @description 문장 세 개를 받아 검색을 시작한다. 응답은 바로 오고 검색은 서버 뒤에서 돈다. 진행 상태는 progress 를 폴링해서 본다. 로그인이 필요하다. 한 사람이 동시에 하나만 돌릴 수 있고(SEARCH409_1), 하루 검색 횟수에 한도가 있다(SEARCH429_1).
          */
         post: operations["createSearch"];
         delete?: never;
@@ -130,7 +130,7 @@ export interface paths {
         };
         /**
          * 검색 진행 상태 — FE 가 1.5초마다 폴링한다
-         * @description COMPLETED · FAILED · CANCELED 가 오면 폴링을 멈춘다. 문장 해석(PARSING)이 끝나기 전에는 국가 · 날짜 필드가 null 이다. 항공과 숙소를 동시에 검색하므로 폴링 사이에 단계를 건너뛸 수 있다(FLIGHT 다음에 바로 SUMMARY · COMPLETED).
+         * @description COMPLETED · FAILED · CANCELED 가 오면 폴링을 멈춘다. FAILED 면 failureReason 을 보여 준다. 문장 해석(PARSING)이 끝나기 전에는 국가 · 날짜 필드가 null 이다. 항공과 숙소를 동시에 검색하므로 폴링 사이에 단계를 건너뛸 수 있다(FLIGHT 다음에 바로 SUMMARY · COMPLETED).
          */
         get: operations["getSearchProgress"];
         put?: never;
@@ -349,17 +349,17 @@ export interface components {
         };
         CreateSearchBody: {
             /**
-             * @description 항공 문장 (화면의 첫 번째 질문)
+             * @description 항공 문장 (화면의 첫 번째 질문). 비울 수 없다
              * @example 12월 18일 전후로 인천에서 도쿄, 아침에 출발하는 왕복 항공권. 성인 2명
              */
             flightSentence: string;
             /**
-             * @description 숙소 문장 (두 번째 질문)
+             * @description 숙소 문장 (두 번째 질문). 빈 문자열은 되지만 null 은 안 된다
              * @example 미술관에서 가까운 조용한 호텔로 3박. 항공권까지 합쳐 160만원 이내
              */
             staySentence: string;
             /**
-             * @description 체험 · 여행 요구사항 문장 (세 번째 질문)
+             * @description 체험 · 여행 요구사항 문장 (세 번째 질문). 빈 문자열은 되지만 null 은 안 된다
              * @example 미술관과 건축물 탐방 위주로 조용하게. 쇼핑은 하루만.
              */
             experienceSentence: string;
@@ -413,11 +413,19 @@ export interface components {
              */
             originCountryCode?: string | null;
             /**
+             * @description 출발 도시
+             * @example 서울
+             */
+            originCity?: string | null;
+            /**
              * @description ISO 3166-1 alpha-2
              * @example JP
              */
             destinationCountryCode?: string | null;
-            /** @example 도쿄 */
+            /**
+             * @description 도착 도시. 지원하지 않는 도착지면 문장에서 읽은 그대로 오고 나라 코드는 null 이다
+             * @example 도쿄
+             */
             destinationCity?: string | null;
             /**
              * Format: date
@@ -430,6 +438,12 @@ export interface components {
              * @example 2026-12-18
              */
             departDateTo?: string | null;
+            /**
+             * Format: date
+             * @description 돌아오는 날
+             * @example 2026-12-21
+             */
+            returnDate?: string | null;
             /**
              * @description HH:mm. 오전 06:00–12:00 · 오후 12:00–18:00 · 저녁 18:00–23:59. 시간대를 말하지 않으면 null
              * @example 06:00
@@ -452,8 +466,23 @@ export interface components {
              * @description 항공편 검색이 끝난 뒤 찾은 항공권 수
              */
             flightOfferCount?: number | null;
-            /** @description 지금 단계에서 조회 중인 출처 이름 (지금은 Duffel · LiteAPI) */
+            /**
+             * Format: int32
+             * @description 숙소 검색이 끝난 뒤 찾은 숙소 수
+             */
+            stayOfferCount?: number | null;
+            /** @description 지금 단계에서 조회 중인 출처 이름. 없으면 빈 배열 (지금은 "Duffel(테스트)" · "LiteAPI(샌드박스)") */
             providerNames: string[];
+            /**
+             * @description FAILED 일 때 오류 코드 (예 SEARCH422_1)
+             * @example SEARCH422_1
+             */
+            failureCode?: string | null;
+            /**
+             * @description FAILED 일 때 사용자에게 보여 줄 한국어 문장
+             * @example 아직 지원하지 않는 도시입니다.
+             */
+            failureReason?: string | null;
             /** Format: date-time */
             startedAt: string;
             /** Format: date-time */
@@ -502,6 +531,8 @@ export interface components {
             /** @description 재검색 버전에만 있다. 지금은 늘 null */
             changeSummary?: string | null;
             conditions: components["schemas"]["SearchCondition"][];
+            /** @description 백엔드가 조건을 채웠거나 넓혔을 때 그 안내 (조건별 note 와 겹칠 수 있다) */
+            notices?: string[] | null;
             /** Format: int32 */
             adultCount?: number | null;
             /** Format: int32 */
@@ -529,10 +560,16 @@ export interface components {
             flightOfferId: number;
             /** @example 대한항공 */
             airlineName: string;
-            /** @example KE 703 */
+            /**
+             * @description 가는 편 편명. 경유면 쉼표로 잇는다
+             * @example KE 703
+             */
             outboundFlightNo: string;
-            /** @example KE 704 */
-            inboundFlightNo: string;
+            /**
+             * @description 오는 편 편명. 편도면 null
+             * @example KE 704
+             */
+            inboundFlightNo?: string | null;
             /**
              * @description 지금은 이코노미(ECONOMY)만 검색한다
              * @example ECONOMY
@@ -561,6 +598,14 @@ export interface components {
             nights: number;
             breakfastIncluded: boolean;
         };
+        /** @description 추가 선택 하나 (아직 없어 자리만 잡아 둔다) */
+        CombinationAddon: {
+            /** Format: int64 */
+            addonId: number;
+            name: string;
+            /** Format: int64 */
+            amount: number;
+        };
         /** @description 금액은 모두 서버가 계산한 원 단위 정수다. FE 는 더하거나 빼지 않고 그대로 보여 준다. 지금 요금은 테스트 데이터다. */
         Combination: {
             /**
@@ -576,9 +621,7 @@ export interface components {
             flight: components["schemas"]["CombinationFlight"];
             stay: components["schemas"]["CombinationStay"];
             /** @description 추가 선택(수하물 · 조식). 지금은 늘 빈 배열이다 */
-            addons: {
-                [key: string]: unknown;
-            }[];
+            addons: components["schemas"]["CombinationAddon"][];
             /** Format: int64 */
             flightAmount: number;
             /** Format: int64 */
@@ -851,7 +894,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponseSearchStarted"];
                 };
             };
-            /** @description 400(문장이 비었거나 너무 김) · 401(로그인 필요) · 429(요청이 너무 잦음. 코드 이름은 확정 전) */
+            /** @description COMMON400_1(항공 문장이 비었거나 500자 초과) · COMMON401 · SEARCH409_1(이미 진행 중인 검색이 있음) · SEARCH429_1(하루 검색 횟수 초과) */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -979,7 +1022,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponseCombination"];
                 };
             };
-            /** @description COMBINATION404_1(검색이 안 끝났거나 결과가 없음) · SEARCH404_1 · SEARCH404_2 · 401 */
+            /** @description COMBINATION404_1(검색이 안 끝났거나 실패해 조합이 없음) · SEARCH404_1 · SEARCH404_2 · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;
