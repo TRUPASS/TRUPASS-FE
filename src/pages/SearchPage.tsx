@@ -67,7 +67,7 @@ export function SearchPage() {
   return (
     <>
       <title>새 검색 | Trupass</title>
-      <AppHeader on="새 검색" />
+      <AppHeader on="새 검색" wide />
       <main className="home">
         <section className="home-win">
           <div className="lyr" />
@@ -152,7 +152,7 @@ export function SearchPage() {
           </div>
         </section>
       </main>
-      <AppFooter />
+      <AppFooter wide />
     </>
   );
 }

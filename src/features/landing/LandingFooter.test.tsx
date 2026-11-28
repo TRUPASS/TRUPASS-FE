@@ -18,7 +18,10 @@ it('푸터에서 로그인 상태에 따라 계정 버튼이 바뀌고 로그아
     }),
   );
   const router = createMemoryRouter([
-    { path: routes.landing, element: <LandingFooter onHow={() => {}} onTop={() => {}} /> },
+    {
+      path: routes.landing,
+      element: <LandingFooter onStart={() => {}} onHow={() => {}} onTop={() => {}} />,
+    },
   ]);
   render(<RouterProvider router={router} />);
 
