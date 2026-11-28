@@ -115,17 +115,55 @@ export const mockDb = {
     saveSearches(list);
     return created;
   },
-  findSearch(searchId: number) {
-    return allSearches().find((s) => s.searchId === searchId);
+  /** 수정 요청: 같은 검색에 다음 버전을 만든다 (문장 · 시나리오는 이어받는다) */
+  reviseSearch(
+    searchId: number,
+    change: Pick<MockSearch, 'revisionRequest' | 'startedAt'>,
+  ): MockSearch | undefined {
+    const list = allSearches();
+    const versions = list.filter((s) => s.searchId === searchId);
+    const latest = versions.reduce<MockSearch | undefined>(
+      (a, s) => (!a || s.versionNo > a.versionNo ? s : a),
+      undefined,
+    );
+    if (!latest) return undefined;
+    const created: MockSearch = {
+      searchId,
+      versionNo: latest.versionNo + 1,
+      userId: latest.userId,
+      flightSentence: latest.flightSentence,
+      staySentence: latest.staySentence,
+      experienceSentence: latest.experienceSentence,
+      scenario: latest.scenario,
+      ...change,
+    };
+    list.push(created);
+    saveSearches(list);
+    return created;
+  },
+  /** 검색 한 버전. versionNo 를 빼면 최신 버전 */
+  findSearch(searchId: number, versionNo?: number) {
+    const versions = allSearches().filter((s) => s.searchId === searchId);
+    if (versionNo !== undefined) return versions.find((s) => s.versionNo === versionNo);
+    return versions.reduce<MockSearch | undefined>(
+      (a, s) => (!a || s.versionNo > a.versionNo ? s : a),
+      undefined,
+    );
+  },
+  /** 한 검색의 버전들 (최신이 맨 앞) */
+  versionsOf(searchId: number) {
+    return allSearches()
+      .filter((s) => s.searchId === searchId)
+      .sort((a, b) => b.versionNo - a.versionNo);
   },
   /** 한 사람의 검색들 */
   searchesOf(userId: number) {
     return allSearches().filter((s) => s.userId === userId);
   },
-  /** 검색 하나를 바꿔 저장한다 (취소한 시각 등) */
-  updateSearch(searchId: number, change: Partial<MockSearch>) {
+  /** 검색 한 버전을 바꿔 저장한다 (취소한 시각 · 고른 조합 등) */
+  updateSearch(searchId: number, versionNo: number, change: Partial<MockSearch>) {
     const list = allSearches();
-    const i = list.findIndex((s) => s.searchId === searchId);
+    const i = list.findIndex((s) => s.searchId === searchId && s.versionNo === versionNo);
     if (i < 0) return undefined;
     const next = { ...list[i]!, ...change };
     list[i] = next;
