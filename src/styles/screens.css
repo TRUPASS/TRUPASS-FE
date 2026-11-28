@@ -1213,19 +1213,17 @@ body[data-stage='done'] .dots.live {
   color: var(--tx-3);
   margin-top: 1px;
 }
+/* 조건 묶음: 이름 칸은 가장 긴 이름에 맞춘 한 열(최소 36px)이라 값이 같은 자리에서 시작하고, "출발 시간대"처럼 긴 이름도 값과 겹치지 않는다 */
 .rq-d {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: minmax(36px, max-content) minmax(0, 1fr);
+  align-items: start;
+  gap: 2px 12px;
 }
 .rq-p {
-  flex-direction: row;
-  align-items: flex-start;
-  gap: 12px;
+  display: contents;
 }
 .rq-p dt {
-  width: 36px;
-  flex: none;
   color: var(--tx-3);
   white-space: nowrap;
 }
