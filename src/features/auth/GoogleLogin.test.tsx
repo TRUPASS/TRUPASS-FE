@@ -117,7 +117,7 @@ describe('Google 로그인 (google 모드)', () => {
       '이메일 인증을 마친 Google 계정으로만 시작할 수 있습니다.',
     );
     expect(session.get()).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Trupass 시작하기' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Google 계정으로 시작합니다' })).toBeInTheDocument();
   });
 
   it.each([
