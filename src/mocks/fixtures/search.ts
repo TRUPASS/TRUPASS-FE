@@ -2,7 +2,13 @@
 // 백엔드 develop 의 SearchResDTO · SearchConditionBuilder 에 맞춘다.
 // 진행 상태는 검색을 시작한 뒤 흐른 시간으로 정한다. 금액은 모두 아래에 고정값으로 적는다 (목에서도 합계를 계산하지 않는다).
 import type { Schemas } from '@/shared/api/client';
-import { combinationFor, DEFAULT_SELECTION, offerFlightsOf, type MockSelection } from './offers';
+import {
+  combinationFor,
+  DEFAULT_SELECTION,
+  moreFlightsOf,
+  offerFlightsOf,
+  type MockSelection,
+} from './offers';
 
 type SearchStatus = Schemas['SearchStatus'];
 type SearchProgressStep = Schemas['SearchProgressStep'];
@@ -16,6 +22,7 @@ type SearchCondition = Schemas['SearchCondition'];
  * - noBudget: 예산을 말하지 않음 (budgetAmount · budgetGap 이 null)
  * - overBudget: 예산을 넘음 (budgetGap 이 음수)
  * - rateLimited: 검색을 시작하면 429
+ * - moreOffers: 결과 목록에 더 본 항공권 · 숙소(moreFlights · moreStays)가 있다
  */
 export const SEARCH_SCENARIOS = [
   'searchFailed',
@@ -24,6 +31,7 @@ export const SEARCH_SCENARIOS = [
   'noBudget',
   'overBudget',
   'rateLimited',
+  'moreOffers',
 ] as const;
 export type SearchScenario = (typeof SEARCH_SCENARIOS)[number];
 
@@ -250,7 +258,7 @@ export function combinationOf(s: MockSearch, now: number): Schemas['Combination'
 export const DATA_NOTICE =
   '항공은 Duffel 테스트 모드, 숙소는 LiteAPI 샌드박스 데이터라 가격이 실제 판매가가 아닙니다.';
 
-/** 결과 목록: 검색이 끝나기 전에는 항공권이 비어 있다 */
+/** 결과 목록: 검색이 끝나기 전에는 항공권이 비어 있다 (더 본 항공권은 moreOffers 시나리오에만 있다) */
 export function offersOf(s: MockSearch, now: number): Schemas['SearchOffers'] {
   const phase = searchPhase(s, now);
   const done = phase.status === 'COMPLETED' && phase.endedAt !== undefined;
@@ -266,6 +274,7 @@ export function offersOf(s: MockSearch, now: number): Schemas['SearchOffers'] {
     dataNotice: DATA_NOTICE,
     notices: [RETURN_NOTE],
     flights: done ? offerFlightsOf(s) : [],
+    moreFlights: done ? moreFlightsOf(s) : [],
   };
 }
 
