@@ -16,7 +16,10 @@ afterEach(() => {
 function open(entry: string) {
   const router = createMemoryRouter(
     [
-      { path: routes.landing, element: <LandingFooter onHow={() => {}} onTop={() => {}} /> },
+      {
+        path: routes.landing,
+        element: <LandingFooter onStart={() => {}} onHow={() => {}} onTop={() => {}} />,
+      },
       { path: routes.login, element: <LoginPage /> },
       { path: routes.signup, element: <SignupPage /> },
       { path: routes.search, element: <p>새 검색 화면</p> },
@@ -35,12 +38,10 @@ it.each([
   prompts.put('flight', '부산에서 오사카');
   open(`${routes.login}${query}`);
   await userEvent.click(screen.getByRole('link', { name: 'Google 계정으로 계속하기' }));
-  const nick = await screen.findByRole('textbox', { name: /닉네임/ });
-  expect(nick).toHaveValue('');
-  await userEvent.type(nick, '여행자');
-  await userEvent.click(await screen.findByRole('checkbox', { name: '약관 전체 동의' }));
-  await userEvent.click(screen.getByRole('radio', { name: '선택 안 함' }));
-  await userEvent.click(await screen.findByRole('button', { name: '가입하고 검색 시작' }));
+  // 회원 정보 입력은 배포본 그대로 닉네임 · 필수 약관이 채워진 채 열린다
+  expect(await screen.findByRole('textbox', { name: /닉네임/ })).not.toHaveValue('');
+  expect(screen.getByRole('checkbox', { name: '약관 전체 동의' })).not.toBeChecked();
+  await userEvent.click(screen.getByRole('button', { name: '가입하고 검색 시작' }));
   expect(await screen.findByText(destination)).toBeInTheDocument();
 });
 

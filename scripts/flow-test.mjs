@@ -4,7 +4,7 @@
 //   pnpm test:flow                              # 흐름 검사용으로 빌드(dist-flow)한 뒤 미리보기 서버를 띄워 검사한다
 //   node scripts/flow-test.mjs --base=<주소>     # 이미 떠 있는 서버를 검사한다 (아래 FLOW_ENV 와 같은 설정으로 띄운 것)
 //
-// Google 로그인은 진짜 Google 과 백엔드 대신 이 스크립트가 브라우저 안에서 응답한다 (scripts/flow/).
+// Google 로그인과 백엔드(로그인 · 검색 API)는 진짜 대신 이 스크립트가 브라우저 안에서 응답한다 (scripts/flow/).
 // 브라우저가 없으면 먼저 `pnpm exec playwright install chromium` 을 한 번 실행한다.
 import { chromium } from 'playwright';
 import * as vite from 'vite';
@@ -55,6 +55,10 @@ const open = async (opts) => {
     route.fulfill({ status: 200, contentType: 'text/javascript', body: FAKE_GSI }),
   );
   await ctx.route(`${FLOW_ENV.VITE_API_BASE_URL}/**`, (route) => backend.handle(route));
+  // Vercel 분석 스크립트(/_vercel/…)는 Vercel 에서만 있다. 미리보기 서버는 그 주소에 index.html 을 돌려주므로 빈 스크립트로 대신한다
+  await ctx.route('**/_vercel/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/javascript', body: '' }),
+  );
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errs.push('PAGEERR ' + e.message));
   return { ctx, page };
@@ -67,28 +71,21 @@ const go = async (page, pattern, action, ready) => {
   if (ready) await page.waitForSelector(ready, { timeout: 4000 }).catch(() => {});
 };
 
+// 랜딩의 스크롤 구간([data-sec]) 안의 한 자리(0–1)로 간다
+const toStop = (page, k, f) =>
+  page.evaluate(
+    ([k, f]) => {
+      const el = document.querySelector(`[data-sec="${k}"]`);
+      const r = el.getBoundingClientRect();
+      window.scrollTo(0, r.top + window.scrollY + f * Math.max(0, r.height - window.innerHeight));
+    },
+    [k, f],
+  );
 const svc = (page) =>
   page.evaluate(() => ({
-    field: document.querySelector('#search .svc-ui:not([inert]) input').name,
-    focus: document.activeElement?.name,
-    scroll: window.scrollY,
+    on: document.querySelector('.lp-svc').dataset.on,
+    focus: document.activeElement && document.activeElement.name,
   }));
-async function scrollService(page, progress) {
-  await page.evaluate((progress) => {
-    const section = document.querySelector('#search');
-    const distance = section.querySelector('.svc-scroll-space').offsetHeight;
-    window.scrollTo({
-      top: window.scrollY + section.getBoundingClientRect().top + distance * progress,
-      behavior: 'instant',
-    });
-  }, progress);
-  await page.waitForFunction((progress) => {
-    const eased = progress * progress * (3 - 2 * progress);
-    const actual = Number(document.querySelector('#search').style.getPropertyValue('--svc-expand'));
-    return Math.abs(actual - eased) < 0.02;
-  }, progress);
-  return page.locator('.svc-photo').evaluate((photo) => photo.getBoundingClientRect().width);
-}
 // 결과 화면: 항공권 한 줄, 그 줄의 숙소 · 추가 선택
 const ROW = (id) => `.fo:has(input[name="flight"][value="${id}"])`;
 const STAY = (fid, hid) => `${ROW(fid)} label.sc:has(input[value="${hid}"])`;
@@ -98,11 +95,46 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
 {
   const { ctx, page } = await open(D);
   await page.goto(url('/'));
+  await page.waitForTimeout(600);
+  ok(
+    '랜딩: 오른쪽 위 [검색 시작] 끝에 동그란 화살표가 있다',
+    await page.evaluate(() => {
+      const a = document.querySelector('.lp-top a.cta .arr');
+      return (
+        !!a && a.getBoundingClientRect().width >= 24 && a.getAttribute('aria-hidden') === 'true'
+      );
+    }),
+  );
+  await toStop(page, 'hero', 0.5);
+  await page.waitForTimeout(900);
+  const p = await page.evaluate(
+    () => +document.querySelector('.lp-hero').style.getPropertyValue('--p'),
+  );
+  ok('하늘: 스크롤 진행도를 따라간다', Math.abs(p - 0.5) < 0.02, 'p=' + p);
+  ok(
+    '하늘: 진행 50%에서 소개 문장이 보인다',
+    +(await page.evaluate(() => getComputedStyle(document.querySelector('.hero-t')).opacity)) >
+      0.95,
+  );
+  const counts = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.lp-stats [data-count]')].map((e) => e.textContent).join(','),
+    );
+  await toStop(page, 'stats', 0.3);
+  await page.waitForTimeout(700);
+  const mid = await counts();
+  await toStop(page, 'stats', 1);
+  await page.waitForTimeout(900);
+  const end = await counts();
+  ok('숫자: 스크롤에 맞춰 센다', end === '6,23,9,30' && mid !== end, mid + ' → ' + end);
   await page.evaluate(() => document.querySelector('#how').scrollIntoView());
   await page.waitForTimeout(500);
   const PREV = '.how-car .btn[aria-label="이전 걸음"]';
   const NEXT = '.how-car .btn[aria-label="다음 걸음"]';
-  ok('이용 방법: 첫 장에서는 이전 버튼이 없다', (await page.locator(PREV).count()) === 0);
+  ok(
+    '이용 방법: 첫 장에서는 이전 버튼이 꺼져 있다',
+    (await page.getAttribute(PREV, 'aria-disabled')) === 'true',
+  );
   for (let i = 0; i < 4; i++) {
     await page.click(NEXT);
     await page.waitForTimeout(250);
@@ -110,73 +142,37 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   const car = await page.evaluate(() => ({
     done: document.querySelector('.lp-how').classList.contains('done'),
     on: [...document.querySelectorAll('.how-sl')].findIndex((s) => s.classList.contains('on')),
-    next: !!document.querySelector('.how-car .btn[aria-label="다음 걸음"]'),
+    next: document
+      .querySelector('.how-car .btn[aria-label="다음 걸음"]')
+      .getAttribute('aria-disabled'),
     dot: [...document.querySelectorAll('.how-dots button')].findIndex((d) =>
       d.getAttribute('aria-current'),
     ),
   }));
   ok(
-    '이용 방법: 마지막 장에서 다음 버튼이 사라지고 검색 안내가 나타난다',
-    car.done && car.on === 4 && !car.next && car.dot === 4,
+    '이용 방법: 마지막 장에서 스크롤 권유가 나타난다',
+    car.done && car.on === 4 && car.next === 'true' && car.dot === 4,
     JSON.stringify(car),
   );
   await page.waitForTimeout(600);
   await page.click('.how-go');
-  await page.waitForFunction(() => {
-    const rect = document.querySelector('#search input').getBoundingClientRect();
-    return (
-      !document.querySelector('#search').hasAttribute('data-zooming') &&
-      rect.top >= 0 &&
-      rect.bottom <= innerHeight
-    );
-  });
-  const initial = await svc(page);
-  ok('이용 방법에서 검색으로 이동하면 항공에 초점이 간다', initial.focus === 'flight');
-
-  await page.locator('#search input[name="flight"]').fill('   ');
-  await page.keyboard.press('Enter');
-  ok('공백만 제출하면 항공 질문에 남는다', (await svc(page)).field === 'flight');
-  await page.locator('footer.lp-ftr').scrollIntoViewIfNeeded();
-  ok('답을 적지 않고 푸터로 내려가도 질문은 바뀌지 않는다', (await svc(page)).field === 'flight');
-  const small = await scrollService(page, 0);
-  const middle = await scrollService(page, 0.5);
-  const full = await scrollService(page, 1);
-  const fillsScreen = await page.locator('.svc-frame').evaluate((frame) => {
-    const rect = frame.getBoundingClientRect();
-    return rect.width >= innerWidth - 2 && rect.height >= innerHeight - 2 && Math.abs(rect.top) < 2;
-  });
-  const smaller = await scrollService(page, 0.5);
-  ok(
-    '서비스: 스크롤로 사진이 커지고 다시 위로 올리면 줄어든다',
-    small < middle && middle < full && Math.abs(smaller - middle) < 1,
-  );
-  ok('서비스: 최대 확대 상태에서 프레임이 화면을 채운다', fillsScreen);
-  await scrollService(page, 1);
-  const flight = page.locator('#search input[name="flight"]');
-  await flight.fill('크리스마스 전에 부산에서 오사카, 저녁 출발');
-  const before = await svc(page);
-  ok('입력만 하면 현재 질문에 남는다', before.field === 'flight');
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.activeElement?.name === 'stay');
+  await page.waitForTimeout(1900);
   let st = await svc(page);
   ok(
-    '엔터로 제출하면 같은 위치에서 숙소 질문으로 바뀐다',
-    st.field === 'stay' && st.scroll === before.scroll,
-    `${before.scroll} → ${st.scroll}`,
+    '스크롤 권유를 누르면 항공 문장 칸으로 가서 커서를 둔다',
+    st.on === '0' && st.focus === 'flight',
+    JSON.stringify(st),
   );
-  await page.locator('#search input[name="stay"]').fill('난바역 근처 깔끔한 호텔 2박');
-  await page.locator('#search .svc-ui:not([inert]) button[type="submit"]').click();
-  await page.waitForFunction(() => document.activeElement?.name === 'exp');
-  st = await svc(page);
-  ok('다음 버튼으로 제출하면 체험 질문으로 바뀐다', st.field === 'exp');
-  await page.getByRole('button', { name: '전 단계로 돌아가기' }).click();
-  await page.waitForFunction(() => document.activeElement?.name === 'stay');
-  ok(
-    '전 단계로 돌아가면 적어 둔 숙소 답변이 남아 있다',
-    (await page.inputValue('#search input[name="stay"]')) === '난바역 근처 깔끔한 호텔 2박',
-  );
+  await page.keyboard.type('크리스마스 전에 부산에서 오사카, 저녁 출발');
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.activeElement?.name === 'exp');
+  await page.waitForTimeout(2100);
+  st = await svc(page);
+  ok('엔터: 숙소 문장 칸으로 넘어간다', st.on === '1' && st.focus === 'stay', JSON.stringify(st));
+  await page.keyboard.type('난바역 근처 깔끔한 호텔 2박');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(2100);
+  st = await svc(page);
+  ok('엔터: 체험 문장 칸으로 넘어간다', st.on === '2' && st.focus === 'exp', JSON.stringify(st));
   await page.keyboard.type('먹거리 위주, 유니버설 하루');
   const veil = page
     .waitForFunction(() => document.documentElement.classList.contains('leaving'), null, {
@@ -188,7 +184,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     );
   await go(page, '**/login?from=search', () => page.keyboard.press('Enter'), '.rc');
   ok(
-    '세 번째 엔터: 구름 장막이 덮인 뒤 로그인으로 넘어간다',
+    '세 번째 엔터: 구름 장막이 덮인 뒤 로그인(검색 경로)으로 넘어간다',
     at(page, '/login?from=search') && (await veil),
   );
   await page.waitForTimeout(300);
@@ -220,7 +216,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   await page.waitForSelector('.auth-gsi .fake-gsi', { timeout: 4000 }).catch(() => {});
   const gsi = await page.evaluate(() => ({
     slots: document.querySelectorAll('.auth-card .auth-gsi').length,
-    buttons: document.querySelectorAll('.auth-gsi .fake-gsi').length,
+    buttons: document.querySelectorAll('.auth-card a, .auth-card button').length,
     init: window.__gsi && window.__gsi.initialize,
     look: window.__gsi && window.__gsi.renderButton.at(-1),
   }));
@@ -244,14 +240,16 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   const filled = await page.evaluate(() => ({
     mail: document.querySelector('#su-mail').value,
     nick: document.querySelector('#su-nick').value,
+    header: document.querySelector('.hdr').textContent,
   }));
   ok(
-    '회원 정보 입력: Google 계정의 이메일을 채우고 닉네임은 빈칸으로 둔다',
-    filled.mail === 'traveler@example.com' && filled.nick === '',
+    '회원 정보 입력: 로그인한 Google 계정의 이메일과 이름으로 채운다',
+    filled.mail === 'traveler@example.com' &&
+      filled.nick === '여행자' &&
+      filled.header.includes('traveler@example.com'),
     JSON.stringify(filled),
   );
   await page.waitForTimeout(1400);
-  await page.locator('.radios label').filter({ hasText: '선택 안 함' }).click();
   const ALL = '.su-form .pnl-b.g10 > .chk';
   const term = (i) => page.locator('.su-form .term .chk').nth(i);
   await page.click(ALL);
@@ -270,10 +268,11 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   );
   await term(0).click();
   await page.waitForTimeout(80);
+  await page.click('.su-form button[type="submit"]');
+  await page.waitForTimeout(300);
   ok(
-    '필수 약관을 풀면 가입 버튼이 비활성화된다',
+    '필수 약관을 풀면 가입이 넘어가지 않는다',
     at(page, '/signup?from=search') &&
-      (await page.locator('.su-form button[type="submit"]').isDisabled()) &&
       (await page.evaluate(
         () => document.querySelectorAll('.su-form .term input:invalid').length === 1,
       )),
@@ -281,8 +280,6 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   await term(0).click();
   await page.waitForTimeout(80);
   await page.click('.tiles .opt:nth-child(1)');
-  await page.click('.tiles .opt:nth-child(5)');
-  await page.click('.tiles .opt:nth-child(6)');
   await page.waitForTimeout(80);
   const tiles = await page.evaluate(() => {
     const b = [...document.querySelectorAll('.tiles input')];
@@ -300,22 +297,128 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     (await page.evaluate(() => document.querySelector('.inp:has(#su-nick) .num').textContent)) ===
       '3 / 12',
   );
-  await go(page, '**/search/progress', () => page.click('.su-form button[type="submit"]'));
-  ok('가입 → 검색 중', at(page, '/search/progress'));
+  const mark = backend.calls.length;
+  await go(page, '**/search/progress?*', () => page.click('.su-form button[type="submit"]'));
+  ok(
+    '가입 → 적어 둔 문장으로 검색을 시작해(POST /searches) 검색 중으로 간다',
+    at(page, '/search/progress?searchId=1&versionNo=1') &&
+      backend.calls.slice(mark).includes('POST /searches (토큰)'),
+    backend.calls.slice(mark).join(', '),
+  );
   const stages = [];
   const t0 = Date.now();
-  for (let i = 0; i < 44 && at(page, '/search/progress'); i++) {
+  const onProgress = () => new URL(page.url()).pathname === '/search/progress';
+  for (let i = 0; i < 60 && onProgress(); i++) {
     const s = await page.evaluate(() => document.body.dataset.stage).catch(() => 'nav');
     if (s && stages[stages.length - 1] !== s) stages.push(s);
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(250);
   }
-  await page.waitForURL('**/results', { timeout: 8000 }).catch(() => {});
-  await page.waitForSelector('.fo', { timeout: 4000 }).catch(() => {});
+  await page.waitForURL('**/results?*', { timeout: 8000 }).catch(() => {});
   ok(
-    '검색 중: 항공 → 숙소 → 완료 뒤 결과로 넘어간다',
-    at(page, '/results') && stages.join('>').startsWith('flight>stay'),
+    '검색 중: 진행 상태대로 문장 해석 → 항공 → 숙소 → 결과 정리 뒤 결과로 넘어간다',
+    at(page, '/results?searchId=1&versionNo=1') && stages.join('>') === 'parse>flight>stay>done',
     stages.join('>') + ' · ' + ((Date.now() - t0) / 1000).toFixed(1) + '초',
   );
+  await page.waitForSelector('.sum .t-h1.num', { timeout: 4000 }).catch(() => {});
+  await page.waitForSelector('article.fo', { timeout: 4000 }).catch(() => {});
+  const api = await page.evaluate(() => ({
+    sentence: document.querySelector('.rq-t .rq-s')?.textContent,
+    total: document.querySelector('.sum .t-h1.num')?.textContent,
+    budget: document.querySelector('.sum')?.textContent.includes('정하지 않음'),
+    bar: document.querySelector('.cta-bar .t-h3.num')?.textContent,
+    airlines: [...document.querySelectorAll('.fo .fo-a .t-h3')].map((e) => e.textContent),
+    picked: document.querySelector('input[name="flight"]:checked')?.value,
+    toggle: document.querySelector('.fo.on .fo-st .t-sm.w5')?.textContent,
+    dock: document.querySelectorAll('.dock').length,
+  }));
+  ok(
+    '결과(API): 항공권 1~3순위와 기본 조합(1순위 + 1순위)의 서버 합계 · 수정 요청 독을 보인다',
+    api.sentence.includes('부산에서 오사카') &&
+      api.total === '594,400원' &&
+      api.bar === '594,400원' &&
+      api.budget &&
+      api.airlines.join(',') === '제주항공,피치항공,대한항공' &&
+      api.picked === '101' &&
+      api.toggle === '고른 숙소 난바 리버사이드 호텔' &&
+      api.dock === 1,
+    JSON.stringify(api),
+  );
+  // 1순위 항공권의 숙소를 펼쳐 2순위 숙소를 고르면 조합 바꾸기를 보내고 서버 합계로 바뀐다
+  await page.click('.fo.on summary.fo-tg');
+  await page.waitForTimeout(900);
+  const putAt = backend.calls.length;
+  await page.click('.fo.on label.sc:nth-child(2)');
+  await page
+    .waitForFunction(
+      () => document.querySelector('.sum .t-h1.num')?.textContent === '559,000원',
+      null,
+      {
+        timeout: 4000,
+      },
+    )
+    .catch(() => {});
+  ok(
+    '결과(API): 숙소를 고르면 PUT …/combination 을 보내고 [선택한 조합] · 합계 바가 서버 금액으로 바뀐다',
+    backend.calls.slice(putAt).includes('PUT /searches/1/versions/1/combination (토큰)') &&
+      (await total(page)) === '559,000원' &&
+      (await page.evaluate(() => document.querySelector('.cta-bar .t-h3.num')?.textContent)) ===
+        '559,000원',
+    backend.calls.slice(putAt).join(', '),
+  );
+  // 수정 요청 독: 다시 검색 → v2 검색 중 → v2 결과(검색 기록 두 줄)
+  await page.click('.dock-h');
+  await page.fill('.dock textarea', '숙소를 도톤보리 쪽으로 바꿔 주세요');
+  await go(page, '**/search/progress?searchId=1&versionNo=2', () =>
+    page.click('.dock .pbox-a .btn'),
+  );
+  ok(
+    '수정 요청: 새 버전으로 다시 검색해 검색 중 화면으로 간다',
+    at(page, '/search/progress?searchId=1&versionNo=2'),
+  );
+  await page.waitForURL('**/results?searchId=1&versionNo=2', { timeout: 12000 }).catch(() => {});
+  await page.waitForSelector('.ver', { timeout: 4000 }).catch(() => {});
+  const v2 = await page.evaluate(() => ({
+    head: document.querySelector('h1')?.textContent,
+    history: [...document.querySelectorAll('.ver')].map((e) => e.textContent),
+  }));
+  ok(
+    '수정 요청: 다시 찾은 결과에 검색 기록(v2 · v1)을 보인다',
+    at(page, '/results?searchId=1&versionNo=2') &&
+      v2.head === '조건을 바꿔 다시 찾았습니다' &&
+      v2.history.length === 2 &&
+      v2.history[0].includes('도톤보리'),
+    JSON.stringify(v2),
+  );
+  // 로그인한 채 새 검색을 다시 시작해 진행 중에 취소한다
+  await page.goto(url('/search'));
+  await page.focus('.ask input[name="exp"]');
+  await go(page, '**/search/progress?*', () => page.keyboard.press('Enter'));
+  await page
+    .waitForFunction(() => document.body.dataset.stage === 'flight', null, { timeout: 4000 })
+    .catch(() => {});
+  const beforeCancel = backend.calls.length;
+  await go(
+    page,
+    (u) => u.pathname === '/search',
+    () => page.click('.srch-top button:has-text("검색 취소")'),
+    '.home-m',
+  );
+  const notice = await page
+    .locator('.home-m')
+    .textContent()
+    .catch(() => '');
+  ok(
+    '검색 취소: 취소 API 를 부르고 새 검색으로 돌아와 안내를 보여 준다',
+    at(page, '/search') &&
+      backend.calls
+        .slice(beforeCancel)
+        .some((c) => /^POST \/searches\/2\/versions\/1\/cancel/.test(c)) &&
+      notice.includes('검색을 취소했습니다'),
+    notice,
+  );
+  // 아래는 예시 결과 화면(항공권 표 · 숙소 고르기 · 수정 요청 독)을 본다
+  await page.goto(url('/results'));
+  await page.waitForSelector('.fo', { timeout: 4000 }).catch(() => {});
   await page.waitForTimeout(1600);
   ok(
     '결과: 처음에는 항공권 세 줄이 모두 접혀 있다',
@@ -444,6 +547,12 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       [...document.querySelectorAll('.fo')].map((e) => getComputedStyle(e).opacity).join(','),
     )) === '1,1,1',
   );
+  await page.goto(url('/'));
+  await page.waitForTimeout(300);
+  ok(
+    '움직임 줄이기: 흐르는 글자 멈춤 단추를 치운다',
+    await page.evaluate(() => document.querySelector('.mq-x').hidden),
+  );
   await ctx.close();
 }
 
@@ -452,14 +561,9 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   const { ctx, page } = await open(D);
   await page.goto(url('/'));
   await page.waitForTimeout(300);
-  await go(
-    page,
-    '**/login',
-    () => page.click('.landing-nav-actions a:has-text("로그인")'),
-    '.auth-card',
-  );
+  await go(page, '**/login', () => page.click('.lp-top a:has-text("로그인")'), '.auth-h');
   ok(
-    '문장 없이 로그인: 일반 안내를 보여 주고 조건 요약을 숨긴다',
+    '문장 없이 로그인: 적어 둔 조건 대신 시작 안내를 보여 준다',
     await page.evaluate(
       () =>
         !document.querySelector('.rc') &&
@@ -467,43 +571,79 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     ),
   );
   await page.goto(url('/'));
-  await page.locator('#search input[name="flight"]').focus();
-  await page.waitForFunction(() => !document.querySelector('#search').hasAttribute('data-zooming'));
+  await page.waitForTimeout(300);
+  await page.focus('.lp-top a.cta');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(2600);
+  const st = await svc(page);
   ok(
-    '키보드: 항공 문장 칸에 초점이 가면 서비스 화면이 펼쳐진다',
-    (await svc(page)).focus === 'flight',
+    '키보드: [검색 시작]에서 엔터 → 항공 문장 칸',
+    st.on === '0' && st.focus === 'flight',
+    JSON.stringify(st),
   );
   await page.keyboard.type('삿포로 1월 말');
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.activeElement?.name === 'stay');
+  await page.waitForTimeout(2000);
   await page.keyboard.press('Enter');
-  ok('숙소를 비우고 엔터를 누르면 숙소 질문에 남는다', (await svc(page)).field === 'stay');
-
-  await go(
-    page,
-    '**/login',
-    () => page.click('.landing-nav-actions a:has-text("로그인")'),
-    '.auth-card',
-  );
-  ok(
-    '직접 로그인하면 이전 문장이 남아 있어도 조건 요약을 숨긴다',
-    (await page.locator('.rc').count()) === 0,
-  );
-  await page.goto(url('/login?from=search'));
-  await page.waitForSelector('.rc');
+  await page.waitForTimeout(2000);
+  await go(page, '**/login?from=search', () => page.keyboard.press('Enter'), '.rc');
+  await page.waitForTimeout(200);
   const rc = await page.evaluate(() =>
     [...document.querySelectorAll('.rc .v')].map((e) => e.textContent),
   );
   ok(
-    '검색 경로로 로그인하면 작성한 문장과 비워 둔 항목을 구분해서 보여 준다',
+    '일부만 적으면 나머지는 "적지 않았습니다"로 보인다',
     rc[0] === '삿포로 1월 말' && rc[1] === '적지 않았습니다' && rc[2] === '적지 않았습니다',
     JSON.stringify(rc),
   );
-  await go(page, '**/#search', () => page.click('.rc-e'), '#search');
-  await page.waitForFunction(() => document.activeElement?.name === 'flight');
+  // [문장 다시 적기]로 돌아오면 첫 질문 자리에서 시작한다
+  await go(page, '**/#search', () => page.click('.rc-e'), '.lp-svc');
+  await page.waitForTimeout(1200);
+  const back = await svc(page);
   ok(
-    '문장 다시 적기를 누르면 이전 항공 답을 불러온다',
-    (await page.inputValue('#search input[name="flight"]')) === '삿포로 1월 말',
+    '로그인의 [문장 다시 적기] → 랜딩의 항공 문장 칸',
+    back.on === '0' &&
+      back.focus === 'flight' &&
+      (await page.inputValue('.lp-svc input[name="flight"]')) === '삿포로 1월 말',
+    JSON.stringify(back),
+  );
+  // Tab 으로 내려가다 문장 칸에 닿으면(아직 창이 커지기 전) 그 질문 자리로 스크롤해 보여 준다
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goto(url('/'));
+  await page.waitForTimeout(300);
+  await page.focus('.mq-x');
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(1900);
+  const tab = await page.evaluate(() => {
+    const s = document.querySelector('.lp-svc');
+    const el = document.activeElement;
+    const r = el.getBoundingClientRect();
+    return {
+      name: el.name,
+      live: s.classList.contains('live'),
+      on: s.dataset.on,
+      ui: +getComputedStyle(document.querySelector('.svc-ui')).opacity,
+      inView: r.top > 0 && r.bottom < innerHeight,
+    };
+  });
+  ok(
+    '키보드: Tab 으로 문장 칸에 닿으면 그 자리가 화면에 나타난다',
+    tab.name === 'flight' && tab.live && tab.on === '0' && tab.ui > 0.95 && tab.inView,
+    JSON.stringify(tab),
+  );
+  await toStop(page, 'svc', 0);
+  await page.waitForTimeout(700);
+  await page.click('.mq-x');
+  await page.waitForTimeout(80);
+  const mq = await page.evaluate(() => ({
+    paused: document.querySelector('.lp-svc').classList.contains('mq-paused'),
+    pressed: document.querySelector('.mq-x').getAttribute('aria-pressed'),
+    state: getComputedStyle(document.querySelector('.mq-t')).animationPlayState,
+  }));
+  ok(
+    '흐르는 글자: 단추로 멈춘다',
+    mq.paused && mq.pressed === 'true' && mq.state === 'paused',
+    JSON.stringify(mq),
   );
   // 독: 키보드로 열고 닫는다
   await page.goto(url('/results'));
@@ -560,13 +700,16 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     isMobile: true,
   });
   await page.goto(url('/'));
-  await page.locator('#search input[name="flight"]').waitFor({ state: 'attached' });
-  await scrollService(page, 1);
-  await page.tap('#search input[name="flight"]');
+  await page.waitForTimeout(300);
+  await page.tap('.lp-top a.cta');
+  await page.waitForTimeout(2600);
   await page.keyboard.type('오사카 주말 2박');
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.activeElement?.name === 'stay');
-  ok('모바일: 엔터로 숙소 문장 칸으로 넘어간다', (await svc(page)).field === 'stay');
+  await page.waitForTimeout(2200);
+  ok(
+    '모바일: 엔터로 숙소 문장 칸으로 넘어간다',
+    (await page.evaluate(() => document.querySelector('.lp-svc').dataset.on)) === '1',
+  );
   await page.goto(url('/results'));
   await page.waitForTimeout(1500);
   await page.tap(`${ROW('F3')} summary.fo-tg`);
@@ -679,11 +822,9 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   ok('이미 로그인한 채로 로그인 화면을 열면 바로 다음 화면으로 간다', at(page, '/search'));
 
   await page.goto(url('/'));
-  await page.waitForSelector('.landing-nav-actions a', { timeout: 4000 }).catch(() => {});
+  await page.waitForSelector('.lp-top a', { timeout: 4000 }).catch(() => {});
   const top = await page.evaluate(() =>
-    [...document.querySelectorAll('.landing-nav-actions a')]
-      .map((a) => a.textContent.trim())
-      .join(' | '),
+    [...document.querySelectorAll('.lp-top a')].map((a) => a.textContent.trim()).join(' | '),
   );
   ok('로그인한 채로 랜딩에 오면 [로그인] 대신 [새 검색]이 보인다', top.startsWith('새 검색'), top);
 
@@ -714,7 +855,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     page,
     (u) => u.pathname === '/',
     () => page.click('.me-menu .me-it'),
-    '.landing-nav',
+    '.lp-top',
   );
   await settle(backend.calls.length, 1);
   ok(
