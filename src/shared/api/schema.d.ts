@@ -835,7 +835,7 @@ export interface components {
             priceAmount: number;
             /** @description 대표 사진(https). 없으면 FE 는 기본 사진을 쓴다 */
             imageUrl?: string | null;
-            /** @description 수정 요청으로 다시 찾은 버전에서 새로 들어온 숙소 ("새로 찾음" 표식) */
+            /** @description 수정 요청으로 다시 찾은 버전에서 앞 버전 추천(항공 1–3순위의 숙소 1–3순위)에 없던 숙소 ("새로 찾음" 표식). 추천 자리에서만 판단해서 첫 검색이거나 더보기(moreFlights 의 숙소 · moreStays)면 null */
             isNew?: boolean | null;
             /** @description 사진 위 표식 (예 추천) */
             tags: string[];
@@ -902,6 +902,8 @@ export interface components {
             stayFromAmount?: number | null;
             /** @description 이 항공권의 일정에 예약할 수 있는 숙소. 순위 순 */
             stays: components["schemas"]["OfferStay"][];
+            /** @description stays 다음 순위의 숙소 (rank 4~10, 순위 순). 표식(tags)은 비어 있다. 고르는 방법은 stays 와 같다 (같은 stayOfferId 로 조합 바꾸기). 새 응답에는 늘 있고(빈 목록일 수 있다), 없으면 빈 목록으로 본다 */
+            moreStays?: components["schemas"]["OfferStay"][];
             /** @description 이 항공권에 붙일 수 있는 추가 선택 (예 위탁 수하물) */
             addons: components["schemas"]["OfferAddon"][];
         };
@@ -924,11 +926,13 @@ export interface components {
              * @description 요금을 조회한 시각
              */
             priceCheckedAt?: string | null;
-            /** @description 테스트 데이터라 실제 판매가가 아니라는 안내 */
+            /** @description 요금 안내. 결과에 실제로 들어간 출처만 말한다: Duffel 테스트 모드 · LiteAPI 샌드박스 요금은 실제 판매가가 아니라고, 그 밖의 출처(예: Kiwi.com · 마이리얼트립) 요금은 조회 시점의 참고 가격이라고 쓴다 */
             dataNotice?: string | null;
             notices: string[];
             /** @description 요청에 가까운 순 (rank 1, 2, 3) */
             flights: components["schemas"]["OfferFlight"][];
+            /** @description flights 다음 순위의 항공권 (rank 4~13, 요청에 가까운 순). 모양은 flights 와 같고 표식(tags)은 비어 있다. 항공권마다 자기 stays(rank 1~3) · moreStays 를 가진다. 고르는 방법은 flights 와 같다. 새 응답에는 늘 있고(빈 목록일 수 있다), 없으면 빈 목록으로 본다 */
+            moreFlights?: components["schemas"]["OfferFlight"][];
         };
         ChangeCombinationBody: {
             /** Format: int64 */
