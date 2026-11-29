@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { TEST_PRICE_NOTICE } from '@/features/search/progressText';
 import { mockDb } from '@/mocks/db';
 import { failure, ok } from '@/mocks/fixtures/auth';
-import { versionOf, type SearchScenario } from '@/mocks/fixtures/search';
+import { offersOf, versionOf, type SearchScenario } from '@/mocks/fixtures/search';
 import { prompts } from '@/shared/lib/prompts';
 import { signInMock } from '@/test/mockSession';
 import { renderSearchApp, where } from '@/test/searchApp';
@@ -523,5 +523,35 @@ describe('검색 결과: 더 본 항공권 · 숙소', () => {
       expect(stayNames(r)).toHaveLength(3);
       expect(r.querySelector('.stays')).not.toHaveAttribute('id');
     }
+  });
+
+  it('더 본 목록에 깨진 항목이 섞여 와도 추천 결과는 그대로 보이고, 쓸 수 있는 더 본 항공권 · 숙소만 보인다', async () => {
+    const search = searchStarted(60_000, 'moreOffers');
+    server.use(
+      http.get('*/searches/:searchId/versions/:versionNo/offers', () => {
+        const offers = offersOf(search, Date.now());
+        const [best, ...rest] = offers.flights;
+        // 계약과 다른 응답을 흉내 낸다: null 이나 고를 id · 금액 · 목록이 빠진 항목
+        return HttpResponse.json(
+          ok({
+            ...offers,
+            flights: [
+              { ...best!, moreStays: [null, ...(best!.moreStays ?? []), { stayOfferId: 999 }] },
+              ...rest,
+            ],
+            moreFlights: [null, { flightOfferId: 998, stays: null }, ...(offers.moreFlights ?? [])],
+          }),
+        );
+      }),
+    );
+    renderSearchApp(PATH);
+    const [first] = await rowsReady();
+
+    expect(stayNames(first!)).toHaveLength(3);
+    expect(within(first!).getByRole('group', { name: '숙소 넘겨 보기' })).toHaveTextContent(
+      '1–3 / 7',
+    );
+    await userEvent.click(screen.getByRole('button', { name: '항공권 3건 더보기' }));
+    expect(rowsOf()).toHaveLength(6);
   });
 });
