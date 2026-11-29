@@ -1834,6 +1834,11 @@ body[data-stage='done'] .dots.live {
 .fo.on {
   background: var(--brand-tint);
 }
+/* 표 아래 [항공권 N건 더보기 · 접기]: 더 본 항공권이 있을 때만 있다 */
+.fo-more {
+  align-items: center;
+  padding: 16px 0 4px;
+}
 .fo-r {
   padding-top: 18px;
   padding-bottom: 8px;
@@ -1990,6 +1995,18 @@ body[data-stage='done'] .dots.live {
   flex-direction: row;
   align-items: stretch;
   gap: 16px;
+}
+/* 숙소 넘기기 (더 본 숙소가 있을 때만): 카드 아래 오른쪽에 "4–6 / 7" 과 [이전 · 다음 숙소] */
+.stays-nav {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+/* 덜 찬 묶음의 빈 자리. 카드가 3곳일 때와 같은 너비로 남는다 */
+.stays-gap {
+  flex: 1 1 0;
+  min-width: 0;
 }
 /* 숙소 한 곳: 상자 없이 사진과 글. 고른 곳은 사진에 남색 테두리 */
 .sc {
@@ -2641,6 +2658,10 @@ body[data-stage='done'] .dots.live {
   .stays {
     flex-direction: column;
     gap: 14px;
+  }
+  /* 세로로 쌓을 때는 빈 자리를 두지 않는다 */
+  .stays-gap {
+    display: none;
   }
   .sc {
     flex-direction: row;

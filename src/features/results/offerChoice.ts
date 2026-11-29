@@ -108,8 +108,12 @@ export function useOfferChoice(
       const to = flightOf(f);
       const from = flightOf(current.flightId);
       if (!to || !to.stays.length) return;
-      const name = from?.stays.find((h) => h.id === current.stayId)?.name;
-      const stay = to.stays.find((h) => h.name === name) ?? to.stays[0]!;
+      // 같은 숙소는 더 본 숙소(moreStays)에서도 찾는다
+      const name = [...(from?.stays ?? []), ...(from?.moreStays ?? [])].find(
+        (h) => h.id === current.stayId,
+      )?.name;
+      const stay =
+        [...to.stays, ...(to.moreStays ?? [])].find((h) => h.name === name) ?? to.stays[0]!;
       choose({ flightId: f, stayId: stay.id, addOns: carriedAddOns(from, to, current.addOns) });
     },
     /** 숙소를 고른다. 그 숙소가 딸린 항공권도 함께 고르고, 숙소 쪽 추가 선택(조식)은 풀린다 */
