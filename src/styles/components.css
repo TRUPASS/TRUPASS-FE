@@ -86,6 +86,12 @@
 .bm-naver {
   color: var(--bx-naver);
 }
+.bm-duffel {
+  color: var(--bx-duffel);
+}
+.bm-liteapi {
+  color: var(--bx-liteapi);
+}
 
 /* 버튼: 알약 */
 .btn {
