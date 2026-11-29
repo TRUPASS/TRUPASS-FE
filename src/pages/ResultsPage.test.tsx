@@ -168,7 +168,12 @@ describe('검색 결과 (API)', () => {
     expect(within(panel).getByText('제주항공 7C 1102 / 7C 1105')).toBeInTheDocument();
     expect(within(panel).getByText('위탁 수하물 추가')).toBeInTheDocument();
     expect(within(panel).getByText('우에노 스테이 인')).toBeInTheDocument();
-    expect(sent.at(-1)).toEqual({ flightOfferId: 102, stayOfferId: 211, addonIds: [902] });
+    // 한 번 누르면 조합 바꾸기도 한 번씩만 보낸다 (다 보낸 뒤에 센다)
+    await waitFor(() => expect(panel).not.toHaveAttribute('aria-busy'));
+    expect(sent).toEqual([
+      { flightOfferId: 101, stayOfferId: 201, addonIds: [901] },
+      { flightOfferId: 102, stayOfferId: 211, addonIds: [902] },
+    ]);
   });
 
   it('조식이 빠진 숙소를 고르면 조식 추가를 고를 수 있고, 고르면 [선택한 조합]에 조식 줄이 붙는다', async () => {
@@ -399,7 +404,9 @@ describe('검색 결과: 더 본 항공권 · 숙소', () => {
     expect(await within(panel).findByText('937,200원')).toBeInTheDocument();
     expect(within(panel).getByText('아시아나항공 OZ 104 / OZ 107')).toBeInTheDocument();
     expect(within(panel).getByText('우에노 스테이 인')).toBeInTheDocument();
-    expect(sent.at(-1)).toEqual({ flightOfferId: 104, stayOfferId: 231, addonIds: [] });
+    // 라디오를 한 번 누르면 조합 바꾸기도 한 번만 보낸다 (다 보낸 뒤에 센다)
+    await waitFor(() => expect(panel).not.toHaveAttribute('aria-busy'));
+    expect(sent).toEqual([{ flightOfferId: 104, stayOfferId: 231, addonIds: [] }]);
   });
 
   it('더 본 항공권을 고른 채로 다시 열면 더 본 항공권을 펼쳐 둔다', async () => {
