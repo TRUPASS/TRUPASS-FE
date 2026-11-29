@@ -531,15 +531,32 @@ describe('검색 결과: 더 본 항공권 · 숙소', () => {
       http.get('*/searches/:searchId/versions/:versionNo/offers', () => {
         const offers = offersOf(search, Date.now());
         const [best, ...rest] = offers.flights;
-        // 계약과 다른 응답을 흉내 낸다: null 이나 고를 id · 금액 · 목록이 빠진 항목
+        const [m1, m2, m3] = offers.moreFlights ?? [];
+        // 계약과 다른 응답을 흉내 낸다: null 이나 고를 id · 금액 · 목록이 빠진 항목,
+        // 화면이 펼치기 전에 바꿔 두며 읽는 값(좌석 등급 · 출발 시각 · 추가 선택)이 깨진 항목
         return HttpResponse.json(
           ok({
             ...offers,
             flights: [
-              { ...best!, moreStays: [null, ...(best!.moreStays ?? []), { stayOfferId: 999 }] },
+              {
+                ...best!,
+                moreStays: [
+                  null,
+                  ...(best!.moreStays ?? []),
+                  { stayOfferId: 999 },
+                  { ...best!.moreStays![0]!, stayOfferId: 997, addons: [null] },
+                ],
+              },
               ...rest,
             ],
-            moreFlights: [null, { flightOfferId: 998, stays: null }, ...(offers.moreFlights ?? [])],
+            moreFlights: [
+              null,
+              { flightOfferId: 998, stays: null },
+              ...(offers.moreFlights ?? []),
+              { ...m1!, flightOfferId: 996, cabinClass: null },
+              { ...m2!, flightOfferId: 995, addons: [null] },
+              { ...m3!, flightOfferId: 994, outbound: {} },
+            ],
           }),
         );
       }),

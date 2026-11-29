@@ -98,4 +98,47 @@ describe('결과 목록의 더 본 항공권 · 숙소', () => {
     expect(flightIds(got.moreFlights)).toEqual([first!.flightOfferId, third!.flightOfferId]);
     expect(got.moreFlights![0]).toEqual(first);
   });
+
+  it('화면이 펼치기 전에 바꿔 두며 읽는 값(좌석 등급 · 출발 · 도착 시각 · 추가 선택)이 깨진 항목도 뺀다', () => {
+    const flights = offerFlightsOf(MORE);
+    const [best, ...rest] = flights;
+    const stay = best!.moreStays![0]!;
+    const [first, second, third] = moreFlightsOf(MORE);
+    const addon = first!.addons[0]!;
+    // 편도(오는 편 없음)는 그릴 수 있다
+    const oneWay = { ...third!, inbound: null };
+    const got = withUsableMore(
+      offersWith({
+        flights: [
+          {
+            ...best!,
+            moreStays: broken([
+              { ...stay, addons: [null] },
+              { ...stay, addons: [{ ...addon, amount: String(addon.amount) }] },
+              stay,
+            ]),
+          },
+          ...rest,
+        ],
+        moreFlights: broken([
+          first,
+          { ...second, cabinClass: null },
+          { ...second, cabinClass: undefined },
+          { ...second, outbound: {} },
+          { ...second, outbound: { ...second!.outbound, departingAt: null } },
+          { ...second, inbound: { ...second!.inbound!, arrivingAt: undefined } },
+          { ...second, addons: [null] },
+          { ...second, addons: [{ ...addon, addonId: String(addon.addonId) }] },
+          { ...second, addons: [{ ...addon, label: null }] },
+          { ...second, stays: [{ ...second!.stays[0]!, addons: [addon, null] }] },
+          oneWay,
+        ]),
+      }),
+    );
+
+    expect(got.flights.map((f) => f.stays)).toEqual(flights.map((f) => f.stays));
+    expect(stayIds(got.flights[0]!.moreStays)).toEqual([stay.stayOfferId]);
+    expect(flightIds(got.moreFlights)).toEqual([first!.flightOfferId, third!.flightOfferId]);
+    expect(got.moreFlights).toEqual([first, oneWay]);
+  });
 });
