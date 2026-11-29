@@ -330,7 +330,7 @@ FE 가 배포본 결과 화면에 맞춰 먼저 적은 계약입니다(아래 [�
   - 추가 선택: `addonId` · `kind`(`BAGGAGE` · `BREAKFAST` · `OTHER`) · `label`("위탁 수하물 한 개 추가") · `detail`("성인 2명 왕복") · `amount`
   - 위쪽: `adultCount` · `nights` · `budgetAmount` · `priceCheckedAt` · `dataNotice` · `notices`
 - **`GET …/combination`** — 검색이 끝나면 1순위 항공권 + 그 항공권의 1순위 숙소를 기본 조합으로 저장해 둡니다(지금과 같음). `addons[]` 에 `kind` 를 더해 주세요.
-- **`PUT …/combination`** `{flightOfferId, stayOfferId, addonIds}` — 숙소는 그 항공권의 `stays` 에 있어야 하고(아니면 `COMBINATION400_2`), 추가 선택은 그 항공권 · 숙소의 `addons` 에 있어야 합니다(아니면 `COMBINATION400_3`). 응답은 다시 계산한 조합입니다.
+- **`PUT …/combination`** `{flightOfferId, stayOfferId, addonIds}` — 항공권은 `flights` 나 `moreFlights` 에 있어야 하고(아니면 `COMBINATION400_1`), 숙소는 그 항공권의 `stays` 나 `moreStays` 에 있어야 하고(아니면 `COMBINATION400_2`), 추가 선택은 그 항공권 · 숙소의 `addons` 에 있어야 합니다(아니면 `COMBINATION400_3`). 응답은 다시 계산한 조합입니다.
 - **`POST /searches/{id}/versions`** `{revisionRequest}` — 수정 요청 독. 끝난 최신 버전에 다음 버전을 만들고 검색 시작과 같은 응답을 줍니다. 새 버전의 요청 표는 바뀐 조건에 `changed: true`, `changeSummary` 에 바뀐 점 한두 문장을 줍니다.
 - **`GET /searches/{id}/versions`** — 검색 기록: 버전마다 `versionNo` · `status` · `revisionRequest`(v1 은 null) · `startedAt` · `completedAt`, 최신이 맨 앞.
 - 결제(사전 설정한 mandate 로 1순위 조합을 유예 시간 뒤 자동 결제 · 조합을 보고 토스로 직접 결제)와 그 화면(마이페이지 · 설정의 사전 권한, 회원 정보 입력 보완)은 이번 범위가 아니고 다음 작업에서 붙입니다.

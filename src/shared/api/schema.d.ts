@@ -219,7 +219,7 @@ export interface paths {
         get: operations["getCombination"];
         /**
          * 조합 바꾸기 — 결과 화면에서 항공권 · 숙소 · 추가 선택을 고를 때마다 보낸다
-         * @description offers 의 flightOfferId · stayOfferId · addonId 만 보낸다. 금액은 보내지 않는다(서버가 후보 금액으로 다시 계산해 돌려준다). stayOfferId 는 그 항공권의 stays 에 있어야 하고, addonIds 는 그 항공권 · 숙소의 addons 에 있어야 한다.
+         * @description offers 의 flightOfferId · stayOfferId · addonId 만 보낸다. 금액은 보내지 않는다(서버가 후보 금액으로 다시 계산해 돌려준다). 더 본 항공권 · 숙소(moreFlights · moreStays)의 id 도 같은 방법으로 보낸다. flightOfferId 는 flights 나 moreFlights 에, stayOfferId 는 그 항공권의 stays 나 moreStays 에 있어야 하고, addonIds 는 그 항공권 · 숙소의 addons 에 있어야 한다.
          */
         put: operations["changeCombination"];
         post?: never;
@@ -935,9 +935,15 @@ export interface components {
             moreFlights?: components["schemas"]["OfferFlight"][];
         };
         ChangeCombinationBody: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 고른 항공권. offers 의 flights 나 moreFlights 에 있는 항공권
+             */
             flightOfferId: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 고른 숙소. 고른 항공권의 stays 나 moreStays 에 있는 숙소
+             */
             stayOfferId: number;
             /** @description 고른 추가 선택. 없으면 비우거나 빼고 보낸다 */
             addonIds?: number[];
