@@ -490,6 +490,10 @@ describe('검색 결과: 더 본 항공권 · 숙소', () => {
     await waitFor(() => expect(nav).toHaveTextContent('1–3 / 6'));
     expect(stayNames(second!)).toContain('우에노 스테이 인');
     expect(within(second!).getByRole('radio', { name: /우에노 스테이 인/ })).toBeChecked();
+    // 저장이 끝난 뒤에 끝낸다 (보내는 중에 끝나면 늦게 온 저장이 다음 테스트의 검색에 쓰인다)
+    const panel = await summary();
+    expect(await within(panel).findByText('제주항공 7C 1102 / 7C 1105')).toBeInTheDocument();
+    await waitFor(() => expect(panel).not.toHaveAttribute('aria-busy'));
   });
 
   it('다시 찾은 결과(v2)에서 새로 찾음 · 변경 표시는 추천 자리에만 있고 더 본 항공권 · 숙소에는 없다', async () => {
