@@ -8,6 +8,7 @@ import { LandingFooter } from '@/features/landing/LandingFooter';
 import { startLandingScroll, type LandingScroll } from '@/features/landing/scroll';
 import { Services } from '@/features/landing/Services';
 import { Stats } from '@/features/landing/Stats';
+import { searchStartPath } from '@/features/search/searchRef';
 import { useSignedInUser } from '@/shared/auth/member';
 import { useBodyClass } from '@/shared/hooks/useBodyClass';
 import { PROMPTS } from '@/shared/sample/data';
@@ -16,7 +17,8 @@ import { Button } from '@/shared/ui/Button';
 /**
  * 랜딩. 스크롤로 넘기는 한 장짜리 소개와 문장 입력 세 번.
  * 하늘(구름이 가까워진다) → 숫자 → 이용 방법(좌우로 넘기는 상자) → 항공 · 숙소 · 체험 문장 입력 → 푸터.
- * 세 번째 문장에서 엔터를 누르면 로그인으로 넘어간다. 움직임은 scroll.ts 가 스크롤 위치(--p)로 만든다.
+ * 세 번째 문장에서 엔터를 누르면 로그인(검색 경로, ?from=search)으로 넘어간다. 이미 로그인했으면 적은 문장으로 검색을 시작한다.
+ * 움직임은 scroll.ts 가 스크롤 위치(--p)로 만든다.
  */
 export function LandingPage() {
   useBodyClass('lp');
@@ -78,7 +80,7 @@ export function LandingPage() {
           onSubmit={(i) =>
             i < PROMPTS.length - 1
               ? toStage(i + 1)
-              : leave(signedIn ? routes.searching : routes.login)
+              : leave(signedIn ? searchStartPath() : `${routes.login}?from=search`)
           }
         />
       </main>

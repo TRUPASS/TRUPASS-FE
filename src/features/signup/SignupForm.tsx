@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { afterLogin } from '@/features/auth/next';
 import { U } from '@/shared/sample/data';
 import { Button } from '@/shared/ui/Button';
@@ -39,6 +39,7 @@ interface SignupFormProps {
  */
 export function SignupForm({ email, nickname }: SignupFormProps) {
   const navigate = useNavigate();
+  const { search } = useLocation();
   const [nick, setNick] = useState(nickname);
   const [interests, setInterests] = useState(['문화 · 예술', '건축 · 도시 산책']);
   const [agreed, setAgreed] = useState(TERMS.map((t) => t.required));
@@ -51,7 +52,7 @@ export function SignupForm({ email, nickname }: SignupFormProps) {
         e.preventDefault();
         // 백엔드에 회원 정보(닉네임 · 출생 연도 · 성별 · 관심사 · 약관 동의)를 받는 API 가 아직 없어 서버로 보내지 않는다.
         // 가입 자체는 Google 로그인 때 백엔드가 이미 마쳤다. API 가 생기면 여기서 보내고, 실패하면 넘어가지 않는다 (README 의 "로그인")
-        void navigate(afterLogin());
+        void navigate(afterLogin(search));
       }}
     >
       <div className="pnl-b g24">

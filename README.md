@@ -98,6 +98,8 @@ Mock 시나리오는 URL 쿼리로 바꿀 수 있습니다.
 | `/trips`           | 내 여행                                                         |
 | `/styleguide`      | 디자인 기준 — 색 · 글꼴 · 컴포넌트 · 움직임을 한 장에 모은 문서 |
 
+검색 중 · 검색 결과는 주소에 `?searchId=12&versionNo=1` 이 붙으면 백엔드 검색 API 로 그리고, 없으면 예시 화면입니다. 아래 [검색 (API)](#검색-api).
+
 아래는 API 연동 뼈대 페이지입니다. 위 화면에 API 를 붙이면서 하나씩 합칩니다.
 
 | 경로                            | 페이지         |
@@ -141,7 +143,8 @@ Mock 시나리오는 URL 쿼리로 바꿀 수 있습니다.
 - **동작하는 것** — 랜딩의 스크롤 움직임과 이용 방법 상자, 문장 입력과 엔터 이동, 회원 정보 폼의 입력과 선택, 지구본,
   결과 화면의 항공권 · 숙소 · 추가 선택과 합계, 수정 요청 독, 결제 단계 이동. 전부 키보드로도 됩니다.
 - **적은 문장** — 다음 화면(로그인 · 검색 중 · 결과)의 "적어 둔 문장"에 그대로 나옵니다(`sessionStorage`).
-  검색 결과는 문장과 무관하게 같은 예시 데이터이고, 결과 화면에서 고른 조합도 다음 화면으로 넘어가지 않습니다.
+  예시 화면의 검색 결과는 문장과 무관하게 같은 예시 데이터이고, 결과 화면에서 고른 조합도 다음 화면으로 넘어가지 않습니다.
+  검색 API 에 붙은 설정(Mock · Google 로그인)에서는 새 검색이 실제로 검색을 시작합니다([검색 (API)](#검색-api)).
   장소 화면부터는 기본 조합(대한항공 KE 703 + 우에노 스테이 인)으로 고정되어 있습니다.
 - **모양만 있는 것** — 바깥 사이트로 이어지는 자리(Google 지도에서 열기, 후기 검색), 상단의 `결제 내역` · 알림 · 계정 메뉴,
   모바일 폭의 메뉴 단추, 약관 `[보기]`, 결제수단 `[변경]`. 모바일에서 내 여행은 결제 완료 화면의 버튼으로 갑니다.
@@ -181,11 +184,15 @@ Mock 시나리오는 URL 쿼리로 바꿀 수 있습니다.
 
 백엔드(TRUPASS-BE `core`)의 Google 로그인에 맞춰 연동되어 있습니다. 비밀번호는 없고, 처음 로그인하면 그 자리에서 가입됩니다.
 
+- 상단 · 푸터의 로그인 버튼은 `/login` 으로 이동합니다. 이전 조건이 남아 있어도 일반 안내를 보여 주고, 로그인 후 새 검색 입력 화면으로 갑니다.
+- 랜딩의 질문 작성을 마치면 `/login?from=search` 로 이동합니다. 입력한 조건을 보여 주고, 로그인 후 바로 검색합니다. 신규 가입은 회원 정보 입력 화면에도 이 경로를 전달합니다.
+- 검색 경로로 들어와도 저장된 조건이 없으면 일반 로그인 흐름을 사용합니다.
+
 ```
 로그인 화면 ── Google 로그인 버튼(Google Identity Services) ──▶ ID 토큰
             ── POST /auth/google {idToken} ──▶ access token(30분) + refresh token(14일) + user + newUser
 newUser = true  → 회원 정보 입력(/signup) → 검색
-newUser = false → 랜딩에서 적어 둔 문장이 있으면 검색 중(/search/progress), 없으면 새 검색(/search)
+newUser = false → 랜딩에서 적어 둔 문장이 있으면 그 문장으로 검색 시작(/search?start=1), 없으면 새 검색(/search)
 ```
 
 ### 로그인 방식 (환경 변수로 정해진다)
@@ -231,8 +238,8 @@ TRUPASS 용 OAuth 2.0 클라이언트(웹 애플리케이션)는 발급되어 �
   access token 이 만료되면(또는 401 을 받으면) `POST /auth/refresh` 로 새 쌍을 받아 같은 요청을 한 번 더 보냅니다.
   refresh token 은 한 번만 쓸 수 있어서(다시 쓰면 백엔드가 그 사람의 토큰을 모두 폐기한다) 동시에 여러 요청이 만료돼도 한 번만 바꾸고, 다른 탭과는 Web Locks 로 차례를 맞춥니다.
 - refresh token 까지 거절되면 로그인 상태를 지웁니다. 앱을 열 때 `GET /users/me` 로 로그인이 유효한지 확인하고 이름 · 사진을 최신으로 맞춥니다 (`src/app/SessionSync.tsx`).
-- 로그아웃은 상단 바의 계정 메뉴(모바일은 메뉴 단추)와 회원 정보 입력 화면의 [로그아웃]에 있습니다. `POST /auth/logout` 으로 refresh token 을 폐기합니다.
-- 로그인해야 볼 수 있는 화면은 지금 회원 정보 입력 하나입니다(`RequireSession`). 검색 · 결제 화면은 아직 예시 데이터라 막지 않았고, API 를 붙일 때 같은 컴포넌트로 감쌉니다.
+- 로그아웃은 상단 바의 계정 메뉴(모바일은 메뉴 단추), 회원 정보 입력 화면의 [로그아웃], 랜딩 푸터(로그인한 상태면 [로그인] 자리가 같은 모양의 [로그아웃]이 됩니다)에 있습니다. `POST /auth/logout` 으로 refresh token 을 폐기합니다.
+- 로그인해야 볼 수 있는 화면은 지금 회원 정보 입력 하나입니다(`RequireSession`). 검색은 화면을 막지 않고, 로그인 전에 검색을 시작하면 적은 문장을 남겨 둔 채 로그인으로 보냅니다(아래 [검색 (API)](#검색-api)). 결제 화면은 아직 예시 데이터라 막지 않았습니다.
 
 ### 백엔드에 아직 없는 것
 
@@ -241,11 +248,96 @@ TRUPASS 용 OAuth 2.0 클라이언트(웹 애플리케이션)는 발급되어 �
 - **회원 정보를 입력했는지 알 수 있는 값이 없습니다.** `newUser` 는 처음 로그인한 그 한 번만 `true` 라서, 회원 정보 입력을 마치지 않고 나가면 다시 그 화면으로 오지 않습니다.
   `GET /users/me` 에 `profileCompleted` 같은 값이 생기면 그것으로 회원 정보 입력에 보낼지 정하는 것이 맞습니다.
 
+## 검색 (API)
+
+새 검색 → 검색 중 → 검색 결과를 백엔드 검색 API 에 연결했습니다. **화면은 배포본(trupass.online) · 피그마 디자인이 기준**이고,
+API 는 그 화면을 그대로 채우도록 맞춥니다(FE 가 와이어프레임, 백엔드가 그에 맞춘 API). 시작 · 진행 상태 · 취소 · 요청 표 · 선택한 조합(B1 · B2)은
+백엔드 develop 의 공개 API(`SearchController` · `SearchResDTO`)와 맞췄고, 결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록은
+FE 가 배포본 결과 화면에 맞춰 먼저 적은 계약입니다(아래 [백엔드에 요청할 것](#백엔드에-요청할-것-결과-화면-api)). 백엔드가 올리기 전까지는
+**Mock API(MSW)로 동작**하고, 올라오면 Mock 을 끄고 확인합니다. FE 는 백엔드의 `/internal/*` 주소를 부르지 않습니다.
+
+```
+새 검색(/search) ── 마지막 칸에서 엔터 ── POST /searches {flightSentence, staySentence, experienceSentence}
+   └▶ 검색 중(/search/progress?searchId=12&versionNo=1) ── 1.5초마다 GET …/progress
+        COMPLETED → 결과(/results?searchId=12&versionNo=1)
+        FAILED · CANCELED → 새 검색 (실패 이유 · 취소 안내, 적은 문장은 그대로)
+   결과 ── GET /searches/{id}/versions/{n}   요청 표
+        ── GET …/offers                      항공권 1~3순위, 항공권마다 숙소 1~3순위 · 추가 선택
+        ── GET …/combination                 [선택한 조합] · 아래 합계 바 (처음 값 = 1순위 항공권 + 그 항공권의 1순위 숙소)
+        ── PUT …/combination                 항공권 · 숙소 · 추가 선택을 고를 때마다 (서버가 다시 계산한 금액을 그대로 보인다)
+        ── POST /searches/{id}/versions      수정 요청 독 → 새 버전(v2)의 검색 중 → 결과
+        ── GET /searches/{id}/versions       다시 찾은 결과(v2~)의 [검색 기록]
+```
+
+- **입력**: 항공 문장만 꼭 적어야 하고 숙소 · 체험 문장은 비워도 됩니다(빈 문자열로 보냅니다). 셋 다 500자까지입니다. API 에 붙은 설정에서는 칸을 시안 문장으로 미리 채우지 않고, 앞서 적어 둔 문장만 다시 채웁니다(예시는 빈 칸에 연하게만 보입니다).
+- **로그인 전에 시작하면** 적은 문장을 `sessionStorage` 에 둔 채 `/login?from=search` 로 보냅니다. 로그인(처음이면 회원 정보 입력)을 마치면 `/search?start=1` 로 와서 같은 문장으로 곧바로 검색합니다. 랜딩에서 로그인한 채 문장을 다 적어도 같습니다.
+- **시작 실패**는 백엔드 문장을 그대로 보여 주고 적은 문장은 남겨 둡니다: 진행 중인 검색이 이미 있음(`SEARCH409_1`), 하루 검색 횟수 초과(`SEARCH429_1`), 입력값 오류(`COMMON400_1`).
+- **단계**는 `progressStep` 으로 그립니다. 항공과 숙소를 동시에 찾아 폴링 사이에 단계를 건너뛸 수 있으므로, 지금 단계보다 앞선 단계는 모두 끝난 것으로 그립니다. 시간을 가정한 단계 움직임은 없습니다.
+- **지구본**은 나라 코드(alpha-2)를 숫자 코드로 바꿔 칠합니다(`src/features/search/countries.ts`: KR · JP · TH · TW · HK · SG · VN). 표에 없는 나라는 칠하지 않고, 문장 해석 전(나라를 모름)에는 기본 상태입니다. 응답에 좌표가 없으므로 경로는 나라 도형의 중심(`geoCentroid`)을 잇고, 지도 데이터에 도형이 없는 홍콩 · 싱가포르는 고정 좌표를 씁니다. 이름표는 도시(`originCity` · `destinationCity`)를 씁니다. 국내 노선(서울 → 제주처럼 같은 나라)은 경로 대신 도착지 점만 보입니다.
+- **실패 이유**: `FAILED` 면 백엔드의 `failureReason` 을 새 검색 화면에 보여 줍니다. 비어 있으면 "검색하지 못했습니다. 문장을 고쳐 다시 시도해 주세요." 입니다.
+- **3분**이 넘도록 진행 중이면 "오래 걸리고 있습니다" 안내와 [검색 취소]를 보입니다(서버의 `startedAt` 부터 셉니다). 취소가 409(`SEARCH409_2`, 이미 끝남)면 진행 상태를 한 번 다시 읽고 그 상태대로 갑니다.
+- **결과 화면은 예시 화면과 같은 컴포넌트**를 씁니다(`OptionTable` · `FlightRow` · `StayCard` · `AddOn` · `SummaryPanel` · `HistoryPanel` · `Dock`). 예시 데이터와 API 응답을 같은 화면 모양(`src/features/results/view.ts`)으로 옮겨 그리므로, 예시 화면은 배포본과 픽셀까지 같고 API 화면도 같은 모양입니다.
+- **항공권 표**: 항공권은 요청에 가까운 순(rank 1, 2, 3)으로 한 줄씩, 줄을 펼치면 그 항공권 일정에 맞는 숙소 1~3순위와 추가 선택(위탁 수하물, 조식이 빠진 숙소의 조식)이 나옵니다. 처음에는 1순위 항공권과 그 항공권의 1순위 숙소가 골라져 있습니다. "추천 숙소 3곳, 254,800원부터"의 금액은 서버의 `stayFromAmount` 입니다. 로고는 그림이 있는 항공사(KE · 7C)만 보이고, 숙소 사진이 없으면(`imageUrl` null) 순위대로 디자인의 객실 사진을 씁니다. 요금 조회처는 이름(Duffel · LiteAPI)으로 적습니다.
+- **고르기**: 항공권 · 숙소 · 추가 선택을 누르면 화면의 라디오 · 체크는 바로 바뀌고 `PUT …/combination` 을 보냅니다. [선택한 조합] · 아래 합계 바는 서버가 돌려준 금액으로만 바뀝니다. 다른 항공권을 고르면 같은 숙소가 그 일정에 있으면 그대로, 없으면 1순위 숙소를 고르고, 고른 수하물은 이어서 고릅니다(조식은 풀립니다 — 예시 화면과 같은 규칙). 빠르게 여러 번 고르면 마지막에 고른 것만 이어서 보내고, 서버가 거절하면 마지막으로 저장된 조합으로 되돌리고 이유를 보여 줍니다.
+- **금액**: 서버의 `priceAmount` · `stayFromAmount` · `flightAmount` · `stayAmount` · `addonAmount` · `totalAmount` · `budgetGap` 을 그대로 보여 줍니다(FE 는 더하거나 빼지 않습니다. Mock 도 미리 적어 둔 표에서 찾기만 합니다). 오는 편이 없으면 편도로 보입니다. 요금은 테스트 데이터라 [선택한 조합] 아래에 백엔드의 `dataNotice`(없으면 같은 고정 문구)를 둡니다.
+- **수정 요청 독**: 적은 문장으로 `POST /searches/{id}/versions` 를 보내 새 버전의 검색 중 화면으로 갑니다. 다시 찾은 결과(v2~)는 배포본의 수정 결과 화면처럼 맨 위에 바뀐 점(`changeSummary`), 요청 표에 [변경] 표식(`changed`), 새로 들어온 숙소에 [새로 찾음](`isNew`), 오른쪽에 [검색 기록]을 둡니다.
+- 조합이 아직 없으면(`COMBINATION404_1`) 진행 상태를 보고 검색 중 · 새 검색으로 보냅니다. 끝났는데 항공권이 없으면 새 검색으로 이끄는 안내를 둡니다.
+- **요청 표**는 배포본처럼 머리글 줄("적은 문장 / 이렇게 찾았습니다")과 알약 표식을 둡니다. 백엔드가 조건을 채운 이유(`note`)가 문장이면 알약 대신 값 아래 작은 글로 둡니다. 조건 이름 칸은 가장 긴 이름에 맞춰 넓어집니다(최소 36px, "출발 시간대"처럼 다섯 글자 라벨이 있습니다).
+- 주소에 `searchId` · `versionNo` 가 없거나 `?rev=2` 면 예시 화면을 그대로 보여 줍니다. 로그인 없이 화면만 보는 설정(off)도 늘 예시 화면입니다.
+
+코드: 쿼리 훅 `src/shared/api/queries/searches.ts`, 화면 `src/features/search/SearchProgressScreen.tsx` · `src/features/results/SearchResultScreen.tsx`, 고르기 `src/features/results/offerChoice.ts`, 화면 모양 `src/features/results/view.ts`, 시작 `src/features/search/useStartSearch.ts`.
+
+### Mock 시나리오
+
+`VITE_USE_MOCK=true` 로 띄우고 새 검색 주소에 `?mockScenario=` 를 붙여 검색을 시작합니다(예: `/search?mockScenario=searchSlow`). 진행 상태는 시작한 뒤 흐른 시간으로 바뀝니다: 0–2초 문장 해석, 2–5초 항공, 5–7초 숙소, 7–9초 결과 정리, 그 뒤 완료. Mock 은 문장과 상관없이 늘 같은 여행(서울(인천) → 도쿄, 성인 2명 3박)을 돌려줍니다. 결과 목록은 디자인의 예시 검색과 같은 항공권 3건 × 항공권마다 숙소 3곳이고(기본 조합 909,000원), 조합마다의 금액은 `src/mocks/fixtures/offers.ts` 에 미리 적어 둔 표에서 찾습니다. 수정 요청을 보내면 v2(숙소를 "우에노역 도보 5분 이내"로 다시 찾은 결과)를 돌려줍니다. 요청 표의 조건 이름 · 값 모양과 오류 코드 · 문장은 백엔드와 같습니다. 백엔드처럼 진행 중인 검색이 있으면 새 검색은 `SEARCH409_1` 입니다(탭을 새로 열면 Mock 검색 기록이 비워집니다).
+
+| 시나리오       | 동작                                                                         |
+| -------------- | ---------------------------------------------------------------------------- |
+| (없음)         | 네 단계를 거쳐 완료 → 결과                                                   |
+| `searchFailed` | 문장 해석 중 3초 뒤 `FAILED` → 새 검색에 `failureReason`(지원하지 않는 도시) |
+| `searchSlow`   | 숙소 단계에서 멈춤 → 시작 3분 뒤 "오래 걸리고 있습니다"와 취소 버튼          |
+| `skipStay`     | `FLIGHT` 에서 바로 `SUMMARY` (숙소 단계를 건너뜀)                            |
+| `noBudget`     | `budgetAmount` · `budgetGap` 이 null → 예산 "정하지 않음"                    |
+| `overBudget`   | `budgetGap` 이 음수 → "109,000원 초과"                                       |
+| `rateLimited`  | 검색 시작이 429(`SEARCH429_1`) → 백엔드 문장을 새 검색에 보임                |
+
+### 실제 백엔드로 확인하기
+
+검색 공개 API(시작 · 진행 상태 · 취소 · 요청 표 · 선택한 조합)는 백엔드 develop 에 들어와 있습니다(TRUPASS-BE PR #22). `openapi/trupass.yaml` 의 그 정의는 백엔드 코드(`SearchResDTO`)와 맞췄습니다. 결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록은 백엔드가 아래 계약대로 올린 뒤에 실제로 붙습니다(그 전에는 결과 화면이 항공권 목록을 불러오지 못했다고 안내합니다).
+
+1. 백엔드를 로컬(`http://localhost:8080`)에서 띄우고 `pnpm gen:api --remote` 로 `/v3/api-docs` 의 스키마를 뽑아 손으로 쓴 정의와 한 번 더 비교합니다. 다르면 백엔드에 알립니다(Swagger: `http://localhost:8080/swagger-ui`).
+2. `.env.local` 을 `VITE_USE_MOCK=false` · `VITE_API_BASE_URL=http://localhost:8080` · `VITE_GOOGLE_CLIENT_ID=<클라이언트 ID>` 로 두고 검색 한 번이 끝까지(결과의 요청 표 · 선택한 조합) 되는지 봅니다.
+3. 운영 확인은 백엔드가 검색 API 를 배포한 뒤에 합니다. **그 전에 이 화면이 운영에 나가면 Google 로그인을 켠 배포에서는 검색 시작이 실패합니다**(운영 백엔드에 `POST /searches` 가 없음).
+
+### 백엔드와 정리한 것
+
+- **오류 코드**: 없는 검색 · 버전(또는 남의 검색)은 `SEARCH404_1` · `SEARCH404_2`, 조건에 맞는 항공편 · 숙소 없음은 `SEARCH404_3` · `SEARCH404_4` 입니다. 진행 중인 검색이 있으면 `SEARCH409_1`, 이미 끝난 검색을 취소하면 `SEARCH409_2`, 하루 검색 횟수를 넘으면 `SEARCH429_1` 입니다. FE 는 코드가 아니라 상태와 백엔드 문장으로 처리하고, 코드로 가르는 곳은 `COMBINATION404_1` 하나입니다.
+- **실패 이유**: `FAILED` 일 때 `failureReason` 에 한국어 문장이 들어옵니다(`failureCode` 도 함께 옵니다). FE 는 그 문장을 보여 줍니다.
+- **테스트 요금 안내**: 백엔드의 `dataNotice` 는 결과 목록(`/offers`)에만 있습니다. 지금 화면은 같은 문장을 고정 문구로 씁니다. 필요하면 백엔드가 다른 응답에도 넣어 줍니다.
+- **좌표 · 출발 도시**: 좌표는 주지 않습니다. 출발 도시는 `originCity` 로 옵니다.
+- **시각 형식**: TRUPASS-BE PR #24 가 머지되면 `departTimeFrom` · `departTimeTo` 가 `"06:00"` 으로 옵니다. FE 는 앞 다섯 글자만 쓰므로 `"06:00:00"` 이어도 괜찮습니다.
+- **입력 규칙**: 항공 문장은 비울 수 없고 숙소 · 체험 문장은 빈 문자열이 됩니다(`SearchReqDTO.Start`). 새 검색 화면도 같은 규칙이고, 칸은 배포본처럼 엔터로 다음 칸에 가며 항공 문장이 비었는지는 검색을 시작할 때 확인합니다.
+
+### 백엔드에 요청할 것 (결과 화면 API)
+
+배포본 결과 화면(항공권 1~3순위 → 줄을 펼치면 그 항공권의 숙소 1~3순위 → 골라서 조합, (1,1)이 기본)을 그대로 채우려면 아래 모양이 필요합니다. 자세한 필드는 `openapi/trupass.yaml` 의 `SearchOffers` · `OfferFlight` · `OfferStay` · `OfferAddon` · `ChangeCombinationBody` · `ReviseSearchBody` · `SearchVersionSummary` 에 적었습니다. 금액은 모두 서버가 계산한 원 단위 정수입니다.
+
+- **`GET /searches/{id}/versions/{n}/offers`** — `flights[]` 는 요청에 가까운 순(`rank` 1, 2, 3). 항공권마다 그 일정(가는 편 도착일 ~ 오는 편 출발일)에 예약할 수 있는 숙소를 `stays[]` 에 순위 순(`rank` 1, 2, 3)으로 담습니다. 지금의 `options` · 평평한 `flights` · `stays` 대신 이 중첩 모양입니다.
+  - 항공권: `rank` · `flightOfferId` · `source` · `airlineCode` · `airlineName` · `cabinClass` · `passengerCount` · `priceAmount`(전체 인원 왕복) · `baggage`("위탁 23kg 포함") · `fit`(요청과 맞는 점 한 문장) · `tags`(["추천"], ["최저가"]) · `outbound` · `inbound`(편도면 null) · `stayFromAmount`(그 항공권 숙소의 최저 요금) · `stays` · `addons`(위탁 수하물)
+  - 숙소: `rank` · `stayOfferId` · `source` · `hotelName` · `stars` · `area`("우에노역 도보 3분", 없으면 `address`) · `roomType` · `breakfastIncluded` · `refundable` · `cancelPolicy`("체크인 2일 전까지 무료 취소") · `checkIn` · `checkOut` · `nights` · `priceAmount`(숙박 기간 전체) · `imageUrl`(LiteAPI 의 대표 사진) · `tags`(["추천"]) · `isNew`(수정 요청 뒤 새로 들어온 숙소) · `addons`(조식이 빠진 숙소의 조식)
+  - 추가 선택: `addonId` · `kind`(`BAGGAGE` · `BREAKFAST` · `OTHER`) · `label`("위탁 수하물 한 개 추가") · `detail`("성인 2명 왕복") · `amount`
+  - 위쪽: `adultCount` · `nights` · `budgetAmount` · `priceCheckedAt` · `dataNotice` · `notices`
+- **`GET …/combination`** — 검색이 끝나면 1순위 항공권 + 그 항공권의 1순위 숙소를 기본 조합으로 저장해 둡니다(지금과 같음). `addons[]` 에 `kind` 를 더해 주세요.
+- **`PUT …/combination`** `{flightOfferId, stayOfferId, addonIds}` — 숙소는 그 항공권의 `stays` 에 있어야 하고(아니면 `COMBINATION400_2`), 추가 선택은 그 항공권 · 숙소의 `addons` 에 있어야 합니다(아니면 `COMBINATION400_3`). 응답은 다시 계산한 조합입니다.
+- **`POST /searches/{id}/versions`** `{revisionRequest}` — 수정 요청 독. 끝난 최신 버전에 다음 버전을 만들고 검색 시작과 같은 응답을 줍니다. 새 버전의 요청 표는 바뀐 조건에 `changed: true`, `changeSummary` 에 바뀐 점 한두 문장을 줍니다.
+- **`GET /searches/{id}/versions`** — 검색 기록: 버전마다 `versionNo` · `status` · `revisionRequest`(v1 은 null) · `startedAt` · `completedAt`, 최신이 맨 앞.
+- 결제(사전 설정한 mandate 로 1순위 조합을 유예 시간 뒤 자동 결제 · 조합을 보고 토스로 직접 결제)와 그 화면(마이페이지 · 설정의 사전 권한, 회원 정보 입력 보완)은 이번 범위가 아니고 다음 작업에서 붙입니다.
+
 ## 테스트
 
 - `pnpm test` — Vitest 로 단위 · 컴포넌트 테스트를 돌립니다. CI 에서도 돕니다.
 - `pnpm test:flow` — 앱을 Google 로그인을 켠 설정으로 빌드(`dist-flow`)해 미리보기 서버로 띄우고, Playwright 로 랜딩부터 Google 로그인 · 회원 정보 입력 · 결제 완료 · 내 여행까지 실제 브라우저에서 눌러 봅니다.
-  Google 과 백엔드는 검사 스크립트가 브라우저 안에서 대신 응답합니다(`scripts/flow/`: 백엔드 코드와 같은 규칙. 처음 가입, 이미 가입한 계정, 거절, 토큰 재발급, 로그아웃)
+  Google 과 백엔드는 검사 스크립트가 브라우저 안에서 대신 응답합니다(`scripts/flow/`: 백엔드 코드와 같은 규칙. 처음 가입, 이미 가입한 계정, 거절, 토큰 재발급, 로그아웃, 검색 시작 · 진행 상태 · 결과 목록 · 조합 바꾸기 · 수정 요청 · 취소)
   (마우스 · 키보드 · 터치 · 움직임 줄이기). 1분 반쯤 걸리고 CI 에는 넣지 않았습니다. 화면의 동작을 고쳤다면 올리기 전에 돌려 주세요.
   처음 한 번은 브라우저를 받아야 합니다: `pnpm exec playwright install chromium`
   이미 떠 있는 서버를 검사하려면 `node scripts/flow-test.mjs --base=http://localhost:5173` 처럼 주소를 줍니다. 그 서버도 `scripts/flow-test.mjs` 의 `FLOW_ENV` 와 같은 환경 변수로 띄운 것이어야 합니다.
@@ -254,7 +346,7 @@ TRUPASS 용 OAuth 2.0 클라이언트(웹 애플리케이션)는 발급되어 �
 
 API 타입은 손으로 쓰지 않고 OpenAPI 스펙에서 **생성**합니다.
 
-- 지금은 `openapi/trupass.yaml` 에 스펙을 둡니다. 로그인 · 사용자(`/auth/*`, `/users/me`)는 백엔드 코드에 맞춰 적었고, 나머지(`/api/...`)는 FE 가 먼저 쓴 초안입니다(백엔드에는 아직 없고, 백엔드 경로에는 `/api` 가 붙지 않습니다).
+- 지금은 `openapi/trupass.yaml` 에 스펙을 둡니다. 로그인 · 사용자(`/auth/*`, `/users/me`)는 백엔드 코드에 맞춰 적었고, 검색(`/searches/...`)의 시작 · 진행 상태 · 취소 · 요청 표 · 선택한 조합은 팀 Notion "엔드포인트" DB 의 계약(B1 · B2)과 백엔드 코드에, 결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록은 배포본 결과 화면에 맞춰 FE 가 먼저 적었습니다. 나머지(`/api/...`)는 FE 가 먼저 쓴 초안입니다(백엔드에는 아직 없고, 백엔드 경로에는 `/api` 가 붙지 않습니다).
 - 백엔드가 준비되면 `pnpm gen:api --remote` 로 생성하고, 필요하면 `openapi/trupass.yaml` 을 백엔드 스펙으로 교체합니다.
 - 호출은 `src/shared/api/client.ts` 의 `apiClient`(openapi-fetch)로 하고, 쿼리 훅은 `src/shared/api/queries/` 에 둡니다.
 - 스펙을 바꾸면 `src/mocks/handlers.ts` 의 Mock 도 함께 맞춰주세요.

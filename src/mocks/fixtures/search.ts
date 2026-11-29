@@ -1,0 +1,282 @@
+// 검색 API 목 응답. 필드 이름 · null · 공통 응답 형식 · 조건 라벨과 값의 모양을 계약(팀 Notion "엔드포인트" DB, B1 · B2)과
+// 백엔드 develop 의 SearchResDTO · SearchConditionBuilder 에 맞춘다.
+// 진행 상태는 검색을 시작한 뒤 흐른 시간으로 정한다. 금액은 모두 아래에 고정값으로 적는다 (목에서도 합계를 계산하지 않는다).
+import type { Schemas } from '@/shared/api/client';
+import { combinationFor, DEFAULT_SELECTION, offerFlightsOf, type MockSelection } from './offers';
+
+type SearchStatus = Schemas['SearchStatus'];
+type SearchProgressStep = Schemas['SearchProgressStep'];
+type SearchCondition = Schemas['SearchCondition'];
+
+/**
+ * 검색 목 시나리오 (?mockScenario= 로 고른다. 검색을 시작할 때 정해져 그 검색 내내 쓴다)
+ * - searchFailed: 문장 해석 중 몇 초 뒤 FAILED (failureReason: 지원하지 않는 도시)
+ * - searchSlow: 숙소 검색에서 멈춰 3분이 넘도록 IN_PROGRESS
+ * - skipStay: FLIGHT 다음 STAY 를 건너뛰고 바로 SUMMARY
+ * - noBudget: 예산을 말하지 않음 (budgetAmount · budgetGap 이 null)
+ * - overBudget: 예산을 넘음 (budgetGap 이 음수)
+ * - rateLimited: 검색을 시작하면 429
+ */
+export const SEARCH_SCENARIOS = [
+  'searchFailed',
+  'searchSlow',
+  'skipStay',
+  'noBudget',
+  'overBudget',
+  'rateLimited',
+] as const;
+export type SearchScenario = (typeof SEARCH_SCENARIOS)[number];
+
+export function parseSearchScenario(value: string | null | undefined): SearchScenario | undefined {
+  const v = value?.toLowerCase();
+  return SEARCH_SCENARIOS.find((s) => s.toLowerCase() === v);
+}
+
+/** 목 서버에 남는 검색 한 건 */
+export interface MockSearch {
+  searchId: number;
+  versionNo: number;
+  userId: number;
+  flightSentence: string;
+  staySentence: string;
+  experienceSentence: string;
+  scenario?: SearchScenario;
+  /** 이 버전을 만든 수정 요청 문장 (v2 부터) */
+  revisionRequest?: string | null;
+  /** 시작한 시각 (epoch ms) */
+  startedAt: number;
+  /** 취소한 시각 (epoch ms) */
+  canceledAt?: number;
+  /** 결과 화면에서 고른 조합. 없으면 기본 조합(1순위 항공권 + 그 항공권의 1순위 숙소) */
+  selection?: MockSelection;
+  /** 조합을 바꾼 시각 (epoch ms) */
+  selectedAt?: number;
+}
+
+// 시간표 (시작 뒤 ms): 기본은 0–2초 문장 해석, 2–5초 항공, 5–7초 숙소, 7–9초 결과 정리, 그 뒤 완료.
+// 단계마다 폴링 간격(1.5초)보다 길게 두어 기본 시나리오에서는 네 단계가 모두 보인다. 건너뛰는 경우는 skipStay 로 본다.
+export const SEARCH_TIMELINE = { parsed: 2000, flight: 5000, stay: 7000, done: 9000, failed: 3000 };
+
+interface Phase {
+  status: SearchStatus;
+  step: SearchProgressStep;
+  /** 끝난 시각 (epoch ms). 진행 중이면 없다 */
+  endedAt?: number;
+}
+
+function naturalPhase(s: MockSearch, at: number): Phase {
+  const t = at - s.startedAt;
+  const T = SEARCH_TIMELINE;
+  if (s.scenario === 'searchFailed') {
+    return t < T.failed
+      ? { status: 'IN_PROGRESS', step: 'PARSING' }
+      : { status: 'FAILED', step: 'PARSING', endedAt: s.startedAt + T.failed };
+  }
+  if (t < T.parsed) return { status: 'IN_PROGRESS', step: 'PARSING' };
+  if (t < T.flight) return { status: 'IN_PROGRESS', step: 'FLIGHT' };
+  if (s.scenario === 'searchSlow') return { status: 'IN_PROGRESS', step: 'STAY' };
+  if (s.scenario !== 'skipStay' && t < T.stay) return { status: 'IN_PROGRESS', step: 'STAY' };
+  if (t < T.done) return { status: 'IN_PROGRESS', step: 'SUMMARY' };
+  return { status: 'COMPLETED', step: 'SUMMARY', endedAt: s.startedAt + T.done };
+}
+
+/** now 시점의 상태. 취소했으면 취소한 때의 단계에 멈춘다 */
+export function searchPhase(s: MockSearch, now: number): Phase {
+  if (s.canceledAt !== undefined) {
+    return { status: 'CANCELED', step: naturalPhase(s, s.canceledAt).step, endedAt: s.canceledAt };
+  }
+  return naturalPhase(s, now);
+}
+
+const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+// 문장 해석이 끝나면 알게 되는 여행 조건 (목은 늘 같은 여행: 서울(인천) → 도쿄, 성인 2명 3박)
+const TRIP = {
+  originCountry: '대한민국',
+  destinationCountry: '일본',
+  originCountryCode: 'KR',
+  originCity: '서울',
+  destinationCountryCode: 'JP',
+  destinationCity: '도쿄',
+  departDateFrom: '2026-12-18',
+  departDateTo: '2026-12-18',
+  returnDate: '2026-12-21',
+  departTimeFrom: '06:00',
+  departTimeTo: '12:00',
+  adultCount: 2,
+  nights: 3,
+};
+const UNKNOWN_TRIP: { [K in keyof typeof TRIP]: null } = {
+  originCountry: null,
+  destinationCountry: null,
+  originCountryCode: null,
+  originCity: null,
+  destinationCountryCode: null,
+  destinationCity: null,
+  departDateFrom: null,
+  departDateTo: null,
+  returnDate: null,
+  departTimeFrom: null,
+  departTimeTo: null,
+  adultCount: null,
+  nights: null,
+};
+const FLIGHT_OFFER_COUNT = 12;
+const STAY_OFFER_COUNT = 24;
+// 백엔드가 단계마다 주는 출처 이름 그대로
+const PROVIDERS: Record<SearchProgressStep, string[]> = {
+  PARSING: [],
+  FLIGHT: ['Duffel(테스트)'],
+  STAY: ['LiteAPI(샌드박스)'],
+  SUMMARY: [],
+};
+// searchFailed 의 실패 이유 (백엔드 SEARCH422_1)
+const FAILURE = { failureCode: 'SEARCH422_1', failureReason: '아직 지원하지 않는 도시입니다.' };
+
+const parsed = (p: Phase) => p.step !== 'PARSING';
+const flightFound = (p: Phase) =>
+  p.step === 'STAY' || p.step === 'SUMMARY' || p.status === 'COMPLETED';
+const stayFound = (p: Phase) => p.step === 'SUMMARY' || p.status === 'COMPLETED';
+
+/** 아직 진행 중인 검색인가 (한 사람이 동시에 하나만 돌릴 수 있다: SEARCH409_1) */
+export const searchRunning = (s: MockSearch, now: number) =>
+  searchPhase(s, now).status === 'IN_PROGRESS';
+
+export function progressOf(s: MockSearch, now: number): Schemas['SearchProgress'] {
+  const phase = searchPhase(s, now);
+  return {
+    searchId: s.searchId,
+    versionNo: s.versionNo,
+    status: phase.status,
+    progressStep: phase.step,
+    flightSentence: s.flightSentence,
+    staySentence: s.staySentence,
+    experienceSentence: s.experienceSentence,
+    revisionRequest: s.revisionRequest ?? null,
+    ...(parsed(phase) ? TRIP : UNKNOWN_TRIP),
+    flightOfferCount: flightFound(phase) ? FLIGHT_OFFER_COUNT : null,
+    stayOfferCount: stayFound(phase) ? STAY_OFFER_COUNT : null,
+    providerNames: phase.status === 'IN_PROGRESS' ? PROVIDERS[phase.step] : [],
+    ...(phase.status === 'FAILED' ? FAILURE : { failureCode: null, failureReason: null }),
+    startedAt: iso(s.startedAt),
+    completedAt: phase.endedAt === undefined ? null : iso(phase.endedAt),
+  };
+}
+
+// 예산: 시나리오마다 고정값. 조합마다의 budgetGap 은 offers.ts 의 표에 미리 적어 둔다
+type BudgetKind = 'normal' | 'over' | 'none';
+type Budget = { kind: BudgetKind; budgetAmount: number | null; text: string };
+const BUDGETS: Record<BudgetKind, Budget> = {
+  normal: { kind: 'normal', budgetAmount: 1600000, text: '1,600,000원' },
+  over: { kind: 'over', budgetAmount: 800000, text: '800,000원' },
+  none: { kind: 'none', budgetAmount: null, text: '제한 없음' },
+};
+const budgetOf = (s: MockSearch) =>
+  BUDGETS[s.scenario === 'overBudget' ? 'over' : s.scenario === 'noBudget' ? 'none' : 'normal'];
+
+// 수정 요청 뒤(v2 부터)에 바뀌는 숙소 조건과 바뀐 점 요약 (목은 문장을 해석하지 않고 늘 같은 결과를 준다)
+const REVISED_STAY = '우에노역 도보 5분 이내';
+const CHANGE_SUMMARY =
+  '항공권마다 보여 주는 숙소를 우에노역 도보 5분 이내로 바꿨습니다. 항공권 3건과 우에노 스테이 인은 그대로 두었습니다.';
+
+const RETURN_NOTE = '돌아오는 날을 적지 않아 숙박 일수(3박)로 정했습니다.';
+
+/** 요청 표 조건. 백엔드 SearchConditionBuilder 와 같은 라벨 · 순서 · 값 모양이다 (예산은 항공 쪽에 있다) */
+function conditionsOf(s: MockSearch): SearchCondition[] {
+  const rows: Omit<SearchCondition, 'conditionId' | 'sortOrder' | 'changed'>[] = [
+    { category: 'FLIGHT', label: '출발지', value: '서울(SEL)', note: null },
+    { category: 'FLIGHT', label: '도착지', value: '도쿄(TYO)', note: null },
+    { category: 'FLIGHT', label: '가는 날', value: '2026.12.18 (금)', note: null },
+    { category: 'FLIGHT', label: '오는 날', value: '2026.12.21 (월)', note: RETURN_NOTE },
+    { category: 'FLIGHT', label: '출발 시간대', value: '오전 06:00–12:00', note: null },
+    { category: 'FLIGHT', label: '인원', value: '성인 2명', note: null },
+    { category: 'FLIGHT', label: '예산', value: budgetOf(s).text, note: null },
+    { category: 'STAY', label: '숙박', value: '3박', note: null },
+    { category: 'STAY', label: '리뷰 점수', value: '제한 없음', note: null },
+    {
+      category: 'STAY',
+      label: '숙소 선호',
+      value: s.versionNo >= 2 ? REVISED_STAY : '미술관 근처, 조용한 곳',
+      note: '추천 이유에 반영합니다.',
+    },
+    {
+      category: 'EXPERIENCE',
+      label: '여행 목적',
+      value: '미술관과 건축물 탐방',
+      note: '체험 검색은 아직 하지 않습니다. 추천 이유에만 반영합니다.',
+    },
+  ];
+  return rows.map((row, i) => ({
+    conditionId: i + 1,
+    sortOrder: i + 1,
+    changed: s.versionNo >= 2 && row.label === '숙소 선호',
+    ...row,
+  }));
+}
+
+export function versionOf(s: MockSearch, now: number): Schemas['SearchVersion'] {
+  const phase = searchPhase(s, now);
+  const known = parsed(phase);
+  return {
+    searchId: s.searchId,
+    versionNo: s.versionNo,
+    latest: true,
+    status: phase.status,
+    flightSentence: s.flightSentence,
+    staySentence: s.staySentence,
+    experienceSentence: s.experienceSentence,
+    revisionRequest: s.revisionRequest ?? null,
+    changeSummary: s.versionNo >= 2 && known ? CHANGE_SUMMARY : null,
+    conditions: known ? conditionsOf(s) : [],
+    notices: known ? [RETURN_NOTE] : [],
+    adultCount: known ? TRIP.adultCount : null,
+    nights: known ? TRIP.nights : null,
+    budgetAmount: known ? budgetOf(s).budgetAmount : null,
+    priceCheckedAt: phase.status === 'COMPLETED' && phase.endedAt ? iso(phase.endedAt) : null,
+    startedAt: iso(s.startedAt),
+    completedAt: phase.endedAt === undefined ? null : iso(phase.endedAt),
+  };
+}
+
+/** 결과 화면의 [선택한 조합]: 고른 조합(없으면 기본 조합)과 미리 적어 둔 그 금액. 검색이 끝나지 않았으면 null */
+export function combinationOf(s: MockSearch, now: number): Schemas['Combination'] | null {
+  const phase = searchPhase(s, now);
+  if (phase.status !== 'COMPLETED' || phase.endedAt === undefined) return null;
+  const at = iso(s.selectedAt ?? phase.endedAt);
+  return combinationFor(s, s.selection ?? DEFAULT_SELECTION, budgetOf(s), at);
+}
+
+/** 백엔드의 테스트 데이터 안내 (결과 목록의 dataNotice) */
+export const DATA_NOTICE =
+  '항공은 Duffel 테스트 모드, 숙소는 LiteAPI 샌드박스 데이터라 가격이 실제 판매가가 아닙니다.';
+
+/** 결과 목록: 검색이 끝나기 전에는 항공권이 비어 있다 */
+export function offersOf(s: MockSearch, now: number): Schemas['SearchOffers'] {
+  const phase = searchPhase(s, now);
+  const done = phase.status === 'COMPLETED' && phase.endedAt !== undefined;
+  return {
+    searchId: s.searchId,
+    versionNo: s.versionNo,
+    status: phase.status,
+    adultCount: TRIP.adultCount,
+    nights: TRIP.nights,
+    budgetAmount: budgetOf(s).budgetAmount,
+    currency: 'KRW',
+    priceCheckedAt: done ? iso(phase.endedAt!) : null,
+    dataNotice: DATA_NOTICE,
+    notices: [RETURN_NOTE],
+    flights: done ? offerFlightsOf(s) : [],
+  };
+}
+
+/** 검색 기록 한 줄 */
+export function versionSummaryOf(s: MockSearch, now: number): Schemas['SearchVersionSummary'] {
+  const phase = searchPhase(s, now);
+  return {
+    versionNo: s.versionNo,
+    status: phase.status,
+    revisionRequest: s.revisionRequest ?? null,
+    startedAt: iso(s.startedAt),
+    completedAt: phase.endedAt === undefined ? null : iso(phase.endedAt),
+  };
+}

@@ -1,0 +1,212 @@
+// 검색 API (팀 Notion "엔드포인트" DB 의 B1 · B2): 시작 → 진행 상태 폴링 → 취소 · 검색 조건 · 선택한 조합.
+// 결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록(B3)은 FE 가 배포본 결과 화면에 맞춰 먼저 적은 계약이다(openapi/trupass.yaml).
+// 금액은 모두 백엔드가 계산한 값이다. 여기서도, 화면에서도 더하거나 빼지 않는다.
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiError, apiClient, unwrapResult, type Schemas } from '../client';
+import { queryKeys } from './keys';
+
+export type CreateSearchBody = Schemas['CreateSearchBody'];
+export type SearchStatus = Schemas['SearchStatus'];
+export type SearchProgressStep = Schemas['SearchProgressStep'];
+export type SearchStarted = Schemas['SearchStarted'];
+export type SearchProgress = Schemas['SearchProgress'];
+export type SearchVersion = Schemas['SearchVersion'];
+export type SearchCondition = Schemas['SearchCondition'];
+export type Combination = Schemas['Combination'];
+export type SearchOffers = Schemas['SearchOffers'];
+export type OfferFlight = Schemas['OfferFlight'];
+export type OfferStay = Schemas['OfferStay'];
+export type OfferAddon = Schemas['OfferAddon'];
+export type FlightLeg = Schemas['FlightLeg'];
+export type ChangeCombinationBody = Schemas['ChangeCombinationBody'];
+export type SearchVersionSummary = Schemas['SearchVersionSummary'];
+
+/** 검색 한 건의 한 버전 (주소의 searchId · versionNo) */
+export interface SearchKey {
+  searchId: number;
+  versionNo: number;
+}
+
+/** 진행 상태를 다시 묻는 간격 (계약 권장 1–2초) */
+export const SEARCH_POLL_MS = 1500;
+
+/** 진행 중일 때만 다시 묻는다. 끝났거나(COMPLETED · FAILED · CANCELED) 아직 모르면 멈춘다 */
+export function searchPollInterval(status: SearchStatus | undefined): number | false {
+  return status === 'IN_PROGRESS' ? SEARCH_POLL_MS : false;
+}
+
+/** 4xx 는 다시 보내도 결과가 같으므로 바로 실패로 둔다. 연결 문제나 5xx 만 한 번 더 보낸다 */
+function retryOnce(failureCount: number, error: Error): boolean {
+  if (error instanceof ApiError && error.status >= 400 && error.status < 500) return false;
+  return failureCount < 1;
+}
+
+/** 공통 응답에서 result 를 꺼낸다. 성공 응답인데 result 가 없으면 계약과 다르므로 실패로 본다 */
+function resultOf<T extends { result?: unknown }>(res: {
+  data?: T;
+  error?: unknown;
+  response: Response;
+}): NonNullable<T['result']> {
+  const result = unwrapResult(res);
+  if (result === undefined || result === null) throw new ApiError(res.response.status, res.data);
+  return result as NonNullable<T['result']>;
+}
+
+const path = ({ searchId, versionNo }: SearchKey) => ({
+  params: { path: { searchId, versionNo } },
+});
+
+export function useCreateSearch() {
+  return useMutation({
+    mutationFn: async (body: CreateSearchBody) =>
+      resultOf(await apiClient.POST('/searches', { body })),
+  });
+}
+
+export async function fetchSearchProgress(key: SearchKey): Promise<SearchProgress> {
+  return resultOf(
+    await apiClient.GET('/searches/{searchId}/versions/{versionNo}/progress', path(key)),
+  );
+}
+
+/** 검색 중 화면이 폴링한다. 진행 중이면 1.5초마다 다시 묻고, 끝난 상태가 오면 멈춘다 */
+export function useSearchProgress(
+  searchId: number,
+  versionNo: number,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: queryKeys.searchProgress(searchId, versionNo),
+    queryFn: () => fetchSearchProgress({ searchId, versionNo }),
+    enabled,
+    // 화면을 다시 열면 들고 있던 값 대신 지금 상태를 먼저 묻는다
+    staleTime: 0,
+    retry: retryOnce,
+    refetchInterval: (query) => searchPollInterval(query.state.data?.status),
+  });
+}
+
+export function useCancelSearch() {
+  return useMutation({
+    mutationFn: async (key: SearchKey) =>
+      resultOf(await apiClient.POST('/searches/{searchId}/versions/{versionNo}/cancel', path(key))),
+  });
+}
+
+/** 결과 화면의 요청 표: 이 버전의 문장과 검색에 적용한 조건 */
+export function useSearchVersion(searchId: number, versionNo: number) {
+  return useQuery({
+    queryKey: queryKeys.searchVersion(searchId, versionNo),
+    queryFn: async () =>
+      resultOf(
+        await apiClient.GET(
+          '/searches/{searchId}/versions/{versionNo}',
+          path({ searchId, versionNo }),
+        ),
+      ),
+    retry: retryOnce,
+  });
+}
+
+/** 결과 화면의 [선택한 조합]과 아래 고정 바. 검색이 끝나기 전이면 404(COMBINATION404_1)다 */
+export function useCombination(searchId: number, versionNo: number) {
+  return useQuery({
+    queryKey: queryKeys.combination(searchId, versionNo),
+    queryFn: async () =>
+      resultOf(
+        await apiClient.GET(
+          '/searches/{searchId}/versions/{versionNo}/combination',
+          path({ searchId, versionNo }),
+        ),
+      ),
+    retry: retryOnce,
+  });
+}
+
+/**
+ * 결과 목록이 항공권마다 숙소 목록을 담은 모양인가. 백엔드가 이 계약으로 바꾸기 전의 응답(평평한 flights · stays)이 오면
+ * 화면이 깨지지 않게 불러오지 못한 것으로 둔다.
+ */
+function isRankedOffers(o: SearchOffers): boolean {
+  return (
+    Array.isArray(o.flights) &&
+    o.flights.every(
+      (f) => Array.isArray(f.stays) && Array.isArray(f.addons) && Array.isArray(f.tags),
+    )
+  );
+}
+
+/** 결과 화면의 항공권 표: 항공권 순위 목록과 항공권마다의 숙소 순위 목록 */
+export function useSearchOffers(
+  searchId: number,
+  versionNo: number,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: queryKeys.searchOffers(searchId, versionNo),
+    queryFn: async () => {
+      const offers = resultOf(
+        await apiClient.GET(
+          '/searches/{searchId}/versions/{versionNo}/offers',
+          path({ searchId, versionNo }),
+        ),
+      );
+      if (!isRankedOffers(offers)) {
+        throw new ApiError(422, {
+          isSuccess: false,
+          code: 'OFFERS_SHAPE',
+          message: '항공권 목록을 아직 이 화면에서 보여 줄 수 없습니다.',
+        });
+      }
+      return offers;
+    },
+    enabled,
+    retry: retryOnce,
+  });
+}
+
+/** 항공권 · 숙소 · 추가 선택을 고르면 보낸다. 서버가 다시 계산한 조합으로 [선택한 조합]과 아래 합계 바를 바꾼다 */
+export function useChangeCombination({ searchId, versionNo }: SearchKey) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: ChangeCombinationBody) =>
+      resultOf(
+        await apiClient.PUT('/searches/{searchId}/versions/{versionNo}/combination', {
+          ...path({ searchId, versionNo }),
+          body,
+        }),
+      ),
+    onSuccess: (combination) =>
+      client.setQueryData(queryKeys.combination(searchId, versionNo), combination),
+  });
+}
+
+/** 결과 화면 오른쪽 [검색 기록]: 이 검색의 버전 목록 (최신이 맨 앞) */
+export function useSearchHistory(searchId: number, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: queryKeys.searchHistory(searchId),
+    queryFn: async () =>
+      resultOf(
+        await apiClient.GET('/searches/{searchId}/versions', {
+          params: { path: { searchId } },
+        }),
+      ),
+    enabled,
+    // 다시 검색할 때마다 버전이 늘어나므로 화면을 열 때마다 다시 묻는다
+    staleTime: 0,
+    retry: retryOnce,
+  });
+}
+
+/** 수정 요청 독: 적은 문장으로 다시 검색한다. 응답의 versionNo 로 검색 중 화면에 간다 */
+export function useReviseSearch(searchId: number) {
+  return useMutation({
+    mutationFn: async (revisionRequest: string) =>
+      resultOf(
+        await apiClient.POST('/searches/{searchId}/versions', {
+          params: { path: { searchId } },
+          body: { revisionRequest },
+        }),
+      ),
+  });
+}

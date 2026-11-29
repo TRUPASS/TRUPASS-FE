@@ -1,5 +1,7 @@
 import { Link } from 'react-router';
 import { routes } from '@/app/routes';
+import { useLogout } from '@/features/auth/useLogout';
+import { useSignedInUser } from '@/shared/auth/member';
 import { BrandMark } from '@/shared/ui/BrandMark';
 import { brandName } from '@/shared/ui/brandName';
 import type { BrandKey } from '@/shared/ui/brands';
@@ -17,8 +19,14 @@ interface LandingFooterProps {
   onTop: () => void;
 }
 
-/** 랜딩의 푸터. 스크롤이 여기서 끝난다. 회사 이름이 연동을 가정한 예시라는 사실을 적는다. */
+/**
+ * 랜딩의 푸터. 스크롤이 여기서 끝난다. 회사 이름이 연동을 가정한 예시라는 사실을 적는다.
+ * 고객센터 칸의 [로그인]은 로그인한 상태면 같은 자리 · 같은 모양의 [로그아웃]으로 바뀐다.
+ */
 export function LandingFooter({ onStart, onHow, onTop }: LandingFooterProps) {
+  const signedIn = useSignedInUser() !== null;
+  const logout = useLogout();
+
   return (
     <footer className="lp-ftr">
       <div className="ftr-win">
@@ -70,7 +78,13 @@ export function LandingFooter({ onStart, onHow, onTop }: LandingFooterProps) {
             <span className="k">고객센터</span>
             <span className="v num">1600-0000</span>
             <span className="d">평일 09:00 ~ 18:00</span>
-            <Link to={routes.login}>로그인</Link>
+            {signedIn ? (
+              <button className="ftr-out" type="button" onClick={() => void logout()}>
+                로그아웃
+              </button>
+            ) : (
+              <Link to={routes.login}>로그인</Link>
+            )}
           </div>
         </div>
         <div className="ftr-e">

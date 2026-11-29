@@ -1,35 +1,28 @@
 import type { CSSProperties } from 'react';
 import { cx } from '@/shared/lib/cx';
 import { formatKrw } from '@/shared/lib/format';
-import {
-  BAG,
-  MEAL,
-  NEW_IN_V2,
-  period,
-  type Flight,
-  type Leg,
-  type Stay,
-} from '@/shared/sample/data';
-import { AirlineLogo, BrandSource } from '@/shared/ui/BrandMark';
+import { AirlineLogo } from '@/shared/ui/BrandMark';
 import { Icon } from '@/shared/ui/Icon';
 import { Tag } from '@/shared/ui/Status';
 import { AddOn } from './AddOn';
-import { noMeal, type ChoiceControl } from './choice';
+import type { PickControl } from './pick';
+import { Source } from './Source';
 import { StayCard } from './StayCard';
+import type { FlightView, LegView } from './view';
 
 /** 한 구간: 날짜와 편명, 그 아래 출발 시각 ─ 소요 시간 ─ 도착 시각 */
-function LegTimes({ title, leg }: { title: string; leg: Leg }) {
+function LegTimes({ title, leg }: { title: string; leg: LegView }) {
   return (
     <div className="lg2">
       <span className="lg2-k">
         <span className="tm-only c3">{title}</span>
-        <span className="num">{leg.d}</span>
+        <span className="num">{leg.date}</span>
         <span className="c3">{leg.no}</span>
       </span>
       <div className="lg2-t">
         <div className="e">
           <b className="num">{leg.dep}</b>
-          <span>{leg.fc}</span>
+          <span>{leg.depCode}</span>
         </div>
         <div className="m">
           <i />
@@ -38,7 +31,7 @@ function LegTimes({ title, leg }: { title: string; leg: Leg }) {
         </div>
         <div className="e">
           <b className="num">{leg.arr}</b>
-          <span>{leg.tc}</span>
+          <span>{leg.arrCode}</span>
         </div>
       </div>
     </div>
@@ -46,25 +39,21 @@ function LegTimes({ title, leg }: { title: string; leg: Leg }) {
 }
 
 interface FlightRowProps {
-  flight: Flight;
+  flight: FlightView;
   /** 떠오르는 순서 */
   index: number;
-  /** 이 항공권의 일정에 예약할 수 있는 숙소 */
-  stays: Stay[];
-  /** 다시 검색한 결과: 숙소가 바뀌었다는 표식을 단다 */
-  changed?: boolean;
-  ctl: ChoiceControl;
+  ctl: PickControl;
 }
 
 /**
  * 항공권 한 줄: 고르기 + 항공사(로고 · 이름) + 가는 편 · 오는 편 + 요금, 그 아래 요청과 맞는 점과 숙소 펼치기.
  * 펼친 자리에서 숙소와 추가 선택(수하물 · 조식)을 고른다.
  */
-export function FlightRow({ flight: f, index, stays, changed, ctl }: FlightRowProps) {
-  const { choice } = ctl;
-  const on = f.id === choice.f;
-  const picked = on ? stays.find((h) => h.id === choice.h) : undefined;
-  const min = Math.min(...stays.map((h) => h.price));
+export function FlightRow({ flight: f, index, ctl }: FlightRowProps) {
+  const on = f.id === ctl.flightId;
+  const picked = on ? f.stays.find((h) => h.id === ctl.stayId) : undefined;
+  // 수하물은 항공권에, 조식은 고른 숙소(조식이 빠진 곳)에 붙는다
+  const addOns = [...f.addOns, ...(picked?.addOns ?? [])];
   const pick = () => ctl.pickFlight(f.id);
 
   return (
@@ -91,20 +80,24 @@ export function FlightRow({ flight: f, index, stays, changed, ctl }: FlightRowPr
           <span className="vh">{`${f.air} ${f.out.no} 선택`}</span>
         </label>
         <div className="fo-a">
-          <AirlineLogo name={f.logo} />
+          {f.logo && <AirlineLogo name={f.logo} />}
           <div className="row g8">
             <span className="t-h3">{f.air}</span>
-            {f.tag && <Tag tone="b">{f.tag}</Tag>}
+            {f.tags.map((t) => (
+              <Tag key={t} tone="b">
+                {t}
+              </Tag>
+            ))}
           </div>
-          <span className="t-xs c3">{`${f.cls}, ${f.bag}`}</span>
+          <span className="t-xs c3">{f.cls}</span>
         </div>
         <div className="fo-l">
           <LegTimes title="가는 편" leg={f.out} />
-          <LegTimes title="오는 편" leg={f.back} />
+          {f.back && <LegTimes title="오는 편" leg={f.back} />}
         </div>
         <div className="fo-p">
           <span className="t-h2 num">{formatKrw(f.price)}</span>
-          <BrandSource name={f.src} />
+          <Source src={f.src} />
         </div>
       </div>
       <details
@@ -113,16 +106,20 @@ export function FlightRow({ flight: f, index, stays, changed, ctl }: FlightRowPr
         onToggle={(e) => ctl.setOpen(f.id, e.currentTarget.open)}
       >
         <summary className="fo-tg">
-          <span className="fo-fit">
-            <Icon name="checkmark" size={14} className="cok" />
-            <span className="t-sm c2">{f.fit}</span>
-          </span>
+          {f.fit && (
+            <span className="fo-fit">
+              <Icon name="checkmark" size={14} className="cok" />
+              <span className="t-sm c2">{f.fit}</span>
+            </span>
+          )}
           <span className="fo-st">
             <Icon name="hotel" size={16} className="c3" />
             <span className="t-sm w5">
-              {picked ? `고른 숙소 ${picked.name}` : `추천 숙소 3곳, ${formatKrw(min)}부터`}
+              {picked
+                ? `고른 숙소 ${picked.name}`
+                : `추천 숙소 ${f.stays.length}곳${f.from != null ? `, ${formatKrw(f.from)}부터` : ''}`}
             </span>
-            {changed && <Tag tone="y fo-ch">변경</Tag>}
+            {f.changed && <Tag tone="y fo-ch">변경</Tag>}
             <span className="fo-tb">
               <span className="tg-c">보기</span>
               <span className="tg-o">접기</span>
@@ -131,38 +128,35 @@ export function FlightRow({ flight: f, index, stays, changed, ctl }: FlightRowPr
           </span>
         </summary>
         <div className="fo-w">
-          <p className="t-xs c3 num">{`${period(f)}, 3박, 2인 1실 기준`}</p>
+          <p className="t-xs c3 num">{f.basis}</p>
           <div className="stays">
-            {stays.map((h, k) => (
+            {f.stays.map((h, k) => (
               <StayCard
                 key={h.id}
                 stay={h}
                 index={k}
                 flightId={f.id}
-                checked={on && h.id === choice.h}
-                isNew={changed && NEW_IN_V2.includes(h.id)}
+                checked={on && h.id === ctl.stayId}
                 onPick={() => ctl.pickStay(f.id, h.id)}
               />
             ))}
           </div>
-          <div className="ax" role="group" aria-label="추가 선택">
-            <span className="ax-l t-xs c3">추가 선택</span>
-            <div className="g6 grow">
-              <AddOn
-                item={BAG}
-                checked={on && choice.bag}
-                disabled={!on}
-                onChange={(v) => ctl.setAddOn(f.id, 'bag', v)}
-              />
-              <AddOn
-                item={MEAL}
-                checked={on && choice.meal}
-                disabled={!on}
-                hidden={!(picked && noMeal(picked))}
-                onChange={(v) => ctl.setAddOn(f.id, 'meal', v)}
-              />
+          {addOns.length > 0 && (
+            <div className="ax" role="group" aria-label="추가 선택">
+              <span className="ax-l t-xs c3">추가 선택</span>
+              <div className="g6 grow">
+                {addOns.map((a) => (
+                  <AddOn
+                    key={a.id}
+                    item={a}
+                    checked={on && ctl.addOns.includes(a.id)}
+                    disabled={!on}
+                    onChange={(v) => ctl.setAddOn(f.id, a.id, v)}
+                  />
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </details>
     </article>

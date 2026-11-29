@@ -3,6 +3,11 @@
 //   POST /auth/refresh — refresh token 은 한 번만 쓴다. 이미 쓴 것이 오면 그 사람의 것을 모두 폐기한다 (RefreshTokenService)
 //   POST /auth/logout  — refresh token 폐기
 //   GET  /users/me     — 토큰이 없으면 COMMON401, 틀렸거나 만료됐으면 COMMON401_1
+//   검색(계약 B1 · B2) — POST /searches · GET …/progress · POST …/cancel · GET …/versions/{n} · GET …/combination
+//                       진행 상태는 시작한 뒤 흐른 시간으로 정한다 (흐름 검사가 오래 걸리지 않게 단계마다 1.5초)
+//   결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록 (FE 가 배포본 결과 화면에 맞춰 적은 계약)
+//                     — GET …/offers · PUT …/combination · POST /searches/{id}/versions · GET /searches/{id}/versions
+//                       금액은 아래에 미리 적어 둔 값이다 (추가 선택은 두지 않는다)
 // 응답은 모두 {isSuccess, code, message, result} 형식이고, 다른 출처(origin)에서 부르므로 CORS 머리글을 붙인다.
 
 // 가짜 ID 토큰 'fake:<이름>' 이 가리키는 Google 계정
@@ -11,6 +16,137 @@ const ACCOUNTS = {
   unverified: { email: 'unverified@example.com', name: '미인증', emailVerified: false },
 };
 
+// 검색 진행 시간표 (시작 뒤 ms). 폴링 간격(1.5초)과 엇갈리게 두어 단계마다 한 번은 보이게 한다
+const STEP_AT = [
+  [1000, 'PARSING'],
+  [2500, 'FLIGHT'],
+  [4000, 'STAY'],
+  [5500, 'SUMMARY'],
+];
+const TRIP = {
+  originCountry: '대한민국',
+  destinationCountry: '일본',
+  originCountryCode: 'KR',
+  originCity: '부산',
+  destinationCountryCode: 'JP',
+  destinationCity: '오사카',
+  departDateFrom: '2027-01-09',
+  departDateTo: '2027-01-09',
+  returnDate: '2027-01-11',
+  departTimeFrom: null,
+  departTimeTo: null,
+  adultCount: 2,
+  nights: 2,
+};
+const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+// 결과 목록: 항공권 3건(요청에 가까운 순)과 항공권마다 숙소 3곳(순위 순). 1순위 + 1순위가 기본 조합이다
+const leg = (flightNo, origin, destination, departingAt, arrivingAt, durationMinutes) => ({
+  flightNo,
+  origin,
+  destination,
+  departingAt,
+  arrivingAt,
+  durationMinutes,
+  stops: 0,
+});
+const HOTELS = [
+  ['난바 리버사이드 호텔', 4, '난바역 도보 4분', '스탠다드 트윈', true, 276400],
+  ['도톤보리 스테이', 3, '닛폰바시역 도보 2분', '세미더블', false, 241000],
+  ['신사이바시 그랜드', 4, '신사이바시역 도보 3분', '디럭스 더블', true, 312800],
+];
+const OFFER_FLIGHTS = [
+  [
+    101,
+    '7C',
+    '제주항공',
+    318000,
+    ['추천'],
+    '요청한 1월 9일 저녁 19:05 출발',
+    leg('7C 1351', 'PUS', 'KIX', '2027-01-09T19:05:00', '2027-01-09T20:30:00', 85),
+    leg('7C 1352', 'KIX', 'PUS', '2027-01-11T21:30:00', '2027-01-11T23:00:00', 90),
+  ],
+  [
+    102,
+    'MM',
+    '피치항공',
+    286000,
+    ['최저가'],
+    '요청한 1월 9일 저녁 18:20 출발',
+    leg('MM 012', 'PUS', 'KIX', '2027-01-09T18:20:00', '2027-01-09T19:45:00', 85),
+    leg('MM 011', 'KIX', 'PUS', '2027-01-11T20:05:00', '2027-01-11T21:35:00', 90),
+  ],
+  [
+    103,
+    'KE',
+    '대한항공',
+    402000,
+    [],
+    '요청한 1월 9일 저녁 19:40 출발',
+    leg('KE 2117', 'PUS', 'KIX', '2027-01-09T19:40:00', '2027-01-09T21:00:00', 80),
+    leg('KE 2118', 'KIX', 'PUS', '2027-01-11T22:00:00', '2027-01-11T23:25:00', 85),
+  ],
+];
+// 조합마다의 합계 (항공권 id → 숙소 순서대로). 계산하지 않고 적어 둔다
+const TOTALS = {
+  101: [594400, 559000, 630800],
+  102: [562400, 527000, 598800],
+  103: [678400, 643000, 714800],
+};
+const stayId = (flightId, i) => 200 + (flightId - 101) * 10 + i + 1;
+function offerFlights() {
+  return OFFER_FLIGHTS.map(([id, code, name, price, tags, fit, outbound, inbound], rank) => ({
+    rank: rank + 1,
+    flightOfferId: id,
+    source: 'Duffel',
+    airlineCode: code,
+    airlineName: name,
+    cabinClass: 'ECONOMY',
+    passengerCount: 2,
+    priceAmount: price,
+    baggage: '위탁 15kg 포함',
+    fit,
+    tags,
+    outbound,
+    inbound,
+    stayFromAmount: 241000,
+    stays: HOTELS.map(([hotelName, stars, area, roomType, breakfastIncluded, priceAmount], i) => ({
+      rank: i + 1,
+      stayOfferId: stayId(id, i),
+      source: 'LiteAPI',
+      hotelName,
+      stars,
+      area,
+      address: null,
+      reviewScore: null,
+      reviewCount: null,
+      roomType,
+      breakfastIncluded,
+      refundable: true,
+      cancelPolicy: '체크인 3일 전까지 무료 취소',
+      checkIn: '2027-01-09',
+      checkOut: '2027-01-11',
+      nights: 2,
+      priceAmount,
+      imageUrl: null,
+      tags: i === 0 ? ['추천'] : [],
+      isNew: false,
+      addons: [],
+    })),
+    addons: [],
+  }));
+}
+
+/** 검색 하나의 지금 상태 */
+function phase(search, now) {
+  if (search.canceledAt) return { status: 'CANCELED', step: 'FLIGHT', endedAt: search.canceledAt };
+  const t = now - search.startedAt;
+  const step = STEP_AT.find(([until]) => t < until)?.[1];
+  return step
+    ? { status: 'IN_PROGRESS', step }
+    : { status: 'COMPLETED', step: 'SUMMARY', endedAt: search.startedAt + STEP_AT.at(-1)[0] };
+}
+
 export function createFakeBackend() {
   const users = new Map(); // 계정 이름 → 사용자
   const access = new Map(); // access token → userId
@@ -18,6 +154,7 @@ export function createFakeBackend() {
   /** 받은 요청 ('GET /users/me (토큰)' 처럼). preflight(OPTIONS)는 적지 않는다 */
   const calls = [];
   let seq = 0;
+  const searches = new Map(); // searchId → 그 검색의 버전들 (v1, v2 …)
 
   const issue = (userId) => {
     seq += 1;
@@ -115,7 +252,252 @@ export function createFakeBackend() {
         return ok(me([...users.values()].find((u) => u.userId === userId)));
       }
       default:
+        if (path === '/searches' || path.startsWith('/searches/')) return searchRoute();
         return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
+    }
+
+    // 검색: 로그인이 필요하다. 남의 검색 · 없는 버전은 404
+    function searchRoute() {
+      const userId = access.get(bearer);
+      if (!bearer) return fail(401, 'COMMON401', '인증이 필요합니다.');
+      if (!userId) return fail(401, 'COMMON401_1', 'access token이 올바르지 않거나 만료됐습니다.');
+      if (req.method() === 'POST' && path === '/searches') {
+        // (아래에서 버전 1 을 만든다)
+        // 항공 문장은 비울 수 없고, 숙소 · 체험 문장은 빈 문자열이 된다 (백엔드 SearchReqDTO.Start)
+        const fields = ['flightSentence', 'staySentence', 'experienceSentence'];
+        if (
+          fields.some((f) => typeof body[f] !== 'string' || body[f].length > 500) ||
+          !body.flightSentence.trim()
+        ) {
+          return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+        }
+        const running = [...searches.values()]
+          .flat()
+          .some((s) => s.userId === userId && phase(s, Date.now()).status === 'IN_PROGRESS');
+        if (running) {
+          return fail(
+            409,
+            'SEARCH409_1',
+            '이미 진행 중인 검색이 있습니다. 끝나거나 취소한 뒤 다시 시작해 주세요.',
+          );
+        }
+        const search = {
+          searchId: searches.size + 1,
+          versionNo: 1,
+          userId,
+          ...body,
+          revisionRequest: null,
+          startedAt: Date.now(),
+        };
+        searches.set(search.searchId, [search]);
+        return ok({
+          searchId: search.searchId,
+          versionNo: 1,
+          status: 'IN_PROGRESS',
+          progressStep: 'PARSING',
+          startedAt: iso(search.startedAt),
+        });
+      }
+      // 검색 기록 · 수정 요청: /searches/{id}/versions
+      const h = /^\/searches\/(\d+)\/versions$/.exec(path);
+      if (h) {
+        const versions = searches.get(Number(h[1]));
+        if (!versions || versions[0].userId !== userId) {
+          return fail(404, 'SEARCH404_1', '검색을 찾을 수 없습니다.');
+        }
+        const latest = versions.at(-1);
+        if (req.method() === 'GET') {
+          return ok(
+            [...versions].reverse().map((s) => {
+              const p = phase(s, Date.now());
+              return {
+                versionNo: s.versionNo,
+                status: p.status,
+                revisionRequest: s.revisionRequest,
+                startedAt: iso(s.startedAt),
+                completedAt: p.endedAt ? iso(p.endedAt) : null,
+              };
+            }),
+          );
+        }
+        if (typeof body.revisionRequest !== 'string' || !body.revisionRequest.trim()) {
+          return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+        }
+        if (phase(latest, Date.now()).status === 'IN_PROGRESS') {
+          return fail(409, 'SEARCH409_1', '이미 진행 중인 검색이 있습니다.');
+        }
+        const next = {
+          ...latest,
+          versionNo: latest.versionNo + 1,
+          revisionRequest: body.revisionRequest.trim(),
+          startedAt: Date.now(),
+          canceledAt: undefined,
+          selection: undefined,
+        };
+        versions.push(next);
+        return ok({
+          searchId: next.searchId,
+          versionNo: next.versionNo,
+          status: 'IN_PROGRESS',
+          progressStep: 'PARSING',
+          startedAt: iso(next.startedAt),
+        });
+      }
+      const m = /^\/searches\/(\d+)\/versions\/(\d+)(\/[a-z]+)?$/.exec(path);
+      const versions = m && searches.get(Number(m[1]));
+      if (!versions || versions[0].userId !== userId) {
+        return fail(404, 'SEARCH404_1', '검색을 찾을 수 없습니다.');
+      }
+      const search = versions.find((s) => s.versionNo === Number(m[2]));
+      if (!search) return fail(404, 'SEARCH404_2', '검색 버전을 찾을 수 없습니다.');
+      const now = Date.now();
+      const p = phase(search, now);
+      const parsed = p.step !== 'PARSING';
+      const base = {
+        searchId: search.searchId,
+        versionNo: search.versionNo,
+        status: p.status,
+        flightSentence: search.flightSentence,
+        staySentence: search.staySentence,
+        experienceSentence: search.experienceSentence,
+        revisionRequest: search.revisionRequest,
+        startedAt: iso(search.startedAt),
+        completedAt: p.endedAt ? iso(p.endedAt) : null,
+      };
+      // 고른 조합(없으면 1순위 + 1순위)과 그 금액
+      const combination = () => {
+        const { flightOfferId, stayOfferId } = search.selection ?? {
+          flightOfferId: 101,
+          stayOfferId: 201,
+        };
+        const flight = offerFlights().find((f) => f.flightOfferId === flightOfferId);
+        const i = flight.stays.findIndex((x) => x.stayOfferId === stayOfferId);
+        const stay = flight.stays[i];
+        const at = iso(search.selectedAt ?? p.endedAt);
+        return {
+          combinationId: 40 + search.searchId,
+          searchId: search.searchId,
+          versionNo: search.versionNo,
+          flight: {
+            flightOfferId,
+            airlineName: flight.airlineName,
+            outboundFlightNo: flight.outbound.flightNo,
+            inboundFlightNo: flight.inbound.flightNo,
+            cabinClass: 'ECONOMY',
+            passengerCount: 2,
+          },
+          stay: {
+            stayOfferId,
+            hotelName: stay.hotelName,
+            roomType: stay.roomType,
+            nights: 2,
+            breakfastIncluded: stay.breakfastIncluded,
+          },
+          addons: [],
+          flightAmount: flight.priceAmount,
+          stayAmount: stay.priceAmount,
+          addonAmount: 0,
+          totalAmount: TOTALS[flightOfferId][i],
+          budgetAmount: null,
+          budgetGap: null,
+          currency: 'KRW',
+          selectedAt: at,
+          updatedAt: at,
+        };
+      };
+      switch (`${req.method()} ${m[3] ?? ''}`) {
+        case 'GET /progress':
+          return ok({
+            ...base,
+            progressStep: p.step,
+            ...Object.fromEntries(Object.entries(TRIP).map(([k, v]) => [k, parsed ? v : null])),
+            flightOfferCount: ['STAY', 'SUMMARY'].includes(p.step) ? 8 : null,
+            stayOfferCount: p.step === 'SUMMARY' ? 15 : null,
+            providerNames:
+              p.status === 'IN_PROGRESS'
+                ? ({ FLIGHT: ['Duffel(테스트)'], STAY: ['LiteAPI(샌드박스)'] }[p.step] ?? [])
+                : [],
+            failureCode: null,
+            failureReason: null,
+          });
+        case 'POST /cancel':
+          if (p.status !== 'IN_PROGRESS') return fail(409, 'SEARCH409_2', '이미 끝난 검색입니다.');
+          search.canceledAt = now;
+          return ok({ searchId: search.searchId, versionNo: search.versionNo, status: 'CANCELED' });
+        case 'GET ':
+          return ok({
+            ...base,
+            latest: search.versionNo === versions.at(-1).versionNo,
+            changeSummary: search.revisionRequest ? '숙소를 요청에 맞춰 다시 찾았습니다.' : null,
+            conditions: parsed
+              ? [
+                  ['FLIGHT', '출발지', '부산(PUS)'],
+                  ['FLIGHT', '도착지', '오사카(OSA)'],
+                  ['FLIGHT', '가는 날', '2027.01.09 (토)'],
+                  ['FLIGHT', '오는 날', '2027.01.11 (월)'],
+                  ['FLIGHT', '출발 시간대', '저녁 18:00–23:59'],
+                  ['FLIGHT', '인원', '성인 2명'],
+                  ['FLIGHT', '예산', '제한 없음'],
+                  ['STAY', '숙박', '2박'],
+                ].map(([category, label, value], i) => ({
+                  conditionId: i + 1,
+                  category,
+                  label,
+                  value,
+                  note: null,
+                  changed: false,
+                  sortOrder: i + 1,
+                }))
+              : [],
+            notices: [],
+            adultCount: parsed ? 2 : null,
+            nights: parsed ? 2 : null,
+            budgetAmount: null,
+            priceCheckedAt: base.completedAt,
+          });
+        case 'GET /combination':
+          if (p.status !== 'COMPLETED') {
+            return fail(
+              404,
+              'COMBINATION404_1',
+              '선택한 조합이 없습니다. 검색이 끝난 뒤 다시 확인해 주세요.',
+            );
+          }
+          return ok(combination());
+        case 'PUT /combination': {
+          if (p.status !== 'COMPLETED') {
+            return fail(409, 'COMBINATION409_1', '검색이 끝난 뒤에 조합을 바꿀 수 있습니다.');
+          }
+          const flight = offerFlights().find((f) => f.flightOfferId === body.flightOfferId);
+          if (!flight) return fail(400, 'COMBINATION400_1', '선택할 수 없는 항공권입니다.');
+          if (!flight.stays.some((x) => x.stayOfferId === body.stayOfferId)) {
+            return fail(400, 'COMBINATION400_2', '이 항공권과 함께 고를 수 없는 숙소입니다.');
+          }
+          if ((body.addonIds ?? []).length) {
+            return fail(400, 'COMBINATION400_3', '고를 수 없는 추가 선택입니다.');
+          }
+          search.selection = { flightOfferId: body.flightOfferId, stayOfferId: body.stayOfferId };
+          search.selectedAt = now;
+          return ok(combination());
+        }
+        case 'GET /offers':
+          return ok({
+            searchId: search.searchId,
+            versionNo: search.versionNo,
+            status: p.status,
+            adultCount: 2,
+            nights: 2,
+            budgetAmount: null,
+            currency: 'KRW',
+            priceCheckedAt: base.completedAt,
+            dataNotice:
+              '항공은 Duffel 테스트 모드, 숙소는 LiteAPI 샌드박스 데이터라 가격이 실제 판매가가 아닙니다.',
+            notices: [],
+            flights: p.status === 'COMPLETED' ? offerFlights() : [],
+          });
+        default:
+          return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
+      }
     }
   }
 

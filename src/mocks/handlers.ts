@@ -5,6 +5,19 @@ import { mockDb, type MockUser } from './db';
 import { ACCESS_TTL_S, REFRESH_TTL_S, accountFromIdToken, failure, ok } from './fixtures/auth';
 import { buildCheckoutSnapshot, parseMockScenario, type MockScenario } from './fixtures/checkout';
 import { packageOptionsFixture } from './fixtures/packages';
+import { selectionError, type MockSelection } from './fixtures/offers';
+import {
+  combinationOf,
+  offersOf,
+  parseSearchScenario,
+  progressOf,
+  searchPhase,
+  searchRunning,
+  versionOf,
+  versionSummaryOf,
+  type MockSearch,
+  type SearchScenario,
+} from './fixtures/search';
 
 // baseUrl(호스트)에 상관없이 매칭되도록 `*` 를 앞에 둔다.
 const api = (path: string) => `*${path}`;
@@ -46,7 +59,80 @@ function me(user: MockUser) {
 
 const json = (body: JsonBodyType, status = 200) => HttpResponse.json(body, { status });
 
-export function createHandlers({ forceScenario }: { forceScenario?: MockScenario } = {}) {
+/** 로그인한 사람. 토큰이 없거나 틀렸으면 백엔드와 같은 401 응답을 돌려준다 */
+function signedInUser(request: Request): MockUser | Response {
+  const header = request.headers.get('Authorization') ?? '';
+  if (!header.startsWith('Bearer ')) {
+    return json(failure('COMMON401', '인증이 필요합니다.'), 401);
+  }
+  const userId = readToken(header.slice('Bearer '.length), 'access');
+  if (userId === null) {
+    return json(failure('COMMON401_1', 'access token이 올바르지 않거나 만료됐습니다.'), 401);
+  }
+  return mockDb.findUser(userId) ?? json(failure('USER404_1', '사용자를 찾을 수 없습니다.'), 404);
+}
+
+const SENTENCE_FIELDS = ['flightSentence', 'staySentence', 'experienceSentence'] as const;
+const SENTENCE_MAX = 500;
+
+/**
+ * 검색 문장 검사. 백엔드(SearchReqDTO.Start)와 같은 규칙과 메시지다: 항공 문장은 @NotBlank,
+ * 숙소 · 체험 문장은 @NotNull(빈 문자열은 된다), 셋 다 @Size(max = 500)
+ */
+function sentenceErrors(body: unknown): Record<string, string> | null {
+  const errors: Record<string, string> = {};
+  const record = (body ?? {}) as Record<string, unknown>;
+  for (const field of SENTENCE_FIELDS) {
+    const value = record[field];
+    if (typeof value !== 'string') errors[field] = '널이어서는 안됩니다';
+    else if (field === 'flightSentence' && !value.trim()) errors[field] = '공백일 수 없습니다';
+    else if (value.length > SENTENCE_MAX)
+      errors[field] = `크기가 0에서 ${SENTENCE_MAX} 사이여야 합니다`;
+  }
+  return Object.keys(errors).length ? errors : null;
+}
+
+/** 주소의 검색 · 버전을 찾는다. 없거나 내 검색이 아니면 404 */
+function ownSearch(
+  request: Request,
+  params: Record<string, string | readonly string[] | undefined>,
+): MockSearch | Response {
+  const user = signedInUser(request);
+  if (user instanceof Response) return user;
+  const latest = mockDb.findSearch(Number(params.searchId));
+  if (!latest || latest.userId !== user.userId) {
+    return json(failure('SEARCH404_1', '검색을 찾을 수 없습니다.'), 404);
+  }
+  if (params.versionNo === undefined) return latest;
+  const search = mockDb.findSearch(latest.searchId, Number(params.versionNo));
+  return search ?? json(failure('SEARCH404_2', '검색 버전을 찾을 수 없습니다.'), 404);
+}
+
+const IN_PROGRESS = json.bind(
+  null,
+  failure('SEARCH409_1', '이미 진행 중인 검색이 있습니다. 끝나거나 취소한 뒤 다시 시작해 주세요.'),
+  409,
+);
+
+/** 조합 바꾸기 본문: 숫자 id 만 받는다 */
+function selectionFrom(body: unknown): MockSelection | null {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const ids = b.addonIds ?? [];
+  if (typeof b.flightOfferId !== 'number' || typeof b.stayOfferId !== 'number') return null;
+  if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'number')) return null;
+  return { flightOfferId: b.flightOfferId, stayOfferId: b.stayOfferId, addonIds: ids as number[] };
+}
+
+const COMBINATION_ERRORS = {
+  COMBINATION400_1: '선택할 수 없는 항공권입니다.',
+  COMBINATION400_2: '이 항공권과 함께 고를 수 없는 숙소입니다.',
+  COMBINATION400_3: '고를 수 없는 추가 선택입니다.',
+} as const;
+
+export function createHandlers({
+  forceScenario,
+  searchScenario,
+}: { forceScenario?: MockScenario; searchScenario?: SearchScenario } = {}) {
   return [
     // ── 로그인 (백엔드 AuthController 와 같은 규칙) ──
     http.post(api('/auth/google'), async ({ request }) => {
@@ -85,17 +171,171 @@ export function createHandlers({ forceScenario }: { forceScenario?: MockScenario
     }),
 
     http.get(api('/users/me'), ({ request }) => {
-      const header = request.headers.get('Authorization') ?? '';
-      if (!header.startsWith('Bearer ')) {
-        return json(failure('COMMON401', '인증이 필요합니다.'), 401);
+      const user = signedInUser(request);
+      return user instanceof Response ? user : json(ok(me(user)));
+    }),
+
+    // ── 검색 (계약: 팀 Notion "엔드포인트" DB, B1 · B2). 진행 상태는 시작한 뒤 흐른 시간으로 정한다 ──
+    http.post(api('/searches'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const scenario =
+        searchScenario ??
+        parseSearchScenario(new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM));
+      // 한 사람이 동시에 하나만 돌릴 수 있다
+      if (mockDb.searchesOf(user.userId).some((s) => searchRunning(s, Date.now()))) {
+        return IN_PROGRESS();
       }
-      const userId = readToken(header.slice('Bearer '.length), 'access');
-      if (userId === null) {
-        return json(failure('COMMON401_1', 'access token이 올바르지 않거나 만료됐습니다.'), 401);
+      if (scenario === 'rateLimited') {
+        return json(
+          failure(
+            'SEARCH429_1',
+            '오늘 검색할 수 있는 횟수를 모두 썼습니다. 내일 다시 시도해 주세요.',
+          ),
+          429,
+        );
       }
-      const user = mockDb.findUser(userId);
-      if (!user) return json(failure('USER404_1', '사용자를 찾을 수 없습니다.'), 404);
-      return json(ok(me(user)));
+      const body = (await request.json().catch(() => null)) as Record<string, string> | null;
+      const errors = sentenceErrors(body);
+      if (errors || !body) {
+        return json(failure('COMMON400_1', '입력값이 올바르지 않습니다.', errors ?? {}), 400);
+      }
+      await delay();
+      const search = mockDb.createSearch({
+        userId: user.userId,
+        flightSentence: body.flightSentence!,
+        staySentence: body.staySentence!,
+        experienceSentence: body.experienceSentence!,
+        scenario,
+        startedAt: Date.now(),
+      });
+      const { status, progressStep, startedAt } = progressOf(search, search.startedAt);
+      return json(
+        ok({
+          searchId: search.searchId,
+          versionNo: search.versionNo,
+          status,
+          progressStep,
+          startedAt,
+        }),
+      );
+    }),
+
+    http.get(api('/searches/:searchId/versions/:versionNo/progress'), ({ request, params }) => {
+      const search = ownSearch(request, params);
+      return search instanceof Response ? search : json(ok(progressOf(search, Date.now())));
+    }),
+
+    http.post(
+      api('/searches/:searchId/versions/:versionNo/cancel'),
+      async ({ request, params }) => {
+        const search = ownSearch(request, params);
+        if (search instanceof Response) return search;
+        const now = Date.now();
+        if (searchPhase(search, now).status !== 'IN_PROGRESS') {
+          return json(failure('SEARCH409_2', '이미 끝난 검색입니다.'), 409);
+        }
+        await delay();
+        mockDb.updateSearch(search.searchId, search.versionNo, { canceledAt: now });
+        return json(
+          ok({ searchId: search.searchId, versionNo: search.versionNo, status: 'CANCELED' }),
+        );
+      },
+    ),
+
+    http.get(api('/searches/:searchId/versions/:versionNo/combination'), ({ request, params }) => {
+      const search = ownSearch(request, params);
+      if (search instanceof Response) return search;
+      const combination = combinationOf(search, Date.now());
+      return combination
+        ? json(ok(combination))
+        : json(
+            failure(
+              'COMBINATION404_1',
+              '선택한 조합이 없습니다. 검색이 끝난 뒤 다시 확인해 주세요.',
+            ),
+            404,
+          );
+    }),
+
+    // ── 결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록 (FE 가 배포본 결과 화면에 맞춰 적은 계약) ──
+    http.get(api('/searches/:searchId/versions/:versionNo/offers'), ({ request, params }) => {
+      const search = ownSearch(request, params);
+      return search instanceof Response ? search : json(ok(offersOf(search, Date.now())));
+    }),
+
+    http.put(
+      api('/searches/:searchId/versions/:versionNo/combination'),
+      async ({ request, params }) => {
+        const search = ownSearch(request, params);
+        if (search instanceof Response) return search;
+        const now = Date.now();
+        if (searchPhase(search, now).status !== 'COMPLETED') {
+          return json(
+            failure('COMBINATION409_1', '검색이 끝난 뒤에 조합을 바꿀 수 있습니다.'),
+            409,
+          );
+        }
+        const pick = selectionFrom(await request.json().catch(() => null));
+        if (!pick) return json(failure('COMMON400_1', '입력값이 올바르지 않습니다.'), 400);
+        const code = selectionError(search, pick);
+        if (code) return json(failure(code, COMBINATION_ERRORS[code]), 400);
+        await delay(150);
+        const saved = mockDb.updateSearch(search.searchId, search.versionNo, {
+          selection: pick,
+          selectedAt: now,
+        });
+        return json(ok(combinationOf(saved ?? search, now)));
+      },
+    ),
+
+    http.get(api('/searches/:searchId/versions'), ({ request, params }) => {
+      const latest = ownSearch(request, params);
+      if (latest instanceof Response) return latest;
+      const now = Date.now();
+      return json(ok(mockDb.versionsOf(latest.searchId).map((s) => versionSummaryOf(s, now))));
+    }),
+
+    http.post(api('/searches/:searchId/versions'), async ({ request, params }) => {
+      const latest = ownSearch(request, params);
+      if (latest instanceof Response) return latest;
+      if (mockDb.searchesOf(latest.userId).some((s) => searchRunning(s, Date.now()))) {
+        return IN_PROGRESS();
+      }
+      const body = (await request.json().catch(() => null)) as { revisionRequest?: unknown } | null;
+      const text = body?.revisionRequest;
+      if (typeof text !== 'string' || !text.trim() || text.length > SENTENCE_MAX) {
+        return json(
+          failure('COMMON400_1', '입력값이 올바르지 않습니다.', {
+            revisionRequest:
+              typeof text === 'string' && text.trim()
+                ? `크기가 0에서 ${SENTENCE_MAX} 사이여야 합니다`
+                : '공백일 수 없습니다',
+          }),
+          400,
+        );
+      }
+      await delay();
+      const search = mockDb.reviseSearch(latest.searchId, {
+        revisionRequest: text.trim(),
+        startedAt: Date.now(),
+      });
+      if (!search) return json(failure('SEARCH404_1', '검색을 찾을 수 없습니다.'), 404);
+      const { status, progressStep, startedAt } = progressOf(search, search.startedAt);
+      return json(
+        ok({
+          searchId: search.searchId,
+          versionNo: search.versionNo,
+          status,
+          progressStep,
+          startedAt,
+        }),
+      );
+    }),
+
+    http.get(api('/searches/:searchId/versions/:versionNo'), ({ request, params }) => {
+      const search = ownSearch(request, params);
+      return search instanceof Response ? search : json(ok(versionOf(search, Date.now())));
     }),
 
     http.post(api('/api/trip-requests'), async ({ request }) => {

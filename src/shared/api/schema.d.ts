@@ -84,6 +84,151 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/searches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 검색 시작 (비동기)
+         * @description 문장 세 개를 받아 검색을 시작한다. 응답은 바로 오고 검색은 서버 뒤에서 돈다. 진행 상태는 progress 를 폴링해서 본다. 로그인이 필요하다. 한 사람이 동시에 하나만 돌릴 수 있고(SEARCH409_1), 하루 검색 횟수에 한도가 있다(SEARCH429_1).
+         */
+        post: operations["createSearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/searches/{searchId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 검색 기록 — 이 검색의 버전 목록 (결과 화면 오른쪽 [검색 기록])
+         * @description 최신 버전이 맨 앞이다. 첫 검색(v1)의 revisionRequest 는 null 이다.
+         */
+        get: operations["listSearchVersions"];
+        put?: never;
+        /**
+         * 수정 요청 — 결과 화면 아래 독에 적은 문장으로 다시 검색한다 (새 버전)
+         * @description 끝난(COMPLETED) 최신 버전에만 보낼 수 있다. 응답은 검색 시작과 같고(versionNo 가 하나 늘어난다), 진행 상태는 그 버전의 progress 를 폴링한다. 새 버전의 요청 표에서 바뀐 조건은 changed 가 true 다.
+         */
+        post: operations["reviseSearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/searches/{searchId}/versions/{versionNo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 검색 조건 — 결과 화면의 요청 표 */
+        get: operations["getSearchVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/searches/{searchId}/versions/{versionNo}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 검색 진행 상태 — FE 가 1.5초마다 폴링한다
+         * @description COMPLETED · FAILED · CANCELED 가 오면 폴링을 멈춘다. FAILED 면 failureReason 을 보여 준다. 문장 해석(PARSING)이 끝나기 전에는 국가 · 날짜 필드가 null 이다. 항공과 숙소를 동시에 검색하므로 폴링 사이에 단계를 건너뛸 수 있다(FLIGHT 다음에 바로 SUMMARY · COMPLETED).
+         */
+        get: operations["getSearchProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/searches/{searchId}/versions/{versionNo}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 검색 취소
+         * @description 본문은 없다. 이미 끝난 검색이면 409(SEARCH409_2)다.
+         */
+        post: operations["cancelSearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/searches/{searchId}/versions/{versionNo}/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 결과 목록 — 항공권 순위 목록과 항공권마다의 숙소 순위 목록
+         * @description flights 는 요청에 가까운 순(rank 1, 2, 3)이고, 항공권마다 그 일정(가는 편 도착일 ~ 오는 편 출발일)에 예약할 수 있는 숙소를 stays 에 순위 순(rank 1, 2, 3)으로 담는다. 1순위 항공권과 그 항공권의 1순위 숙소가 기본 조합이다(combination 의 처음 값). 금액은 모두 서버가 계산한 원 단위 정수다. 검색이 끝나기 전에는 flights 가 비어 있다.
+         */
+        get: operations["getSearchOffers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/searches/{searchId}/versions/{versionNo}/combination": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 선택한 조합 — 결과 화면의 [선택한 조합]과 아래 고정 바
+         * @description 검색이 끝나면 서버가 1순위 추천 조합을 기본 조합으로 저장해 둔다. 금액은 모두 서버가 계산한 값이다.
+         */
+        get: operations["getCombination"];
+        /**
+         * 조합 바꾸기 — 결과 화면에서 항공권 · 숙소 · 추가 선택을 고를 때마다 보낸다
+         * @description offers 의 flightOfferId · stayOfferId · addonId 만 보낸다. 금액은 보내지 않는다(서버가 후보 금액으로 다시 계산해 돌려준다). stayOfferId 는 그 항공권의 stays 에 있어야 하고, addonIds 는 그 항공권 · 숙소의 addons 에 있어야 한다.
+         */
+        put: operations["changeCombination"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/trip-requests": {
         parameters: {
             query?: never;
@@ -250,6 +395,591 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        CreateSearchBody: {
+            /**
+             * @description 항공 문장 (화면의 첫 번째 질문). 비울 수 없다
+             * @example 12월 18일 전후로 인천에서 도쿄, 아침에 출발하는 왕복 항공권. 성인 2명
+             */
+            flightSentence: string;
+            /**
+             * @description 숙소 문장 (두 번째 질문). 빈 문자열은 되지만 null 은 안 된다
+             * @example 미술관에서 가까운 조용한 호텔로 3박. 항공권까지 합쳐 160만원 이내
+             */
+            staySentence: string;
+            /**
+             * @description 체험 · 여행 요구사항 문장 (세 번째 질문). 빈 문자열은 되지만 null 은 안 된다
+             * @example 미술관과 건축물 탐방 위주로 조용하게. 쇼핑은 하루만.
+             */
+            experienceSentence: string;
+        };
+        /** @enum {string} */
+        SearchStatus: "IN_PROGRESS" | "COMPLETED" | "FAILED" | "CANCELED";
+        /**
+         * @description PARSING(문장 해석) · FLIGHT(항공편 검색) · STAY(숙소 검색) · SUMMARY(결과 정리)
+         * @enum {string}
+         */
+        SearchProgressStep: "PARSING" | "FLIGHT" | "STAY" | "SUMMARY";
+        SearchStarted: {
+            /**
+             * Format: int64
+             * @example 12
+             */
+            searchId: number;
+            /**
+             * Format: int32
+             * @description 첫 검색은 1
+             * @example 1
+             */
+            versionNo: number;
+            status: components["schemas"]["SearchStatus"];
+            progressStep: components["schemas"]["SearchProgressStep"];
+            /**
+             * Format: date-time
+             * @example 2026-11-10T05:01:55Z
+             */
+            startedAt: string;
+        };
+        SearchProgress: {
+            /** Format: int64 */
+            searchId: number;
+            /** Format: int32 */
+            versionNo: number;
+            status: components["schemas"]["SearchStatus"];
+            progressStep: components["schemas"]["SearchProgressStep"];
+            flightSentence: string;
+            staySentence: string;
+            experienceSentence: string;
+            /** @description 재검색 버전에만 있다. 지금은 늘 null */
+            revisionRequest?: string | null;
+            /** @example 대한민국 */
+            originCountry?: string | null;
+            /** @example 일본 */
+            destinationCountry?: string | null;
+            /**
+             * @description ISO 3166-1 alpha-2
+             * @example KR
+             */
+            originCountryCode?: string | null;
+            /**
+             * @description 출발 도시
+             * @example 서울
+             */
+            originCity?: string | null;
+            /**
+             * @description ISO 3166-1 alpha-2
+             * @example JP
+             */
+            destinationCountryCode?: string | null;
+            /**
+             * @description 도착 도시. 지원하지 않는 도착지면 문장에서 읽은 그대로 오고 나라 코드는 null 이다
+             * @example 도쿄
+             */
+            destinationCity?: string | null;
+            /**
+             * Format: date
+             * @description 출발일 범위의 시작. 지금은 departDateTo 와 같은 날로 온다
+             * @example 2026-12-18
+             */
+            departDateFrom?: string | null;
+            /**
+             * Format: date
+             * @example 2026-12-18
+             */
+            departDateTo?: string | null;
+            /**
+             * Format: date
+             * @description 돌아오는 날
+             * @example 2026-12-21
+             */
+            returnDate?: string | null;
+            /**
+             * @description HH:mm. 오전 06:00–12:00 · 오후 12:00–18:00 · 저녁 18:00–23:59. 시간대를 말하지 않으면 null
+             * @example 06:00
+             */
+            departTimeFrom?: string | null;
+            /** @example 12:00 */
+            departTimeTo?: string | null;
+            /**
+             * Format: int32
+             * @example 2
+             */
+            adultCount?: number | null;
+            /**
+             * Format: int32
+             * @example 3
+             */
+            nights?: number | null;
+            /**
+             * Format: int32
+             * @description 항공편 검색이 끝난 뒤 찾은 항공권 수
+             */
+            flightOfferCount?: number | null;
+            /**
+             * Format: int32
+             * @description 숙소 검색이 끝난 뒤 찾은 숙소 수
+             */
+            stayOfferCount?: number | null;
+            /** @description 지금 단계에서 조회 중인 출처 이름. 없으면 빈 배열 (지금은 "Duffel(테스트)" · "LiteAPI(샌드박스)") */
+            providerNames: string[];
+            /**
+             * @description FAILED 일 때 오류 코드 (예 SEARCH422_1)
+             * @example SEARCH422_1
+             */
+            failureCode?: string | null;
+            /**
+             * @description FAILED 일 때 사용자에게 보여 줄 한국어 문장
+             * @example 아직 지원하지 않는 도시입니다.
+             */
+            failureReason?: string | null;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            completedAt?: string | null;
+        };
+        SearchCanceled: {
+            /** Format: int64 */
+            searchId: number;
+            /** Format: int32 */
+            versionNo: number;
+            status: components["schemas"]["SearchStatus"];
+        };
+        /** @enum {string} */
+        SearchConditionCategory: "FLIGHT" | "STAY" | "EXPERIENCE";
+        SearchCondition: {
+            /** Format: int64 */
+            conditionId: number;
+            category: components["schemas"]["SearchConditionCategory"];
+            /** @example 출발 */
+            label: string;
+            /** @example 12.18 (금), 오전 06:00 ~ 12:00 */
+            value: string;
+            /**
+             * @description 넓혀 잡았거나 채워 넣은 조건의 설명
+             * @example 출발지를 서울로 검색
+             */
+            note?: string | null;
+            /** @description 재검색에서 바뀐 조건인가 */
+            changed: boolean;
+            /** Format: int32 */
+            sortOrder: number;
+        };
+        SearchVersion: {
+            /** Format: int64 */
+            searchId: number;
+            /** Format: int32 */
+            versionNo: number;
+            /** @description 이 검색의 최신 버전인가 */
+            latest: boolean;
+            status: components["schemas"]["SearchStatus"];
+            flightSentence: string;
+            staySentence: string;
+            experienceSentence: string;
+            /** @description 재검색 버전에만 있다. 지금은 늘 null */
+            revisionRequest?: string | null;
+            /** @description 재검색 버전에만 있다. 지금은 늘 null */
+            changeSummary?: string | null;
+            conditions: components["schemas"]["SearchCondition"][];
+            /** @description 백엔드가 조건을 채웠거나 넓혔을 때 그 안내 (조건별 note 와 겹칠 수 있다) */
+            notices?: string[] | null;
+            /** Format: int32 */
+            adultCount?: number | null;
+            /** Format: int32 */
+            nights?: number | null;
+            /**
+             * Format: int64
+             * @description 예산(원). 예산을 말하지 않았으면 null
+             */
+            budgetAmount?: number | null;
+            /**
+             * Format: date-time
+             * @description 요금을 조회한 시각
+             */
+            priceCheckedAt?: string | null;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            completedAt?: string | null;
+        };
+        CombinationFlight: {
+            /**
+             * Format: int64
+             * @example 101
+             */
+            flightOfferId: number;
+            /** @example 대한항공 */
+            airlineName: string;
+            /**
+             * @description 가는 편 편명. 경유면 쉼표로 잇는다
+             * @example KE 703
+             */
+            outboundFlightNo: string;
+            /**
+             * @description 오는 편 편명. 편도면 null
+             * @example KE 704
+             */
+            inboundFlightNo?: string | null;
+            /**
+             * @description 지금은 이코노미(ECONOMY)만 검색한다
+             * @example ECONOMY
+             */
+            cabinClass: string;
+            /**
+             * Format: int32
+             * @example 2
+             */
+            passengerCount: number;
+        };
+        CombinationStay: {
+            /**
+             * Format: int64
+             * @example 201
+             */
+            stayOfferId: number;
+            /** @example 우에노 스테이 인 */
+            hotelName: string;
+            /** @example 스탠다드 더블 */
+            roomType: string;
+            /**
+             * Format: int32
+             * @example 3
+             */
+            nights: number;
+            breakfastIncluded: boolean;
+        };
+        /** @description 고른 추가 선택 하나 (offers 의 OfferAddon 에서 고른 것) */
+        CombinationAddon: {
+            /** Format: int64 */
+            addonId: number;
+            kind?: components["schemas"]["AddonKind"];
+            name: string;
+            /** Format: int64 */
+            amount: number;
+        };
+        /** @description 금액은 모두 서버가 계산한 원 단위 정수다. FE 는 더하거나 빼지 않고 그대로 보여 준다. 지금 요금은 테스트 데이터다. */
+        Combination: {
+            /**
+             * Format: int64
+             * @description 나중에 추천 장소 · 주문에 쓴다
+             * @example 41
+             */
+            combinationId: number;
+            /** Format: int64 */
+            searchId: number;
+            /** Format: int32 */
+            versionNo: number;
+            flight: components["schemas"]["CombinationFlight"];
+            stay: components["schemas"]["CombinationStay"];
+            /** @description 고른 추가 선택(수하물 · 조식). 고르지 않았으면 빈 배열 */
+            addons: components["schemas"]["CombinationAddon"][];
+            /** Format: int64 */
+            flightAmount: number;
+            /** Format: int64 */
+            stayAmount: number;
+            /** Format: int64 */
+            addonAmount: number;
+            /** Format: int64 */
+            totalAmount: number;
+            /**
+             * Format: int64
+             * @description 예산이 없으면 null
+             */
+            budgetAmount?: number | null;
+            /**
+             * Format: int64
+             * @description 예산에서 합계를 뺀 값. 음수면 예산 초과. 예산이 없으면 null
+             */
+            budgetGap?: number | null;
+            /** @example KRW */
+            currency: string;
+            /** Format: date-time */
+            selectedAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ReviseSearchBody: {
+            /** @example 숙소를 우에노역에서 걸어서 5분 안쪽인 곳으로만 보여 주세요 */
+            revisionRequest: string;
+        };
+        SearchVersionSummary: {
+            /** Format: int32 */
+            versionNo: number;
+            status: components["schemas"]["SearchStatus"];
+            /** @description 이 버전을 만든 수정 요청 문장. 첫 검색(v1)은 null */
+            revisionRequest?: string | null;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            completedAt?: string | null;
+        };
+        /** @description 편도 하나. 시각은 공항 현지 시각(오프셋 없음) */
+        FlightLeg: {
+            /**
+             * @description 출발 공항 IATA 코드
+             * @example ICN
+             */
+            origin: string;
+            /**
+             * @description 도착 공항 IATA 코드
+             * @example NRT
+             */
+            destination: string;
+            /** @example 2026-12-18T09:10:00 */
+            departingAt: string;
+            /** @example 2026-12-18T11:35:00 */
+            arrivingAt: string;
+            /**
+             * Format: int32
+             * @example 145
+             */
+            durationMinutes?: number | null;
+            /**
+             * Format: int32
+             * @example 0
+             */
+            stops: number;
+            /**
+             * @description 편명. 경유면 쉼표로 잇는다
+             * @example KE 703
+             */
+            flightNo: string;
+        };
+        /**
+         * @description BAGGAGE(위탁 수하물) · BREAKFAST(조식) · OTHER. [선택한 조합]의 줄 이름(수하물 · 조식 · 추가)을 정한다
+         * @enum {string}
+         */
+        AddonKind: "BAGGAGE" | "BREAKFAST" | "OTHER";
+        /** @description 추가 선택 하나 (위탁 수하물 · 조식). 금액은 인원 · 기간 전체 */
+        OfferAddon: {
+            /**
+             * Format: int64
+             * @example 901
+             */
+            addonId: number;
+            kind: components["schemas"]["AddonKind"];
+            /** @example 위탁 수하물 한 개 추가 */
+            label: string;
+            /**
+             * @description 금액의 기준
+             * @example 성인 2명 왕복
+             */
+            detail?: string | null;
+            /**
+             * Format: int64
+             * @example 44000
+             */
+            amount: number;
+        };
+        /** @description 숙소 하나. 그 항공권의 일정에 예약할 수 있는 숙소이고, 금액은 숙박 기간 전체(원)다 */
+        OfferStay: {
+            /**
+             * Format: int32
+             * @description 이 항공권 안에서의 순위. 1이 요청에 가장 가깝다
+             * @example 1
+             */
+            rank: number;
+            /**
+             * Format: int64
+             * @example 201
+             */
+            stayOfferId: number;
+            /**
+             * @description 요금 조회처 이름
+             * @example LiteAPI
+             */
+            source: string;
+            /** @example 우에노 스테이 인 */
+            hotelName: string;
+            /**
+             * Format: int32
+             * @example 3
+             */
+            stars?: number | null;
+            /** @description 10점 만점 */
+            reviewScore?: number | null;
+            /** Format: int32 */
+            reviewCount?: number | null;
+            address?: string | null;
+            /**
+             * @description 짧은 위치 설명. 없으면 FE 는 address 를 쓴다
+             * @example 우에노역 도보 3분
+             */
+            area?: string | null;
+            /** @example 스탠다드 더블 */
+            roomType?: string | null;
+            breakfastIncluded: boolean;
+            refundable?: boolean | null;
+            /**
+             * @description 취소 규정 한 줄. 없으면 FE 는 refundable 로 "무료 취소 가능" · "환불 불가"를 쓴다
+             * @example 체크인 2일 전까지 무료 취소
+             */
+            cancelPolicy?: string | null;
+            /**
+             * Format: date
+             * @example 2026-12-18
+             */
+            checkIn: string;
+            /**
+             * Format: date
+             * @example 2026-12-21
+             */
+            checkOut: string;
+            /**
+             * Format: int32
+             * @example 3
+             */
+            nights: number;
+            /**
+             * Format: int64
+             * @example 312600
+             */
+            priceAmount: number;
+            /** @description 대표 사진(https). 없으면 FE 는 기본 사진을 쓴다 */
+            imageUrl?: string | null;
+            /** @description 수정 요청으로 다시 찾은 버전에서 새로 들어온 숙소 ("새로 찾음" 표식) */
+            isNew?: boolean | null;
+            /** @description 사진 위 표식 (예 추천) */
+            tags: string[];
+            /** @description 이 숙소를 골랐을 때 붙일 수 있는 추가 선택 (예 조식 불포함 숙소의 조식) */
+            addons: components["schemas"]["OfferAddon"][];
+        };
+        /** @description 항공권 하나. 금액은 전체 인원 왕복(원)이다 */
+        OfferFlight: {
+            /**
+             * Format: int32
+             * @description 1이 요청에 가장 가깝다
+             * @example 1
+             */
+            rank: number;
+            /**
+             * Format: int64
+             * @example 101
+             */
+            flightOfferId: number;
+            /**
+             * @description 요금 조회처 이름
+             * @example Duffel
+             */
+            source: string;
+            /**
+             * @description IATA 항공사 코드
+             * @example KE
+             */
+            airlineCode: string;
+            /** @example 대한항공 */
+            airlineName: string;
+            /** @example ECONOMY */
+            cabinClass: string;
+            /**
+             * Format: int32
+             * @example 2
+             */
+            passengerCount: number;
+            /**
+             * Format: int64
+             * @example 596400
+             */
+            priceAmount: number;
+            /**
+             * @description 수하물 한 줄
+             * @example 위탁 23kg 포함
+             */
+            baggage?: string | null;
+            /**
+             * @description 요청과 맞는 점(또는 다른 점) 한 문장
+             * @example 요청한 12월 18일 오전 09:10 출발
+             */
+            fit?: string | null;
+            /** @description 항공사 이름 옆 표식 (예 추천 · 최저가) */
+            tags: string[];
+            outbound: components["schemas"]["FlightLeg"];
+            /** @description 오는 편. 편도면 null */
+            inbound?: components["schemas"]["FlightLeg"] | null;
+            /**
+             * Format: int64
+             * @description 아래 stays 가운데 가장 낮은 숙소 요금 ("추천 숙소 3곳, 268,400원부터")
+             * @example 268400
+             */
+            stayFromAmount?: number | null;
+            /** @description 이 항공권의 일정에 예약할 수 있는 숙소. 순위 순 */
+            stays: components["schemas"]["OfferStay"][];
+            /** @description 이 항공권에 붙일 수 있는 추가 선택 (예 위탁 수하물) */
+            addons: components["schemas"]["OfferAddon"][];
+        };
+        SearchOffers: {
+            /** Format: int64 */
+            searchId: number;
+            /** Format: int32 */
+            versionNo: number;
+            status: components["schemas"]["SearchStatus"];
+            /** Format: int32 */
+            adultCount?: number | null;
+            /** Format: int32 */
+            nights?: number | null;
+            /** Format: int64 */
+            budgetAmount?: number | null;
+            /** @example KRW */
+            currency: string;
+            /**
+             * Format: date-time
+             * @description 요금을 조회한 시각
+             */
+            priceCheckedAt?: string | null;
+            /** @description 테스트 데이터라 실제 판매가가 아니라는 안내 */
+            dataNotice?: string | null;
+            notices: string[];
+            /** @description 요청에 가까운 순 (rank 1, 2, 3) */
+            flights: components["schemas"]["OfferFlight"][];
+        };
+        ChangeCombinationBody: {
+            /** Format: int64 */
+            flightOfferId: number;
+            /** Format: int64 */
+            stayOfferId: number;
+            /** @description 고른 추가 선택. 없으면 비우거나 빼고 보낸다 */
+            addonIds?: number[];
+        };
+        ApiResponseSearchStarted: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["SearchStarted"];
+        };
+        ApiResponseSearchProgress: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["SearchProgress"];
+        };
+        ApiResponseSearchCanceled: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["SearchCanceled"];
+        };
+        ApiResponseSearchVersion: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["SearchVersion"];
+        };
+        ApiResponseCombination: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["Combination"];
+        };
+        ApiResponseSearchOffers: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["SearchOffers"];
+        };
+        ApiResponseSearchVersionList: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["SearchVersionSummary"][];
+        };
         CreateTripRequestBody: {
             /** @example 다음 달에 오사카 2박 3일 다녀오고 싶어 */
             message: string;
@@ -317,6 +1047,8 @@ export interface components {
     parameters: {
         RequestId: string;
         CheckoutId: string;
+        SearchId: number;
+        VersionNo: number;
     };
     requestBodies: never;
     headers: never;
@@ -433,6 +1165,301 @@ export interface operations {
                 };
             };
             /** @description COMMON401(토큰 없음) · COMMON401_1(토큰이 틀렸거나 만료됨) · USER404_1 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    createSearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSearchBody"];
+            };
+        };
+        responses: {
+            /** @description 검색을 시작했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseSearchStarted"];
+                };
+            };
+            /** @description COMMON400_1(항공 문장이 비었거나 500자 초과) · COMMON401 · SEARCH409_1(이미 진행 중인 검색이 있음) · SEARCH429_1(하루 검색 횟수 초과) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listSearchVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                searchId: components["parameters"]["SearchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 버전 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseSearchVersionList"];
+                };
+            };
+            /** @description SEARCH404_1(없는 검색이거나 내 검색이 아님) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    reviseSearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                searchId: components["parameters"]["SearchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviseSearchBody"];
+            };
+        };
+        responses: {
+            /** @description 다시 검색을 시작했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseSearchStarted"];
+                };
+            };
+            /** @description COMMON400_1(문장이 비었거나 500자 초과) · SEARCH409_1(진행 중인 검색이 있음) · SEARCH429_1 · SEARCH404_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getSearchVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                searchId: components["parameters"]["SearchId"];
+                versionNo: components["parameters"]["VersionNo"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 이 버전의 문장과 검색에 적용한 조건 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseSearchVersion"];
+                };
+            };
+            /** @description SEARCH404_1 · SEARCH404_2(없는 검색 · 버전이거나 내 검색이 아님) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getSearchProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                searchId: components["parameters"]["SearchId"];
+                versionNo: components["parameters"]["VersionNo"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseSearchProgress"];
+                };
+            };
+            /** @description SEARCH404_1 · SEARCH404_2(없는 검색 · 버전이거나 내 검색이 아님) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelSearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                searchId: components["parameters"]["SearchId"];
+                versionNo: components["parameters"]["VersionNo"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 취소했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseSearchCanceled"];
+                };
+            };
+            /** @description SEARCH409_2(이미 끝난 검색) · SEARCH404_1 · SEARCH404_2 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getSearchOffers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                searchId: components["parameters"]["SearchId"];
+                versionNo: components["parameters"]["VersionNo"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 결과 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseSearchOffers"];
+                };
+            };
+            /** @description SEARCH404_1 · SEARCH404_2 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getCombination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                searchId: components["parameters"]["SearchId"];
+                versionNo: components["parameters"]["VersionNo"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 고른 조합 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCombination"];
+                };
+            };
+            /** @description COMBINATION404_1(검색이 안 끝났거나 실패해 조합이 없음) · SEARCH404_1 · SEARCH404_2 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    changeCombination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                searchId: components["parameters"]["SearchId"];
+                versionNo: components["parameters"]["VersionNo"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeCombinationBody"];
+            };
+        };
+        responses: {
+            /** @description 바뀐 조합 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCombination"];
+                };
+            };
+            /** @description COMBINATION400_1(없는 항공권) · COMBINATION400_2(없는 숙소이거나 그 항공권의 숙소가 아님) · COMBINATION400_3(고를 수 없는 추가 선택) · COMBINATION409_1(검색이 안 끝남) · SEARCH404_1 · SEARCH404_2 · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;

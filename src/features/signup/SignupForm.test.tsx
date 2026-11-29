@@ -5,7 +5,7 @@ import { routes } from '@/app/routes';
 import { prompts } from '@/shared/lib/prompts';
 import { SignupForm } from './SignupForm';
 
-function renderForm(nickname = 'OO') {
+function renderForm(nickname = 'OO', entry: string = routes.signup) {
   const router = createMemoryRouter(
     [
       {
@@ -15,10 +15,14 @@ function renderForm(nickname = 'OO') {
       { path: routes.searching, element: <p>검색 중 화면</p> },
       { path: routes.search, element: <p>새 검색 화면</p> },
     ],
-    { initialEntries: [routes.signup] },
+    { initialEntries: [entry] },
   );
   render(<RouterProvider router={router} />);
 }
+afterEach(() => {
+  for (const k of ['flight', 'stay', 'exp'] as const) prompts.put(k, '');
+});
+
 const box = (name: string) => screen.getByRole<HTMLInputElement>('checkbox', { name });
 const INTERESTS = ['미식 · 맛집', '관광 · 명소', '쇼핑', '휴양 · 온천', '문화 · 예술'];
 
@@ -83,8 +87,8 @@ describe('SignupForm', () => {
   });
 
   it('필수 약관에 동의해야 검색 중 화면으로 넘어간다', async () => {
-    prompts.put('flight', '부산에서 오사카'); // 랜딩에서 적어 둔 문장이 있으면 바로 검색한다
-    renderForm();
+    prompts.put('flight', '부산에서 오사카'); // 랜딩에서 문장을 적고 들어왔으면(?from=search) 바로 검색한다
+    renderForm('OO', `${routes.signup}?from=search`);
     const submit = screen.getByRole('button', { name: '가입하고 검색 시작' });
 
     await userEvent.click(box('(필수) 개인정보 수집 · 이용'));
@@ -94,5 +98,13 @@ describe('SignupForm', () => {
     await userEvent.click(box('(필수) 개인정보 수집 · 이용'));
     await userEvent.click(submit);
     expect(await screen.findByText('검색 중 화면')).toBeInTheDocument();
+  });
+
+  it('랜딩 검색 경로로 들어오지 않았으면 적어 둔 문장이 있어도 새 검색 화면으로 간다', async () => {
+    prompts.put('flight', '부산에서 오사카');
+    renderForm();
+
+    await userEvent.click(screen.getByRole('button', { name: '가입하고 검색 시작' }));
+    expect(await screen.findByText('새 검색 화면')).toBeInTheDocument();
   });
 });

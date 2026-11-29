@@ -27,6 +27,10 @@ interface DockProps {
   examples?: readonly string[];
   /** [다시 검색]을 누르면 갈 곳. 없으면 넘어가지 않는 버튼으로 둔다 (보기용) */
   to?: string;
+  /** [다시 검색]을 누르면 적은 문장을 넘긴다 (API 화면). 주면 to 대신 이것을 쓴다 */
+  onSubmit?: (text: string) => void;
+  /** 보내는 중: 다시 보내지 못하게 한다 */
+  busy?: boolean;
 }
 
 /**
@@ -43,6 +47,8 @@ export function Dock({
   hint,
   examples,
   to,
+  onSubmit,
+  busy = false,
 }: DockProps) {
   const navigate = useNavigate();
   const [text, setText] = useState(startText);
@@ -113,18 +119,21 @@ export function Dock({
     arm();
   };
   const submit = () => {
-    if (has && to) navigate(to);
+    if (!has || busy) return;
+    if (onSubmit) onSubmit(text.trim());
+    else if (to) navigate(to);
   };
   const send = {
     kind: has ? 'pri' : undefined,
     after: 'renew',
-    'aria-disabled': has ? undefined : true,
+    'aria-disabled': has && !busy ? undefined : true,
   } as const;
 
   return (
     <div
       ref={root}
       className={cx('dock', state.up && 'up', state.moved && (state.up ? 'lift' : 'drop'))}
+      aria-busy={busy || undefined}
       onPointerEnter={enter}
       // 화면이 바뀌면서 독이 마우스 밑에서 새로 그려지면 들어왔다는 신호가 오지 않는다. 그때는 첫 움직임을 들어온 것으로 본다
       onPointerMove={(e) => {
@@ -192,7 +201,11 @@ export function Dock({
             {hint && <span className="hint grow">{hint}</span>}
             <div className="row g12 fn pbox-a">
               <span className="t-xs c3 num">{`${text.length} / ${MAX}`}</span>
-              {to ? (
+              {onSubmit ? (
+                <Button {...send} onClick={submit}>
+                  다시 검색
+                </Button>
+              ) : to ? (
                 <Button
                   {...send}
                   to={to}

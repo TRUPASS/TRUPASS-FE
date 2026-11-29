@@ -1,4 +1,6 @@
 import { useRef, useState } from 'react';
+import { searchApiOn } from '@/features/search/searchRef';
+import { SENTENCE_MAX } from '@/features/search/useStartSearch';
 import { asset } from '@/shared/lib/assets';
 import { reduceMotion } from '@/shared/lib/capture';
 import { PROMPTS } from '@/shared/sample/data';
@@ -67,6 +69,7 @@ export function Services({ onSubmit }: ServicesProps) {
                     }}
                     prompt={p}
                     last={i === LAST}
+                    maxLength={searchApiOn ? SENTENCE_MAX : undefined}
                     onSubmit={() => onSubmit(i)}
                   />
                   <Chips examples={p.egs} onPick={(text) => asks.current[i]?.fill(text)} />
