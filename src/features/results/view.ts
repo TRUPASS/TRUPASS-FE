@@ -259,7 +259,7 @@ function basisText(f: OfferFlight, adults: number | null | undefined): string {
 
 export function offerFlightView(f: OfferFlight, offers: SearchOffers): FlightView {
   const stays = [...f.stays].sort((a, b) => a.rank - b.rank);
-  // 항공사는 항공권을 파는 곳(Duffel 의 owner)이다. 한에어(HR)처럼 다른 항공사 편을 파는 곳도 있다
+  // 어느 항공사를 보일지(airlineCode · airlineName)는 백엔드가 고른다. 로고가 있는 항공사는 airlines.json 의 한국어 이름을, 없으면 받은 이름을 그대로 쓴다
   const logo = LOGOS.get(f.airlineCode.toUpperCase());
   return {
     id: String(f.flightOfferId),
