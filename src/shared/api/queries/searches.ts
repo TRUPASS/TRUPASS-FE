@@ -136,6 +136,82 @@ function isRankedOffers(o: SearchOffers): boolean {
   );
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+/** 추가 선택 한 줄로 그리고 고를 수 있는가: 고를 id · 금액 · 이름이 있어야 한다 */
+function isUsableAddon(a: unknown): a is OfferAddon {
+  return (
+    isRecord(a) &&
+    typeof a.addonId === 'number' &&
+    typeof a.amount === 'number' &&
+    typeof a.label === 'string'
+  );
+}
+
+/** 추가 선택 목록이고, 그 안의 항목을 모두 그리고 고를 수 있는가 */
+const isUsableAddons = (value: unknown): boolean =>
+  Array.isArray(value) && value.every(isUsableAddon);
+
+/** 숙소 카드로 그리고 고를 수 있는가: 고를 id · 금액이 있고, 추가 선택도 모두 그릴 수 있어야 한다 */
+function isUsableStay(s: unknown): s is OfferStay {
+  return (
+    isRecord(s) &&
+    typeof s.stayOfferId === 'number' &&
+    typeof s.priceAmount === 'number' &&
+    isUsableAddons(s.addons)
+  );
+}
+
+/** 시간표 한 줄로 그릴 수 있는 편인가: 출발 · 도착 시각(공항 현지 시각)이 있어야 한다 */
+function isUsableLeg(l: unknown): l is FlightLeg {
+  return isRecord(l) && typeof l.departingAt === 'string' && typeof l.arrivingAt === 'string';
+}
+
+/**
+ * 더 본 항공권을 줄로 그리고 고를 수 있는가. 화면은 펼치기 전에 좌석 등급 · 시간표 · 추가 선택을 미리 바꿔 두므로
+ * 그 값이 있어야 한다(오는 편은 없어도 되지만 있으면 시각이 있어야 한다). 고르면 그 항공권의 1순위 숙소를 함께 고르므로
+ * 숙소가 하나는 있어야 하고, 그 숙소들은 표식(tags)까지 그대로 그린다.
+ */
+function isUsableMoreFlight(f: unknown): f is OfferFlight {
+  return (
+    isRecord(f) &&
+    typeof f.flightOfferId === 'number' &&
+    typeof f.priceAmount === 'number' &&
+    typeof f.airlineCode === 'string' &&
+    typeof f.cabinClass === 'string' &&
+    isUsableLeg(f.outbound) &&
+    (f.inbound == null || isUsableLeg(f.inbound)) &&
+    isUsableAddons(f.addons) &&
+    Array.isArray(f.stays) &&
+    f.stays.length > 0 &&
+    f.stays.every((s) => isUsableStay(s) && Array.isArray(s.tags))
+  );
+}
+
+/** 목록이면 쓸 수 있는 항목만, 목록이 아니면(없거나 null) 빈 목록 */
+function usableItems<T>(value: unknown, usable: (item: unknown) => item is T): T[] {
+  return Array.isArray(value) ? value.filter(usable) : [];
+}
+
+/**
+ * 더 본 항공권 · 숙소(moreFlights · moreStays)는 추천 결과에 덧붙는 목록이다. 없거나 null 이면 빈 목록으로 두고,
+ * 그릴 수 없는 항목(null, 고를 id · 금액 · 목록 · 시각 · 좌석 등급이 빠진 것, 깨진 추가 선택이 든 것)은 뺀다.
+ * 화면은 두 목록을 펼치기 전에 미리 바꿔 두므로, 더 본 목록이 깨져 와도 추천 결과(flights)는 그대로 보이게 하려는 것이다.
+ * 추천 결과는 건드리지 않고, 항공권마다의 moreStays 만 같은 기준으로 고른다.
+ */
+export function withUsableMore(offers: SearchOffers): SearchOffers {
+  const withMoreStays = (f: OfferFlight): OfferFlight => ({
+    ...f,
+    moreStays: usableItems(f.moreStays, isUsableStay),
+  });
+  return {
+    ...offers,
+    flights: offers.flights.map(withMoreStays),
+    moreFlights: usableItems(offers.moreFlights, isUsableMoreFlight).map(withMoreStays),
+  };
+}
+
 /** 결과 화면의 항공권 표: 항공권 순위 목록과 항공권마다의 숙소 순위 목록 */
 export function useSearchOffers(
   searchId: number,
@@ -158,7 +234,7 @@ export function useSearchOffers(
           message: '항공권 목록을 아직 이 화면에서 보여 줄 수 없습니다.',
         });
       }
-      return offers;
+      return withUsableMore(offers);
     },
     enabled,
     retry: retryOnce,

@@ -2,18 +2,20 @@ import { offerFlightsOf } from '@/mocks/fixtures/offers';
 import { offersOf, type MockSearch } from '@/mocks/fixtures/search';
 import type { OfferFlight, OfferStay, SearchOffers } from '@/shared/api/queries/searches';
 import { FLIGHTS, STAYS_V1, stays } from '@/shared/sample/data';
-import { durationText, legView, offerViews, sampleFlightView } from './view';
+import { durationText, legView, moreOfferViews, offerViews, sampleFlightView } from './view';
 
-const finished = (versionNo = 1): MockSearch => ({
+const finished = (versionNo = 1, scenario?: MockSearch['scenario']): MockSearch => ({
   searchId: 1,
   versionNo,
   userId: 1,
   flightSentence: '12월 18일 인천에서 도쿄',
   staySentence: '',
   experienceSentence: '',
+  scenario,
   startedAt: Date.now() - 60_000,
 });
-const offers = (versionNo = 1): SearchOffers => offersOf(finished(versionNo), Date.now());
+const offers = (versionNo = 1, scenario?: MockSearch['scenario']): SearchOffers =>
+  offersOf(finished(versionNo, scenario), Date.now());
 
 describe('결과 목록 → 항공권 표', () => {
   it('항공권은 rank 순서, 숙소도 항공권마다 rank 순서로 늘어놓는다', () => {
@@ -130,6 +132,80 @@ describe('결과 목록 → 항공권 표', () => {
     expect(durationText(45)).toBe('45분');
     expect(durationText(120)).toBe('2시간');
     expect(durationText(null)).toBe('');
+  });
+});
+
+describe('더 본 항공권 · 숙소 → 항공권 표', () => {
+  it('더 본 숙소는 rank 순서로 표식 없이 잇고, 기본 사진은 추천 숙소 다음 순서부터 쓴다', () => {
+    const o = offers(1, 'moreOffers');
+    const shuffled: SearchOffers = {
+      ...o,
+      flights: o.flights.map((f) => ({
+        ...f,
+        // 서버가 표식을 붙여 보내도 더 본 숙소에는 달지 않는다
+        moreStays: [...(f.moreStays ?? [])].reverse().map((h) => ({ ...h, tags: ['추천'] })),
+      })),
+    };
+    const [f, second, third] = offerViews(shuffled);
+    const more = f!.moreStays!;
+    expect(more.map((h) => h.name)).toEqual([
+      '이케노하타 호텔',
+      '오카치마치 시티 호텔',
+      '시타마치 아트 호텔',
+      '뮤지엄 파크 인',
+    ]);
+    expect(more.map((h) => h.tags)).toEqual([[], [], [], []]);
+    expect(more[0]!.photo).toContain('room_b');
+    expect(more[1]!.photo).toContain('room_c');
+    expect(more[2]!.photo).toContain('room_d');
+    // 조식이 빠진 숙소에만 조식 추가가 붙는다
+    expect(more.map((h) => h.addOns.length)).toEqual([0, 1, 0, 0]);
+    // 추천 숙소 · "부터" 금액은 그대로
+    expect(f!.stays.map((h) => h.id)).toEqual(['201', '202', '203']);
+    expect(f!.from).toBe(268400);
+    expect(second!.moreStays).toHaveLength(3);
+    expect(third!.moreStays).toEqual([]);
+  });
+
+  it('더 본 항공권은 rank 순서로 표식 없이 늘어놓고, 고를 숙소가 없는 항공권은 뺀다', () => {
+    const o = offers(1, 'moreOffers');
+    const [a, b, c] = o.moreFlights!;
+    const views = moreOfferViews({
+      ...o,
+      moreFlights: [{ ...c!, tags: ['최저가'] }, { ...a!, stays: [] }, b!],
+    });
+    expect(views.map((f) => f.id)).toEqual(['105', '106']);
+    expect(views.map((f) => f.tags)).toEqual([[], []]);
+    // 로고가 없는 항공사는 이름만, 수하물을 더 살 수 없으면 추가 선택이 없다
+    expect(views[0]).toMatchObject({ air: '파라타항공', logo: undefined, addOns: [] });
+    expect(views[1]).toMatchObject({ air: '대한항공', logo: 'koreanair', price: 568200 });
+    // 결과 목록의 항공권(1~3순위)은 그대로
+    expect(offerViews(o).map((f) => f.id)).toEqual(['101', '102', '103']);
+  });
+
+  it('더 본 항공권 · 숙소가 비었거나 없거나(예전 응답) null 이면 없는 것으로 본다', () => {
+    const o = offers();
+    expect(o.moreFlights).toEqual([]);
+    expect(moreOfferViews(o)).toEqual([]);
+    expect(offerViews(o).map((f) => f.moreStays)).toEqual([[], [], []]);
+    const old: SearchOffers = {
+      ...o,
+      flights: o.flights.map((f) => {
+        const copy = { ...f };
+        delete copy.moreStays;
+        return copy;
+      }),
+    };
+    delete old.moreFlights;
+    expect(moreOfferViews(old)).toEqual([]);
+    expect(offerViews(old)[0]!.moreStays).toEqual([]);
+    const nulls = {
+      ...o,
+      moreFlights: null,
+      flights: o.flights.map((f) => ({ ...f, moreStays: null })),
+    } as unknown as SearchOffers;
+    expect(moreOfferViews(nulls)).toEqual([]);
+    expect(offerViews(nulls)[0]!.moreStays).toEqual([]);
   });
 });
 

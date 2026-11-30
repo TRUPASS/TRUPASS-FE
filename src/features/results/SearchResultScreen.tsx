@@ -36,7 +36,7 @@ import { useOfferChoice } from './offerChoice';
 import { OptionTable } from './OptionTable';
 import { requestRows, summaryOf } from './searchResult';
 import { SummaryPanel } from './SummaryPanel';
-import { offerViews } from './view';
+import { moreOfferFlights, moreOfferViews, offerViews } from './view';
 
 const CTA = '추천 장소 보기';
 const FOOT = '다음 화면에서 숙소 위치와 맞춤 추천 장소를 확인한 뒤 결제로 넘어갑니다.';
@@ -149,8 +149,17 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
   const o = offers.data;
   const rows = useMemo(() => (v ? requestRows(v) : undefined), [v]);
   const flights = useMemo(() => (o ? offerViews(o) : undefined), [o]);
-  const choice = useOfferChoice(searchKey, flights, c);
-  const picked = c ? summaryOf(c, v?.adultCount ?? o?.adultCount, o?.flights) : undefined;
+  // 더 본 항공권(moreFlights): 표 아래 [더보기]로 펼친다. 고르는 방법은 같아서 고르기 · [선택한 조합]은 둘을 함께 본다
+  const more = useMemo(() => (o ? moreOfferViews(o) : []), [o]);
+  const choosable = useMemo(() => (flights ? [...flights, ...more] : undefined), [flights, more]);
+  const choice = useOfferChoice(searchKey, choosable, c);
+  const picked = c
+    ? summaryOf(
+        c,
+        v?.adultCount ?? o?.adultCount,
+        o ? [...o.flights, ...moreOfferFlights(o)] : undefined,
+      )
+    : undefined;
   const time = clockText(o?.priceCheckedAt ?? v?.priceCheckedAt ?? v?.completedAt ?? c?.selectedAt);
   const ver = time ? `v${versionNo} ${time}` : `v${versionNo}`;
   // 고른 것을 바꾼 뒤에만 바뀐 합계를 스크린리더에 알린다
@@ -183,6 +192,7 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
     table = flights.length ? (
       <OptionTable
         flights={flights}
+        more={more}
         meta={adults != null ? `${trip}, 성인 ${adults}명` : trip}
         at={stampText(o.priceCheckedAt)}
         fare={`${trip} 요금`}

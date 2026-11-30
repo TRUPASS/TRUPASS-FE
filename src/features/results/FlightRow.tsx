@@ -7,7 +7,7 @@ import { Tag } from '@/shared/ui/Status';
 import { AddOn } from './AddOn';
 import type { PickControl } from './pick';
 import { Source } from './Source';
-import { StayCard } from './StayCard';
+import { StayList } from './StayList';
 import type { FlightView, LegView } from './view';
 
 /** 한 구간: 날짜와 편명, 그 아래 출발 시각 ─ 소요 시간 ─ 도착 시각 */
@@ -51,7 +51,10 @@ interface FlightRowProps {
  */
 export function FlightRow({ flight: f, index, ctl }: FlightRowProps) {
   const on = f.id === ctl.flightId;
-  const picked = on ? f.stays.find((h) => h.id === ctl.stayId) : undefined;
+  // 고른 숙소는 추천 숙소나 더 본 숙소(moreStays) 가운데 하나다
+  const picked = on
+    ? [...f.stays, ...(f.moreStays ?? [])].find((h) => h.id === ctl.stayId)
+    : undefined;
   // 수하물은 항공권에, 조식은 고른 숙소(조식이 빠진 곳)에 붙는다
   const addOns = [...f.addOns, ...(picked?.addOns ?? [])];
   const pick = () => ctl.pickFlight(f.id);
@@ -129,18 +132,7 @@ export function FlightRow({ flight: f, index, ctl }: FlightRowProps) {
         </summary>
         <div className="fo-w">
           <p className="t-xs c3 num">{f.basis}</p>
-          <div className="stays">
-            {f.stays.map((h, k) => (
-              <StayCard
-                key={h.id}
-                stay={h}
-                index={k}
-                flightId={f.id}
-                checked={on && h.id === ctl.stayId}
-                onPick={() => ctl.pickStay(f.id, h.id)}
-              />
-            ))}
-          </div>
+          <StayList flight={f} on={on} ctl={ctl} />
           {addOns.length > 0 && (
             <div className="ax" role="group" aria-label="추가 선택">
               <span className="ax-l t-xs c3">추가 선택</span>

@@ -1,7 +1,8 @@
 // 결과 목록(offers) · 조합 바꾸기(PUT combination) 목 응답. FE 가 배포본 결과 화면에 맞춰 적은 계약(openapi/trupass.yaml)과 같은 모양이다.
 // 항공권 3건(요청에 가까운 순)과 항공권마다 숙소 3곳(순위 순)은 디자인의 예시 검색(도쿄 3박)과 같은 값이고,
 // 1순위 항공권 + 그 항공권의 1순위 숙소가 기본 조합이다. v2 는 수정 요청("우에노역 도보 5분 이내") 뒤의 결과다.
-// 금액은 모두 아래에 고정값으로 적는다. 조합마다의 합계 · 예산 차이도 미리 적어 둔 표(COMBOS)에서 찾는다 (목에서도 계산하지 않는다).
+// 더 본 항공권(moreFlights, 4순위~)과 더 본 숙소(moreStays, 4순위~)는 moreOffers 시나리오에만 있고, 다른 시나리오에서는 빈 목록이다.
+// 금액은 모두 아래에 고정값으로 적는다. 조합마다의 합계 · 예산 차이도 미리 적어 둔 표(COMBOS · MORE_COMBOS)에서 찾는다 (목에서도 계산하지 않는다).
 import type { Schemas } from '@/shared/api/client';
 import type { MockSearch } from './search';
 
@@ -15,7 +16,7 @@ type DataVersion = 1 | 2;
 export const dataVersionOf = (s: Pick<MockSearch, 'versionNo'>): DataVersion =>
   s.versionNo >= 2 ? 2 : 1;
 
-type HotelKey = 'H4' | 'H5' | 'H6' | 'H7' | 'H8';
+type HotelKey = 'H4' | 'H5' | 'H6' | 'H7' | 'H8' | 'H9' | 'H10' | 'H11' | 'H12';
 const HOTELS: Record<
   HotelKey,
   Pick<
@@ -74,6 +75,43 @@ const HOTELS: Record<
     refundable: true,
     cancelPolicy: '체크인 2일 전까지 무료 취소',
   },
+  // moreOffers 시나리오의 더 본 숙소
+  H9: {
+    hotelName: '이케노하타 호텔',
+    stars: 4,
+    area: '우에노역 도보 4분',
+    roomType: '스탠다드 트윈',
+    breakfastIncluded: true,
+    refundable: true,
+    cancelPolicy: '체크인 3일 전까지 무료 취소',
+  },
+  H10: {
+    hotelName: '오카치마치 시티 호텔',
+    stars: 3,
+    area: '우에노역 도보 5분',
+    roomType: '스탠다드 더블',
+    breakfastIncluded: false,
+    refundable: true,
+    cancelPolicy: '체크인 1일 전까지 무료 취소',
+  },
+  H11: {
+    hotelName: '시타마치 아트 호텔',
+    stars: 3,
+    area: '우에노히로코지역 도보 2분',
+    roomType: '세미더블',
+    breakfastIncluded: true,
+    refundable: false,
+    cancelPolicy: '환불 불가',
+  },
+  H12: {
+    hotelName: '뮤지엄 파크 인',
+    stars: 3,
+    area: '우에노역 도보 3분',
+    roomType: '스탠다드 더블',
+    breakfastIncluded: true,
+    refundable: true,
+    cancelPolicy: '체크인 2일 전까지 무료 취소',
+  },
 };
 
 // 추가 선택: 수하물은 항공권마다, 조식은 조식이 빠진 숙소마다 (금액은 인원 · 기간 전체)
@@ -102,8 +140,9 @@ const ADDON_NAME: Record<OfferAddon['kind'], string> = {
 type StayRow = [stayOfferId: number, hotel: HotelKey, priceAmount: number, mealId: number | null];
 
 interface FlightRow {
-  flight: Omit<OfferFlight, 'rank' | 'stays' | 'stayFromAmount' | 'addons'>;
-  bagId: number;
+  flight: Omit<OfferFlight, 'rank' | 'stays' | 'moreStays' | 'stayFromAmount' | 'addons'>;
+  /** 수하물 추가 id. 수하물을 더 살 수 없는 항공권은 null */
+  bagId: number | null;
   checkIn: string;
   checkOut: string;
   /** 판마다 숙소 3곳 (순위 순)과 그 가운데 가장 낮은 요금 */
@@ -233,10 +272,158 @@ const FLIGHTS: FlightRow[] = [
   },
 ];
 
+/**
+ * moreOffers 시나리오: 항공권마다 추천 숙소 3곳 다음 순위의 숙소 (4순위부터, 표식 없음).
+ * 판(v1 · v2)과 상관없이 같다. 없는 항공권은 더 본 숙소도 없다(빈 목록)
+ */
+const MORE_STAYS: Partial<Record<number, StayRow[]>> = {
+  101: [
+    [206, 'H9', 468600, null],
+    [207, 'H10', 276000, 957],
+    [208, 'H11', 289800, null],
+    [209, 'H12', 351000, null],
+  ],
+  102: [
+    [216, 'H9', 452700, null],
+    [217, 'H10', 262200, 967],
+    [218, 'H11', 276300, null],
+  ],
+  104: [
+    [236, 'H9', 468600, null],
+    [237, 'H12', 351000, null],
+  ],
+};
+
+/** moreOffers 시나리오: 더 본 항공권 (4순위부터, 표식 없음). 항공권마다 숙소 3곳은 위 항공권들과 같은 방식으로 판마다 다르다 */
+const MORE_FLIGHTS: FlightRow[] = [
+  {
+    flight: {
+      flightOfferId: 104,
+      source: 'Duffel',
+      airlineCode: 'OZ',
+      airlineName: '아시아나항공',
+      cabinClass: 'ECONOMY',
+      passengerCount: 2,
+      priceAmount: 624600,
+      baggage: '위탁 23kg 포함',
+      fit: '요청한 12월 18일 오전 10:20 출발',
+      tags: [],
+      outbound: leg('OZ 104', 'ICN', 'NRT', '2026-12-18T10:20:00', '2026-12-18T12:45:00', 145),
+      inbound: leg('OZ 107', 'NRT', 'ICN', '2026-12-21T13:40:00', '2026-12-21T16:20:00', 160),
+    },
+    bagId: 904,
+    checkIn: '2026-12-18',
+    checkOut: '2026-12-21',
+    stays: {
+      1: {
+        rows: [
+          [231, 'H4', 312600, 981],
+          [232, 'H5', 421800, null],
+          [233, 'H6', 268400, 983],
+        ],
+        from: 268400,
+      },
+      2: {
+        rows: [
+          [231, 'H4', 312600, 981],
+          [234, 'H7', 438000, null],
+          [235, 'H8', 334200, 985],
+        ],
+        from: 312600,
+      },
+    },
+  },
+  {
+    flight: {
+      flightOfferId: 105,
+      source: 'Duffel',
+      airlineCode: 'WE',
+      airlineName: '파라타항공',
+      cabinClass: 'ECONOMY',
+      passengerCount: 2,
+      priceAmount: 452400,
+      baggage: '위탁 15kg 포함',
+      fit: '요청한 시간대 끝인 12월 18일 오전 11:50 출발',
+      tags: [],
+      outbound: leg('WE 213', 'ICN', 'NRT', '2026-12-18T11:50:00', '2026-12-18T14:20:00', 150),
+      inbound: leg('WE 214', 'NRT', 'ICN', '2026-12-21T15:30:00', '2026-12-21T18:15:00', 165),
+    },
+    // 수하물을 더 살 수 없는 항공권 (추가 선택은 조식만)
+    bagId: null,
+    checkIn: '2026-12-18',
+    checkOut: '2026-12-21',
+    stays: {
+      1: {
+        rows: [
+          [241, 'H4', 312600, 991],
+          [242, 'H5', 421800, null],
+          [243, 'H6', 268400, 993],
+        ],
+        from: 268400,
+      },
+      2: {
+        rows: [
+          [241, 'H4', 312600, 991],
+          [244, 'H7', 438000, null],
+          [245, 'H8', 334200, 995],
+        ],
+        from: 312600,
+      },
+    },
+  },
+  {
+    flight: {
+      flightOfferId: 106,
+      source: 'Duffel',
+      airlineCode: 'KE',
+      airlineName: '대한항공',
+      cabinClass: 'ECONOMY',
+      passengerCount: 2,
+      priceAmount: 568200,
+      baggage: '위탁 23kg 포함',
+      fit: '요청한 시간대(오전)보다 늦은 12월 18일 오후 01:05 출발',
+      tags: [],
+      outbound: leg('KE 705', 'ICN', 'NRT', '2026-12-18T13:05:00', '2026-12-18T15:30:00', 145),
+      inbound: leg('KE 706', 'NRT', 'ICN', '2026-12-21T16:40:00', '2026-12-21T19:20:00', 160),
+    },
+    bagId: 906,
+    checkIn: '2026-12-18',
+    checkOut: '2026-12-21',
+    stays: {
+      1: {
+        rows: [
+          [251, 'H4', 312600, 1001],
+          [252, 'H5', 421800, null],
+          [253, 'H6', 268400, 1003],
+        ],
+        from: 268400,
+      },
+      2: {
+        rows: [
+          [251, 'H4', 312600, 1001],
+          [254, 'H7', 438000, null],
+          [255, 'H8', 334200, 1005],
+        ],
+        from: 312600,
+      },
+    },
+  },
+];
+
 /** v2 에서 새로 들어온 숙소 */
 const NEW_IN_V2: HotelKey[] = ['H7', 'H8'];
 
-function stayOf(row: StayRow, rank: number, f: FlightRow, v: DataVersion): OfferStay {
+/**
+ * 숙소 한 줄. isNew 는 서버처럼 추천 자리(항공권 1~3순위의 숙소 1~3순위)에서만 판단한다:
+ * v2 의 추천 자리면 새로 들어온 숙소인지, 첫 검색(v1)이거나 더보기면 null
+ */
+function stayOf(
+  row: StayRow,
+  rank: number,
+  f: FlightRow,
+  v: DataVersion,
+  recommended: boolean,
+): OfferStay {
   const [stayOfferId, hotel, priceAmount, mealId] = row;
   return {
     rank,
@@ -252,32 +439,51 @@ function stayOf(row: StayRow, rank: number, f: FlightRow, v: DataVersion): Offer
     priceAmount,
     imageUrl: null,
     tags: rank === 1 ? ['추천'] : [],
-    isNew: v === 2 && NEW_IN_V2.includes(hotel),
+    isNew: v === 2 && recommended ? NEW_IN_V2.includes(hotel) : null,
     addons: mealId === null ? [] : [meal(mealId)],
   };
 }
 
-function flightOf(f: FlightRow, rank: number, v: DataVersion): OfferFlight {
+/** 항공권 한 건. more 이면 더 본 숙소(moreStays)를 붙인다 ("부터" 금액은 추천 숙소 3곳 가운데 가장 낮은 값 그대로) */
+function flightOf(f: FlightRow, rank: number, v: DataVersion, more: boolean): OfferFlight {
   const { rows, from } = f.stays[v];
+  const extra = more ? (MORE_STAYS[f.flight.flightOfferId] ?? []) : [];
+  // 추천 항공권(1~3순위)의 추천 숙소만 추천 자리다
+  const recommended = rank <= FLIGHTS.length;
   return {
     rank,
     ...f.flight,
     stayFromAmount: from,
-    stays: rows.map((row, i) => stayOf(row, i + 1, f, v)),
-    addons: [bag(f.bagId)],
+    stays: rows.map((row, i) => stayOf(row, i + 1, f, v, recommended)),
+    moreStays: extra.map((row, i) => stayOf(row, rows.length + i + 1, f, v, false)),
+    addons: f.bagId === null ? [] : [bag(f.bagId)],
   };
 }
 
-/** 결과 목록의 항공권들 (순위 순) */
-export const offerFlightsOf = (s: Pick<MockSearch, 'versionNo'>): OfferFlight[] =>
-  FLIGHTS.map((f, i) => flightOf(f, i + 1, dataVersionOf(s)));
+/** 더 본 항공권 · 숙소가 있는 시나리오인가 */
+const moreOn = (s: Pick<MockSearch, 'scenario'>) => s.scenario === 'moreOffers';
+
+/** 결과 목록의 항공권들 (순위 순). moreOffers 시나리오면 항공권마다 더 본 숙소(moreStays)가 붙는다 */
+export const offerFlightsOf = (s: Pick<MockSearch, 'versionNo' | 'scenario'>): OfferFlight[] =>
+  FLIGHTS.map((f, i) => flightOf(f, i + 1, dataVersionOf(s), moreOn(s)));
+
+/** 결과 목록의 더 본 항공권들 (4순위부터). moreOffers 시나리오가 아니면 빈 목록 */
+export const moreFlightsOf = (s: Pick<MockSearch, 'versionNo' | 'scenario'>): OfferFlight[] =>
+  moreOn(s)
+    ? MORE_FLIGHTS.map((f, i) => flightOf(f, FLIGHTS.length + i + 1, dataVersionOf(s), true))
+    : [];
+
+/** 고를 수 있는 항공권 전부: 결과 목록의 항공권과 더 본 항공권 */
+const choosableFlightsOf = (s: Pick<MockSearch, 'versionNo' | 'scenario'>) => [
+  ...offerFlightsOf(s),
+  ...moreFlightsOf(s),
+];
 
 /**
- * 조합마다의 금액 (미리 적어 둔 값):
- * [판, 항공권, 숙소, 추가 선택(작은 id 부터), 항공 금액, 숙소 금액, 추가 금액, 합계, 예산 1,600,000원 대비, 예산 800,000원 대비]
+ * 한 조합의 금액 (미리 적어 둔 값):
+ * [항공권, 숙소, 추가 선택(작은 id 부터), 항공 금액, 숙소 금액, 추가 금액, 합계, 예산 1,600,000원 대비, 예산 800,000원 대비]
  */
-type ComboRow = [
-  version: DataVersion,
+type Amounts = [
   flightOfferId: number,
   stayOfferId: number,
   addonIds: number[],
@@ -288,6 +494,8 @@ type ComboRow = [
   gapNormal: number,
   gapOver: number,
 ];
+/** 조합마다의 금액: [판, ...한 조합의 금액] */
+type ComboRow = [version: DataVersion, ...amounts: Amounts];
 const COMBOS: ComboRow[] = [
   // v1
   [1, 101, 201, [], 596400, 312600, 0, 909000, 691000, -109000],
@@ -353,6 +561,90 @@ const COMBOS: ComboRow[] = [
   [2, 103, 225, [903, 975], 742000, 334200, 92000, 1168200, 431800, -368200],
 ];
 
+/** moreOffers 시나리오: 더 본 숙소(moreStays)를 고른 조합. 더 본 숙소는 판과 상관없이 같으므로 두 판에 똑같이 쓴다 */
+const MORE_STAY_COMBOS: Amounts[] = [
+  [101, 206, [], 596400, 468600, 0, 1065000, 535000, -265000],
+  [101, 206, [901], 596400, 468600, 44000, 1109000, 491000, -309000],
+  [101, 207, [], 596400, 276000, 0, 872400, 727600, -72400],
+  [101, 207, [901], 596400, 276000, 44000, 916400, 683600, -116400],
+  [101, 207, [957], 596400, 276000, 48000, 920400, 679600, -120400],
+  [101, 207, [901, 957], 596400, 276000, 92000, 964400, 635600, -164400],
+  [101, 208, [], 596400, 289800, 0, 886200, 713800, -86200],
+  [101, 208, [901], 596400, 289800, 44000, 930200, 669800, -130200],
+  [101, 209, [], 596400, 351000, 0, 947400, 652600, -147400],
+  [101, 209, [901], 596400, 351000, 44000, 991400, 608600, -191400],
+  [102, 216, [], 438200, 452700, 0, 890900, 709100, -90900],
+  [102, 216, [902], 438200, 452700, 44000, 934900, 665100, -134900],
+  [102, 217, [], 438200, 262200, 0, 700400, 899600, 99600],
+  [102, 217, [902], 438200, 262200, 44000, 744400, 855600, 55600],
+  [102, 217, [967], 438200, 262200, 48000, 748400, 851600, 51600],
+  [102, 217, [902, 967], 438200, 262200, 92000, 792400, 807600, 7600],
+  [102, 218, [], 438200, 276300, 0, 714500, 885500, 85500],
+  [102, 218, [902], 438200, 276300, 44000, 758500, 841500, 41500],
+  [104, 236, [], 624600, 468600, 0, 1093200, 506800, -293200],
+  [104, 236, [904], 624600, 468600, 44000, 1137200, 462800, -337200],
+  [104, 237, [], 624600, 351000, 0, 975600, 624400, -175600],
+  [104, 237, [904], 624600, 351000, 44000, 1019600, 580400, -219600],
+];
+
+/** moreOffers 시나리오에만 있는 조합: 더 본 항공권(104 · 105 · 106)의 추천 숙소 3곳(판마다)과 더 본 숙소 */
+const MORE_COMBOS: ComboRow[] = [
+  // v1
+  [1, 104, 231, [], 624600, 312600, 0, 937200, 662800, -137200],
+  [1, 104, 231, [904], 624600, 312600, 44000, 981200, 618800, -181200],
+  [1, 104, 231, [981], 624600, 312600, 48000, 985200, 614800, -185200],
+  [1, 104, 231, [904, 981], 624600, 312600, 92000, 1029200, 570800, -229200],
+  [1, 104, 232, [], 624600, 421800, 0, 1046400, 553600, -246400],
+  [1, 104, 232, [904], 624600, 421800, 44000, 1090400, 509600, -290400],
+  [1, 104, 233, [], 624600, 268400, 0, 893000, 707000, -93000],
+  [1, 104, 233, [904], 624600, 268400, 44000, 937000, 663000, -137000],
+  [1, 104, 233, [983], 624600, 268400, 48000, 941000, 659000, -141000],
+  [1, 104, 233, [904, 983], 624600, 268400, 92000, 985000, 615000, -185000],
+  [1, 105, 241, [], 452400, 312600, 0, 765000, 835000, 35000],
+  [1, 105, 241, [991], 452400, 312600, 48000, 813000, 787000, -13000],
+  [1, 105, 242, [], 452400, 421800, 0, 874200, 725800, -74200],
+  [1, 105, 243, [], 452400, 268400, 0, 720800, 879200, 79200],
+  [1, 105, 243, [993], 452400, 268400, 48000, 768800, 831200, 31200],
+  [1, 106, 251, [], 568200, 312600, 0, 880800, 719200, -80800],
+  [1, 106, 251, [906], 568200, 312600, 44000, 924800, 675200, -124800],
+  [1, 106, 251, [1001], 568200, 312600, 48000, 928800, 671200, -128800],
+  [1, 106, 251, [906, 1001], 568200, 312600, 92000, 972800, 627200, -172800],
+  [1, 106, 252, [], 568200, 421800, 0, 990000, 610000, -190000],
+  [1, 106, 252, [906], 568200, 421800, 44000, 1034000, 566000, -234000],
+  [1, 106, 253, [], 568200, 268400, 0, 836600, 763400, -36600],
+  [1, 106, 253, [906], 568200, 268400, 44000, 880600, 719400, -80600],
+  [1, 106, 253, [1003], 568200, 268400, 48000, 884600, 715400, -84600],
+  [1, 106, 253, [906, 1003], 568200, 268400, 92000, 928600, 671400, -128600],
+  // v2
+  [2, 104, 231, [], 624600, 312600, 0, 937200, 662800, -137200],
+  [2, 104, 231, [904], 624600, 312600, 44000, 981200, 618800, -181200],
+  [2, 104, 231, [981], 624600, 312600, 48000, 985200, 614800, -185200],
+  [2, 104, 231, [904, 981], 624600, 312600, 92000, 1029200, 570800, -229200],
+  [2, 104, 234, [], 624600, 438000, 0, 1062600, 537400, -262600],
+  [2, 104, 234, [904], 624600, 438000, 44000, 1106600, 493400, -306600],
+  [2, 104, 235, [], 624600, 334200, 0, 958800, 641200, -158800],
+  [2, 104, 235, [904], 624600, 334200, 44000, 1002800, 597200, -202800],
+  [2, 104, 235, [985], 624600, 334200, 48000, 1006800, 593200, -206800],
+  [2, 104, 235, [904, 985], 624600, 334200, 92000, 1050800, 549200, -250800],
+  [2, 105, 241, [], 452400, 312600, 0, 765000, 835000, 35000],
+  [2, 105, 241, [991], 452400, 312600, 48000, 813000, 787000, -13000],
+  [2, 105, 244, [], 452400, 438000, 0, 890400, 709600, -90400],
+  [2, 105, 245, [], 452400, 334200, 0, 786600, 813400, 13400],
+  [2, 105, 245, [995], 452400, 334200, 48000, 834600, 765400, -34600],
+  [2, 106, 251, [], 568200, 312600, 0, 880800, 719200, -80800],
+  [2, 106, 251, [906], 568200, 312600, 44000, 924800, 675200, -124800],
+  [2, 106, 251, [1001], 568200, 312600, 48000, 928800, 671200, -128800],
+  [2, 106, 251, [906, 1001], 568200, 312600, 92000, 972800, 627200, -172800],
+  [2, 106, 254, [], 568200, 438000, 0, 1006200, 593800, -206200],
+  [2, 106, 254, [906], 568200, 438000, 44000, 1050200, 549800, -250200],
+  [2, 106, 255, [], 568200, 334200, 0, 902400, 697600, -102400],
+  [2, 106, 255, [906], 568200, 334200, 44000, 946400, 653600, -146400],
+  [2, 106, 255, [1005], 568200, 334200, 48000, 950400, 649600, -150400],
+  [2, 106, 255, [906, 1005], 568200, 334200, 92000, 994400, 605600, -194400],
+  // 더 본 숙소 (두 판 모두)
+  ...([1, 2] as const).flatMap((v) => MORE_STAY_COMBOS.map((row): ComboRow => [v, ...row])),
+];
+
 /** 고른 것: 항공권 · 숙소 · 추가 선택 */
 export interface MockSelection {
   flightOfferId: number;
@@ -369,9 +661,10 @@ export const DEFAULT_SELECTION: MockSelection = {
 const sameIds = (a: readonly number[], b: readonly number[]) =>
   a.length === b.length && [...a].sort().every((id, i) => id === [...b].sort()[i]);
 
-export function comboRowOf(s: Pick<MockSearch, 'versionNo'>, pick: MockSelection) {
+/** 고른 조합의 금액 줄. moreOffers 시나리오면 더 본 항공권 · 숙소의 조합에서도 찾는다 */
+export function comboRowOf(s: Pick<MockSearch, 'versionNo' | 'scenario'>, pick: MockSelection) {
   const v = dataVersionOf(s);
-  return COMBOS.find(
+  return (moreOn(s) ? [...COMBOS, ...MORE_COMBOS] : COMBOS).find(
     ([cv, f, st, ids]) =>
       cv === v &&
       f === pick.flightOfferId &&
@@ -380,14 +673,21 @@ export function comboRowOf(s: Pick<MockSearch, 'versionNo'>, pick: MockSelection
   );
 }
 
-/** 바꾸려는 조합을 검사한다. 없는 항공권 · 그 항공권의 숙소가 아님 · 고를 수 없는 추가 선택이면 그 오류 코드 */
+/** 그 항공권의 숙소: 추천 숙소나 더 본 숙소(moreStays) 가운데 하나 */
+const stayIn = (flight: OfferFlight, stayOfferId: number) =>
+  [...flight.stays, ...(flight.moreStays ?? [])].find((h) => h.stayOfferId === stayOfferId);
+
+/**
+ * 바꾸려는 조합을 검사한다. 없는 항공권 · 그 항공권의 숙소가 아님 · 고를 수 없는 추가 선택이면 그 오류 코드.
+ * moreOffers 시나리오면 더 본 항공권 · 숙소도 고를 수 있다
+ */
 export function selectionError(
-  s: Pick<MockSearch, 'versionNo'>,
+  s: Pick<MockSearch, 'versionNo' | 'scenario'>,
   pick: MockSelection,
 ): 'COMBINATION400_1' | 'COMBINATION400_2' | 'COMBINATION400_3' | null {
-  const flight = offerFlightsOf(s).find((f) => f.flightOfferId === pick.flightOfferId);
+  const flight = choosableFlightsOf(s).find((f) => f.flightOfferId === pick.flightOfferId);
   if (!flight) return 'COMBINATION400_1';
-  const stay = flight.stays.find((h) => h.stayOfferId === pick.stayOfferId);
+  const stay = stayIn(flight, pick.stayOfferId);
   if (!stay) return 'COMBINATION400_2';
   const allowed = [...flight.addons, ...stay.addons].map((a) => a.addonId);
   if (!pick.addonIds.every((id) => allowed.includes(id))) return 'COMBINATION400_3';
@@ -404,8 +704,8 @@ export function combinationFor(
   at: string,
 ): Combination | null {
   const row = comboRowOf(s, pick);
-  const flight = offerFlightsOf(s).find((f) => f.flightOfferId === pick.flightOfferId);
-  const stay = flight?.stays.find((h) => h.stayOfferId === pick.stayOfferId);
+  const flight = choosableFlightsOf(s).find((f) => f.flightOfferId === pick.flightOfferId);
+  const stay = flight && stayIn(flight, pick.stayOfferId);
   if (!row || !flight || !stay) return null;
   const addons = [...flight.addons, ...stay.addons].filter((a) =>
     pick.addonIds.includes(a.addonId),

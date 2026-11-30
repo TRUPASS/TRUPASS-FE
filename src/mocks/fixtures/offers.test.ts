@@ -1,5 +1,11 @@
 // 목의 조합 금액 표가 맞게 적혔는지 확인한다. 화면 · 목은 금액을 계산하지 않고, 이 검사만 표의 숫자끼리 맞는지 본다.
-import { comboRowOf, DEFAULT_SELECTION, offerFlightsOf, selectionError } from './offers';
+import {
+  comboRowOf,
+  DEFAULT_SELECTION,
+  moreFlightsOf,
+  offerFlightsOf,
+  selectionError,
+} from './offers';
 
 const BUDGET = { normal: 1600000, over: 800000 };
 
@@ -63,6 +69,97 @@ describe('목 결과 목록 · 조합 표', () => {
     );
     expect(selectionError(v, { flightOfferId: 102, stayOfferId: 213, addonIds: [902, 963] })).toBe(
       null,
+    );
+  });
+});
+
+describe('목 결과 목록 · 더 본 항공권 · 숙소 (moreOffers)', () => {
+  const more = (versionNo: number) => ({ versionNo, scenario: 'moreOffers' as const });
+
+  it('판마다 더 본 항공권 · 숙소까지 모든 조합(추가 선택 포함)이 표에 있고, 표의 금액이 서로 맞는다', () => {
+    for (const versionNo of [1, 2]) {
+      const s = more(versionNo);
+      for (const f of [...offerFlightsOf(s), ...moreFlightsOf(s)]) {
+        expect(f.stays).toHaveLength(3);
+        for (const h of [...f.stays, ...(f.moreStays ?? [])]) {
+          const bag = f.addons.map((a) => a.addonId);
+          const meal = h.addons.map((a) => a.addonId);
+          // 수하물이 없는 항공권 · 조식이 포함된 숙소도 있어서 겹치는 묶음은 한 번만 본다
+          const picks = [[], bag, meal, [...bag, ...meal]].filter(
+            (ids, i, all) => all.findIndex((o) => String(o) === String(ids)) === i,
+          );
+          for (const addonIds of picks) {
+            const pick = { flightOfferId: f.flightOfferId, stayOfferId: h.stayOfferId, addonIds };
+            const row = comboRowOf(s, pick);
+            expect(
+              row,
+              `${versionNo}/${f.flightOfferId}/${h.stayOfferId}/${addonIds}`,
+            ).toBeDefined();
+            expect(selectionError(s, pick)).toBeNull();
+            const [, , , , flight, stay, addon, total, gapNormal, gapOver] = row!;
+            expect(flight).toBe(f.priceAmount);
+            expect(stay).toBe(h.priceAmount);
+            expect(flight + stay + addon).toBe(total);
+            expect(BUDGET.normal - total).toBe(gapNormal);
+            expect(BUDGET.over - total).toBe(gapOver);
+          }
+        }
+        // "부터" 금액은 추천 숙소 3곳 가운데 가장 낮은 요금 (더 본 숙소는 넣지 않는다)
+        expect(f.stayFromAmount).toBe(Math.min(...f.stays.map((h) => h.priceAmount)));
+      }
+    }
+  });
+
+  it('더 본 항공권은 4순위부터, 더 본 숙소는 항공권마다 4순위부터 표식 없이 온다', () => {
+    const s = more(1);
+    const flights = offerFlightsOf(s);
+    const extra = moreFlightsOf(s);
+    expect(extra.map((f) => [f.flightOfferId, f.rank])).toEqual([
+      [104, 4],
+      [105, 5],
+      [106, 6],
+    ]);
+    expect(extra.map((f) => f.tags)).toEqual([[], [], []]);
+    // 더 본 숙소가 없는 항공권도 있다 (빈 목록)
+    expect([...flights, ...extra].map((f) => f.moreStays?.length)).toEqual([4, 3, 0, 2, 0, 0]);
+    for (const f of [...flights, ...extra]) {
+      expect(f.moreStays?.map((h) => h.rank)).toEqual(f.moreStays?.map((_, i) => i + 4));
+      expect(f.moreStays?.every((h) => h.tags.length === 0)).toBe(true);
+    }
+    // 수하물을 더 살 수 없는 항공권 (추가 선택은 조식만)
+    expect(extra[1]!.addons).toEqual([]);
+  });
+
+  it('다른 시나리오에서는 더 본 항공권 · 숙소가 빈 목록이다', () => {
+    for (const s of [{ versionNo: 1 }, { versionNo: 2, scenario: 'overBudget' as const }]) {
+      expect(moreFlightsOf(s)).toEqual([]);
+      expect(offerFlightsOf(s).map((f) => f.moreStays)).toEqual([[], [], []]);
+    }
+  });
+
+  it('더 본 항공권 · 숙소는 moreOffers 에서만 고를 수 있고, 고를 수 없는 것은 같은 오류 코드로 거절한다', () => {
+    const v = { versionNo: 1 };
+    expect(selectionError(v, { flightOfferId: 101, stayOfferId: 206, addonIds: [] })).toBe(
+      'COMBINATION400_2',
+    );
+    expect(selectionError(v, { flightOfferId: 104, stayOfferId: 231, addonIds: [] })).toBe(
+      'COMBINATION400_1',
+    );
+    const m = more(1);
+    expect(selectionError(m, { flightOfferId: 101, stayOfferId: 206, addonIds: [] })).toBeNull();
+    expect(
+      selectionError(m, { flightOfferId: 104, stayOfferId: 231, addonIds: [904, 981] }),
+    ).toBeNull();
+    expect(selectionError(m, { flightOfferId: 105, stayOfferId: 241, addonIds: [991] })).toBeNull();
+    // 수하물이 없는 항공권의 수하물 · 다른 항공권의 더 본 숙소 · v2 에 없는 숙소
+    expect(selectionError(m, { flightOfferId: 105, stayOfferId: 241, addonIds: [904] })).toBe(
+      'COMBINATION400_3',
+    );
+    expect(selectionError(m, { flightOfferId: 102, stayOfferId: 206, addonIds: [] })).toBe(
+      'COMBINATION400_2',
+    );
+    expect(selectionError(more(2), { flightOfferId: 104, stayOfferId: 232, addonIds: [] })).toBe(
+      'COMBINATION400_2',
     );
   });
 });
