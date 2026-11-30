@@ -1,6 +1,7 @@
 {
   "koreanair": {
     "label": "대한항공",
+    "iata": "KE",
     "w": 105,
     "h": 16,
     "source": "https://commons.wikimedia.org/wiki/File:Korean_Air_2025.svg",
@@ -8,9 +9,434 @@
   },
   "jejuair": {
     "label": "제주항공",
+    "iata": "7C",
     "w": 61,
     "h": 12,
     "source": "https://commons.wikimedia.org/wiki/File:Jeju_Air_Logo.svg",
     "by": "Jeju Air (벡터화: Jeromi Mikhael)"
+  },
+  "hahnair": {
+    "label": "한에어",
+    "iata": "HR",
+    "w": 87,
+    "h": 17,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/HR.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "singaporeairlines": {
+    "label": "싱가포르항공",
+    "iata": "SQ",
+    "w": 107,
+    "h": 14,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/SQ.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "chinaeastern": {
+    "label": "중국동방항공",
+    "iata": "MU",
+    "w": 83,
+    "h": 18,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/MU.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "jal": {
+    "label": "일본항공",
+    "iata": "JL",
+    "w": 112,
+    "h": 10,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/JL.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "ana": {
+    "label": "전일본공수",
+    "iata": "NH",
+    "w": 112,
+    "h": 11,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/NH.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "asiana": {
+    "label": "아시아나항공",
+    "iata": "OZ",
+    "w": 76,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/OZ.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "vietnamairlines": {
+    "label": "베트남항공",
+    "iata": "VN",
+    "w": 111,
+    "h": 14,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/VN.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "philippineairlines": {
+    "label": "필리핀항공",
+    "iata": "PR",
+    "w": 100,
+    "h": 15,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/PR.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "airchina": {
+    "label": "중국국제항공",
+    "iata": "CA",
+    "w": 64,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/CA.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "chinasouthern": {
+    "label": "중국남방항공",
+    "iata": "CZ",
+    "w": 82,
+    "h": 18,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/CZ.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "vietjetair": {
+    "label": "비엣젯항공",
+    "iata": "VJ",
+    "w": 79,
+    "h": 19,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/VJ.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "evaair": {
+    "label": "에바항공",
+    "iata": "BR",
+    "w": 81,
+    "h": 18,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/BR.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "airmacau": {
+    "label": "에어마카오",
+    "iata": "NX",
+    "w": 76,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/NX.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "malaysiaairlines": {
+    "label": "말레이시아항공",
+    "iata": "MH",
+    "w": 78,
+    "h": 19,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/MH.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "hongkongairlines": {
+    "label": "홍콩항공",
+    "iata": "HX",
+    "w": 86,
+    "h": 17,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/HX.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "thaiairways": {
+    "label": "타이항공",
+    "iata": "TG",
+    "w": 68,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/TG.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "starlux": {
+    "label": "스타럭스항공",
+    "iata": "JX",
+    "w": 82,
+    "h": 18,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/JX.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "flexflight": {
+    "label": "플렉스플라이트",
+    "iata": "W2",
+    "w": 76,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/W2.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "hainanairlines": {
+    "label": "하이난항공",
+    "iata": "HU",
+    "w": 76,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/HU.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "airpremia": {
+    "label": "에어프레미아",
+    "iata": "YP",
+    "w": 112,
+    "h": 13,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/YP.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "shandongairlines": {
+    "label": "산둥항공",
+    "iata": "SC",
+    "w": 74,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/SC.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "solaseedair": {
+    "label": "솔라시드항공",
+    "iata": "6J",
+    "w": 79,
+    "h": 19,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/6J.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "uniair": {
+    "label": "유니항공",
+    "iata": "B7",
+    "w": 103,
+    "h": 15,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/B7.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "chinaairlines": {
+    "label": "중화항공",
+    "iata": "CI",
+    "w": 100,
+    "h": 15,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/CI.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "cathaypacific": {
+    "label": "캐세이퍼시픽",
+    "iata": "CX",
+    "w": 104,
+    "h": 14,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/CX.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "shanghaiairlines": {
+    "label": "상하이항공",
+    "iata": "FM",
+    "w": 89,
+    "h": 17,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/FM.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "jetstarjapan": {
+    "label": "젯스타 재팬",
+    "iata": "GK",
+    "w": 71,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/GK.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "airdo": {
+    "label": "에어두",
+    "iata": "HD",
+    "w": 69,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/HD.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "juneyaoair": {
+    "label": "길상항공",
+    "iata": "HO",
+    "w": 89,
+    "h": 17,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/HO.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "scoot": {
+    "label": "스쿠트",
+    "iata": "TR",
+    "w": 23,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/TR.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "shenzhenairlines": {
+    "label": "심천항공",
+    "iata": "ZH",
+    "w": 66,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/ZH.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "jinair": {
+    "label": "진에어",
+    "iata": "LJ",
+    "w": 91,
+    "h": 17,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/LJ.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "twayair": {
+    "label": "트리니티항공",
+    "iata": "TW",
+    "w": 48,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/TW.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "airbusan": {
+    "label": "에어부산",
+    "iata": "BX",
+    "w": 64,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/BX.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "airseoul": {
+    "label": "에어서울",
+    "iata": "RS",
+    "w": 104,
+    "h": 14,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/RS.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "eastarjet": {
+    "label": "이스타항공",
+    "iata": "ZE",
+    "w": 55,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/ZE.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "peach": {
+    "label": "피치항공",
+    "iata": "MM",
+    "w": 64,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/MM.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "skymark": {
+    "label": "스카이마크",
+    "iata": "BC",
+    "w": 97,
+    "h": 15,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/BC.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "starflyer": {
+    "label": "스타플라이어",
+    "iata": "7G",
+    "w": 82,
+    "h": 18,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/7G.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "tigerairtaiwan": {
+    "label": "타이거에어 타이완",
+    "iata": "IT",
+    "w": 53,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/IT.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "hkexpress": {
+    "label": "홍콩익스프레스",
+    "iata": "UO",
+    "w": 78,
+    "h": 19,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/UO.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "jetstarasia": {
+    "label": "젯스타 아시아",
+    "iata": "3K",
+    "w": 90,
+    "h": 17,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/3K.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "airasia": {
+    "label": "에어아시아",
+    "iata": "AK",
+    "w": 83,
+    "h": 18,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/AK.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "airasiax": {
+    "label": "에어아시아 엑스",
+    "iata": "D7",
+    "w": 21,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/D7.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "thaiairasiax": {
+    "label": "타이 에어아시아 엑스",
+    "iata": "XJ",
+    "w": 21,
+    "h": 20,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/XJ.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "cebupacific": {
+    "label": "세부퍼시픽",
+    "iata": "5J",
+    "w": 83,
+    "h": 18,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/5J.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "bambooairways": {
+    "label": "뱀부항공",
+    "iata": "QH",
+    "w": 78,
+    "h": 19,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/QH.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "pacificairlines": {
+    "label": "퍼시픽항공",
+    "iata": "BL",
+    "w": 86,
+    "h": 18,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/BL.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "springairlines": {
+    "label": "춘추항공",
+    "iata": "9C",
+    "w": 79,
+    "h": 19,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/9C.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "sichuanairlines": {
+    "label": "쓰촨항공",
+    "iata": "3U",
+    "w": 78,
+    "h": 19,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/3U.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "xiamenairlines": {
+    "label": "샤먼항공",
+    "iata": "MF",
+    "w": 112,
+    "h": 11,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/MF.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "springjapan": {
+    "label": "스프링 재팬",
+    "iata": "IJ",
+    "w": 84,
+    "h": 18,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-lockup/IJ.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
+  },
+  "duffelairways": {
+    "label": "Duffel Airways",
+    "iata": "ZZ",
+    "w": 18,
+    "h": 18,
+    "source": "https://assets.duffel.com/img/airlines/for-light-background/full-color-logo/ZZ.svg",
+    "by": "Duffel 항공사 로고 (상표권은 각 항공사)"
   }
 }

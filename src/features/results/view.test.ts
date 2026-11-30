@@ -2,7 +2,14 @@ import { offerFlightsOf } from '@/mocks/fixtures/offers';
 import { offersOf, type MockSearch } from '@/mocks/fixtures/search';
 import type { OfferFlight, OfferStay, SearchOffers } from '@/shared/api/queries/searches';
 import { FLIGHTS, STAYS_V1, stays } from '@/shared/sample/data';
-import { durationText, legView, moreOfferViews, offerViews, sampleFlightView } from './view';
+import {
+  durationText,
+  legView,
+  moreOfferViews,
+  offerViews,
+  sampleFlightView,
+  sourceView,
+} from './view';
 
 const finished = (versionNo = 1, scenario?: MockSearch['scenario']): MockSearch => ({
   searchId: 1,
@@ -41,7 +48,7 @@ describe('결과 목록 → 항공권 표', () => {
       tags: ['추천'],
       cls: '이코노미, 위탁 23kg 포함',
       price: 596400,
-      src: { name: 'Duffel' },
+      src: { brand: 'duffel' },
       fit: '요청한 12월 18일 오전 09:10 출발',
       from: 268400,
       basis: '12.18 (금) ~ 12.21 (월), 3박, 2인 기준',
@@ -92,8 +99,8 @@ describe('결과 목록 → 항공권 표', () => {
     };
     const flight: OfferFlight = {
       ...base,
-      airlineCode: 'ZZ',
-      airlineName: 'Duffel Airways',
+      airlineCode: 'QQ',
+      airlineName: 'Test Air',
       baggage: null,
       fit: null,
       inbound: null,
@@ -101,7 +108,13 @@ describe('결과 목록 → 항공권 표', () => {
       stays: [stay],
     };
     const [f] = offerViews({ ...offers(), flights: [flight], adultCount: null });
-    expect(f).toMatchObject({ logo: undefined, cls: '이코노미', back: undefined, from: undefined });
+    expect(f).toMatchObject({
+      air: 'Test Air',
+      logo: undefined,
+      cls: '이코노미',
+      back: undefined,
+      from: undefined,
+    });
     expect(f!.fit).toBeUndefined();
     expect(f!.basis).toBe('12.18 (금) ~ 12.21 (월), 3박');
     expect(f!.stays[0]).toMatchObject({
@@ -109,6 +122,22 @@ describe('결과 목록 → 항공권 표', () => {
       cancel: '환불 불가',
       photo: 'https://img.example.com/hotel.jpg',
     });
+  });
+
+  it('로고가 있는 항공사는 IATA 코드로 로고와 한국어 이름을 붙이고, 조회처는 마크로 바꾼다', () => {
+    const base = offerFlightsOf({ versionNo: 1 })[0]!;
+    const flight: OfferFlight = {
+      ...base,
+      source: 'Duffel',
+      airlineCode: 'hr',
+      airlineName: 'Hahn Air',
+      stays: base.stays.map((h) => ({ ...h, source: 'LiteAPI' })),
+    };
+    const [f] = offerViews({ ...offers(), flights: [flight] });
+    expect(f).toMatchObject({ air: '한에어', logo: 'hahnair', src: { brand: 'duffel' } });
+    expect(f!.stays.every((h) => 'brand' in h.src && h.src.brand === 'liteapi')).toBe(true);
+    expect(sourceView(' liteapi ')).toEqual({ brand: 'liteapi' });
+    expect(sourceView('Amadeus')).toEqual({ name: 'Amadeus' });
   });
 
   it('수정 요청 뒤(v2)에 새로 들어온 숙소는 표식을 달고, 그 항공권 줄은 바뀐 것으로 본다', () => {

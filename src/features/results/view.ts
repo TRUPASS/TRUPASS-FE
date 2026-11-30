@@ -1,5 +1,6 @@
 // 결과 화면의 항공권 표가 그리는 모양. 예시 데이터(shared/sample)와 결과 목록 API(offers)를 같은 모양으로 옮겨
 // 항공권 줄 · 숙소 카드 · 추가 선택이 같은 마크업을 쓰게 한다. API 쪽 금액은 받은 값을 그대로 옮기고 더하거나 빼지 않는다.
+import airlines from '@/assets/brands/airlines.json';
 import { shortDate } from '@/features/search/progressText';
 import type {
   FlightLeg,
@@ -159,8 +160,18 @@ export function sampleFlightView(
 
 /* ───────── 결과 목록 API (offers) ───────── */
 
-/** 로고 그림이 있는 항공사 (IATA 코드 → 로고) */
-const LOGOS: Record<string, AirlineKey> = { KE: 'koreanair', '7C': 'jejuair' };
+/** 로고 그림이 있는 항공사 (IATA 코드 → 로고). 로고 파일 · 크기 · 한국어 이름은 assets/brands/airlines.json 에 있다 */
+const LOGOS = new Map(
+  (Object.keys(airlines) as AirlineKey[]).map((key) => [airlines[key].iata, key] as const),
+);
+
+/** 서버가 적어 보내는 요금 조회처 이름 → 마크. 마크가 없는 곳은 받은 이름을 그대로 적는다 */
+const SOURCES: Record<string, BrandKey> = { duffel: 'duffel', liteapi: 'liteapi' };
+
+export function sourceView(name: string): SourceView {
+  const brand = SOURCES[name.trim().toLowerCase()];
+  return brand ? { brand } : { name };
+}
 
 const CABIN: Record<string, string> = {
   ECONOMY: '이코노미',
@@ -245,7 +256,7 @@ export function offerStayView(s: OfferStay, index: number): StayView {
       .join(', '),
     cancel: cancelText(s),
     price: s.priceAmount,
-    src: { name: s.source },
+    src: sourceView(s.source),
     isNew: s.isNew === true,
     addOns: s.addons.map(addOnView),
   };
@@ -265,14 +276,16 @@ function basisText(f: OfferFlight, adults: number | null | undefined): string {
 export function offerFlightView(f: OfferFlight, offers: SearchOffers): FlightView {
   const stays = [...f.stays].sort((a, b) => a.rank - b.rank);
   const more = listOf(f.moreStays).sort(byRank);
+  // 어느 항공사를 보일지(airlineCode · airlineName)는 백엔드가 고른다. 로고가 있는 항공사는 airlines.json 의 한국어 이름을, 없으면 받은 이름을 그대로 쓴다
+  const logo = LOGOS.get(f.airlineCode.toUpperCase());
   return {
     id: String(f.flightOfferId),
-    air: f.airlineName,
-    logo: LOGOS[f.airlineCode.toUpperCase()],
+    air: logo ? airlines[logo].label : f.airlineName,
+    logo,
     tags: f.tags,
     cls: [cabinText(f.cabinClass), f.baggage].filter(Boolean).join(', '),
     price: f.priceAmount,
-    src: { name: f.source },
+    src: sourceView(f.source),
     fit: f.fit ?? undefined,
     out: legView(f.outbound),
     back: f.inbound ? legView(f.inbound) : undefined,
