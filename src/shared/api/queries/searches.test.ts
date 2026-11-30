@@ -1,4 +1,32 @@
-import { SEARCH_POLL_MS, searchPollInterval } from './searches';
+import { moreFlightsOf, offerFlightsOf } from '@/mocks/fixtures/offers';
+import {
+  SEARCH_POLL_MS,
+  searchPollInterval,
+  withUsableMore,
+  type OfferFlight,
+  type OfferStay,
+  type SearchOffers,
+} from './searches';
+
+const MORE = { versionNo: 1, scenario: 'moreOffers' } as const;
+
+/** 목의 moreOffers 결과 목록 (추천 항공권 3건 · 더 본 항공권 3건) */
+const offersWith = (over: Partial<SearchOffers> = {}): SearchOffers => ({
+  searchId: 1,
+  versionNo: 1,
+  status: 'COMPLETED',
+  currency: 'KRW',
+  notices: [],
+  flights: offerFlightsOf(MORE),
+  moreFlights: moreFlightsOf(MORE),
+  ...over,
+});
+
+/** 계약과 다른 응답(null, 빠진 필드)을 흉내 낼 때만 쓴다 */
+const broken = <T>(value: unknown) => value as T;
+const flightIds = (flights: OfferFlight[] | undefined) =>
+  (flights ?? []).map((f) => f.flightOfferId);
+const stayIds = (stays: OfferStay[] | undefined) => (stays ?? []).map((s) => s.stayOfferId);
 
 describe('검색 진행 상태 폴링', () => {
   it('진행 중이면 1.5초마다 다시 묻고, 끝났거나 아직 모르면 멈춘다', () => {
@@ -8,5 +36,109 @@ describe('검색 진행 상태 폴링', () => {
     expect(searchPollInterval('FAILED')).toBe(false);
     expect(searchPollInterval('CANCELED')).toBe(false);
     expect(searchPollInterval(undefined)).toBe(false);
+  });
+});
+
+describe('결과 목록의 더 본 항공권 · 숙소', () => {
+  it('모양이 맞으면 그대로 둔다', () => {
+    const offers = offersWith();
+    expect(withUsableMore(offers)).toEqual(offers);
+  });
+
+  it('없거나 null 이면 빈 목록으로 본다', () => {
+    const got = withUsableMore(
+      offersWith({
+        flights: offerFlightsOf(MORE).map((f) => ({ ...f, moreStays: broken<OfferStay[]>(null) })),
+        moreFlights: undefined,
+      }),
+    );
+    expect(got.moreFlights).toEqual([]);
+    for (const f of got.flights) expect(f.moreStays).toEqual([]);
+  });
+
+  it('그릴 수 없는 항목만 빼고, 추천 항공권과 그 추천 숙소는 그대로 둔다', () => {
+    const flights = offerFlightsOf(MORE);
+    const [best, ...rest] = flights;
+    const stay = best!.moreStays![0]!;
+    const [first, second, third] = moreFlightsOf(MORE);
+    const got = withUsableMore(
+      offersWith({
+        flights: [
+          {
+            ...best!,
+            moreStays: broken([
+              null,
+              { ...stay, stayOfferId: String(stay.stayOfferId) },
+              { ...stay, priceAmount: null },
+              { ...stay, addons: null },
+              stay,
+            ]),
+          },
+          ...rest,
+        ],
+        moreFlights: broken([
+          null,
+          'KE 703',
+          first,
+          { ...second, stays: [] },
+          { ...second, stays: null },
+          { ...second, stays: [{ ...second!.stays[0]!, tags: null }] },
+          { ...second, airlineCode: null },
+          { ...second, addons: undefined },
+          { ...third, outbound: null },
+          { ...third, flightOfferId: undefined },
+          third,
+        ]),
+      }),
+    );
+
+    expect(flightIds(got.flights)).toEqual(flightIds(flights));
+    expect(got.flights.map((f) => f.stays)).toEqual(flights.map((f) => f.stays));
+    expect(stayIds(got.flights[0]!.moreStays)).toEqual([stay.stayOfferId]);
+    expect(flightIds(got.moreFlights)).toEqual([first!.flightOfferId, third!.flightOfferId]);
+    expect(got.moreFlights![0]).toEqual(first);
+  });
+
+  it('화면이 펼치기 전에 바꿔 두며 읽는 값(좌석 등급 · 출발 · 도착 시각 · 추가 선택)이 깨진 항목도 뺀다', () => {
+    const flights = offerFlightsOf(MORE);
+    const [best, ...rest] = flights;
+    const stay = best!.moreStays![0]!;
+    const [first, second, third] = moreFlightsOf(MORE);
+    const addon = first!.addons[0]!;
+    // 편도(오는 편 없음)는 그릴 수 있다
+    const oneWay = { ...third!, inbound: null };
+    const got = withUsableMore(
+      offersWith({
+        flights: [
+          {
+            ...best!,
+            moreStays: broken([
+              { ...stay, addons: [null] },
+              { ...stay, addons: [{ ...addon, amount: String(addon.amount) }] },
+              stay,
+            ]),
+          },
+          ...rest,
+        ],
+        moreFlights: broken([
+          first,
+          { ...second, cabinClass: null },
+          { ...second, cabinClass: undefined },
+          { ...second, outbound: {} },
+          { ...second, outbound: { ...second!.outbound, departingAt: null } },
+          { ...second, inbound: { ...second!.inbound!, arrivingAt: undefined } },
+          { ...second, addons: [null] },
+          { ...second, addons: [{ ...addon, addonId: String(addon.addonId) }] },
+          { ...second, addons: [{ ...addon, label: null }] },
+          { ...second, stays: [{ ...second!.stays[0]!, addons: [addon, null] }] },
+          oneWay,
+        ]),
+      }),
+    );
+
+    expect(got.flights.map((f) => f.stays)).toEqual(flights.map((f) => f.stays));
+    expect(stayIds(got.flights[0]!.moreStays)).toEqual([stay.stayOfferId]);
+    expect(flightIds(got.moreFlights)).toEqual([first!.flightOfferId, third!.flightOfferId]);
+    expect(got.moreFlights).toEqual([first, oneWay]);
   });
 });

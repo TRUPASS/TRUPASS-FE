@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { TEST_PRICE_NOTICE } from '@/features/search/progressText';
 import { mockDb } from '@/mocks/db';
 import { failure, ok } from '@/mocks/fixtures/auth';
-import { versionOf, type SearchScenario } from '@/mocks/fixtures/search';
+import { offersOf, versionOf, type SearchScenario } from '@/mocks/fixtures/search';
 import { prompts } from '@/shared/lib/prompts';
 import { signInMock } from '@/test/mockSession';
 import { renderSearchApp, where } from '@/test/searchApp';
@@ -168,7 +168,12 @@ describe('검색 결과 (API)', () => {
     expect(within(panel).getByText('제주항공 7C 1102 / 7C 1105')).toBeInTheDocument();
     expect(within(panel).getByText('위탁 수하물 추가')).toBeInTheDocument();
     expect(within(panel).getByText('우에노 스테이 인')).toBeInTheDocument();
-    expect(sent.at(-1)).toEqual({ flightOfferId: 102, stayOfferId: 211, addonIds: [902] });
+    // 한 번 누르면 조합 바꾸기도 한 번씩만 보낸다 (다 보낸 뒤에 센다)
+    await waitFor(() => expect(panel).not.toHaveAttribute('aria-busy'));
+    expect(sent).toEqual([
+      { flightOfferId: 101, stayOfferId: 201, addonIds: [901] },
+      { flightOfferId: 102, stayOfferId: 211, addonIds: [902] },
+    ]);
   });
 
   it('조식이 빠진 숙소를 고르면 조식 추가를 고를 수 있고, 고르면 [선택한 조합]에 조식 줄이 붙는다', async () => {
@@ -341,5 +346,240 @@ describe('검색 결과 (API)', () => {
     expect(
       await screen.findByRole('heading', { name: '조건을 바꿔 다시 찾았습니다' }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('검색 결과: 더 본 항공권 · 숙소', () => {
+  /** 펼친 자리에 지금 보이는 숙소 이름들 */
+  const stayNames = (row: HTMLElement) =>
+    [...row.querySelectorAll('.stays .sc .t-md')].map((n) => n.textContent);
+
+  it('표 아래 [항공권 N건 더보기]로 더 본 항공권을 같은 표에 이어 펼치고, [접기]로 다시 접는다', async () => {
+    searchStarted(60_000, 'moreOffers');
+    renderSearchApp(PATH);
+    await rowsReady();
+
+    const toggle = screen.getByRole('button', { name: '항공권 3건 더보기' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    // 펼칠 곳은 항공권 고르기 목록
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toHaveAttribute(
+      'aria-label',
+      '항공권 고르기',
+    );
+    // 찾은 건수는 추천한 항공권 그대로
+    expect(screen.getByRole('heading', { name: '항공권 3건을 찾았습니다' })).toBeInTheDocument();
+
+    await userEvent.click(toggle);
+    expect(rowsOf()).toHaveLength(6);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAccessibleName('접기');
+    expect(toggle).toHaveFocus();
+    const extra = rowsOf().slice(3);
+    expect(extra.map((r) => r.querySelector('.fo-a .t-h3')?.textContent)).toEqual([
+      '아시아나항공',
+      '파라타항공',
+      '대한항공',
+    ]);
+    // 더 본 항공권에는 표식(추천 · 최저가)이 없다
+    for (const r of extra) expect(r.querySelector('.fo-a .tag')).toBeNull();
+    expect(rowsOf()[0]!.querySelector('.fo-a .tag')).toHaveTextContent('추천');
+
+    await userEvent.click(toggle);
+    expect(rowsOf()).toHaveLength(3);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAccessibleName('항공권 3건 더보기');
+    expect(toggle).toHaveFocus();
+  });
+
+  it('더 본 항공권도 같은 방법으로 고른다', async () => {
+    searchStarted(60_000, 'moreOffers');
+    const sent = spyChanges();
+    renderSearchApp(PATH);
+    await rowsReady();
+
+    await userEvent.click(screen.getByRole('button', { name: '항공권 3건 더보기' }));
+    await userEvent.click(screen.getByRole('radio', { name: '아시아나항공 OZ 104 선택' }));
+
+    const panel = await summary();
+    expect(await within(panel).findByText('937,200원')).toBeInTheDocument();
+    expect(within(panel).getByText('아시아나항공 OZ 104 / OZ 107')).toBeInTheDocument();
+    expect(within(panel).getByText('우에노 스테이 인')).toBeInTheDocument();
+    // 라디오를 한 번 누르면 조합 바꾸기도 한 번만 보낸다 (다 보낸 뒤에 센다)
+    await waitFor(() => expect(panel).not.toHaveAttribute('aria-busy'));
+    expect(sent).toEqual([{ flightOfferId: 104, stayOfferId: 231, addonIds: [] }]);
+  });
+
+  it('더 본 항공권을 고른 채로 다시 열면 더 본 항공권을 펼쳐 둔다', async () => {
+    const search = searchStarted(60_000, 'moreOffers');
+    mockDb.updateSearch(search.searchId, search.versionNo, {
+      selection: { flightOfferId: 105, stayOfferId: 241, addonIds: [] },
+      selectedAt: Date.now(),
+    });
+    renderSearchApp(PATH);
+
+    const toggle = await screen.findByRole('button', { name: '접기' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(rowsOf()).toHaveLength(6);
+    expect(screen.getByRole('radio', { name: '파라타항공 WE 213 선택' })).toBeChecked();
+  });
+
+  it('펼친 자리의 [다음 숙소 · 이전 숙소]로 더 본 숙소를 3곳씩 넘겨 보고, 넘겨 본 숙소도 고른다', async () => {
+    searchStarted(60_000, 'moreOffers');
+    const sent = spyChanges();
+    renderSearchApp(PATH);
+    const [first, , third] = await rowsReady();
+
+    const nav = within(first!).getByRole('group', { name: '숙소 넘겨 보기' });
+    const prev = within(nav).getByRole('button', { name: '이전 숙소' });
+    const next = within(nav).getByRole('button', { name: '다음 숙소' });
+    expect(nav).toHaveTextContent('1–3 / 7');
+    expect(prev).toHaveAttribute('aria-disabled', 'true');
+    expect(next).not.toHaveAttribute('aria-disabled');
+    expect(next).toHaveAttribute('aria-controls', first!.querySelector('.stays')!.id);
+    expect(stayNames(first!)).toEqual([
+      '우에노 스테이 인',
+      '호텔 시노바즈 우에노',
+      '닛포리 타운 호텔',
+    ]);
+
+    await userEvent.click(next);
+    expect(nav).toHaveTextContent('4–6 / 7');
+    expect(stayNames(first!)).toEqual([
+      '이케노하타 호텔',
+      '오카치마치 시티 호텔',
+      '시타마치 아트 호텔',
+    ]);
+    expect(prev).not.toHaveAttribute('aria-disabled');
+    expect(next).not.toHaveAttribute('aria-disabled');
+
+    await userEvent.click(next);
+    expect(nav).toHaveTextContent('7 / 7');
+    expect(stayNames(first!)).toEqual(['뮤지엄 파크 인']);
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    // 끝에서 더 눌러도 그대로다
+    await userEvent.click(next);
+    expect(nav).toHaveTextContent('7 / 7');
+
+    await userEvent.click(prev);
+    expect(nav).toHaveTextContent('4–6 / 7');
+    await userEvent.click(within(first!).getByRole('radio', { name: /이케노하타 호텔/ }));
+
+    const panel = await summary();
+    expect(await within(panel).findByText('1,065,000원')).toBeInTheDocument();
+    expect(within(panel).getByText('이케노하타 호텔')).toBeInTheDocument();
+    expect(within(first!).getByText('고른 숙소 이케노하타 호텔')).toBeInTheDocument();
+    expect(within(first!).getByRole('radio', { name: /이케노하타 호텔/ })).toBeChecked();
+    expect(nav).toHaveTextContent('4–6 / 7');
+    expect(sent).toEqual([{ flightOfferId: 101, stayOfferId: 206, addonIds: [] }]);
+    // 더 본 숙소가 없는 항공권은 넘기기도 없다
+    expect(third!.querySelector('.stays-nav')).toBeNull();
+    expect(stayNames(third!)).toHaveLength(3);
+  });
+
+  it('숙소를 넘겨 둔 채로 그 항공권을 고르면 고른 숙소가 있는 묶음으로 돌아온다', async () => {
+    searchStarted(60_000, 'moreOffers');
+    renderSearchApp(PATH);
+    const [, second] = await rowsReady();
+
+    const nav = within(second!).getByRole('group', { name: '숙소 넘겨 보기' });
+    await userEvent.click(within(nav).getByRole('button', { name: '다음 숙소' }));
+    expect(nav).toHaveTextContent('4–6 / 6');
+
+    // 1순위 항공권에서 고른 우에노 스테이 인을 그대로 두는데, 이 항공권에서는 첫 묶음(1순위)에 있다
+    await userEvent.click(within(second!).getByRole('radio', { name: '제주항공 7C 1102 선택' }));
+    await waitFor(() => expect(nav).toHaveTextContent('1–3 / 6'));
+    expect(stayNames(second!)).toContain('우에노 스테이 인');
+    expect(within(second!).getByRole('radio', { name: /우에노 스테이 인/ })).toBeChecked();
+    // 저장이 끝난 뒤에 끝낸다 (보내는 중에 끝나면 늦게 온 저장이 다음 테스트의 검색에 쓰인다)
+    const panel = await summary();
+    expect(await within(panel).findByText('제주항공 7C 1102 / 7C 1105')).toBeInTheDocument();
+    await waitFor(() => expect(panel).not.toHaveAttribute('aria-busy'));
+  });
+
+  it('다시 찾은 결과(v2)에서 새로 찾음 · 변경 표시는 추천 자리에만 있고 더 본 항공권 · 숙소에는 없다', async () => {
+    const search = searchStarted(60_000, 'moreOffers');
+    mockDb.reviseSearch(search.searchId, {
+      revisionRequest: '숙소를 우에노역에서 걸어서 5분 안쪽으로',
+      startedAt: Date.now() - 60_000,
+    });
+    renderSearchApp('/results?searchId=1&versionNo=2');
+    const [first] = await rowsReady();
+
+    expect(within(first!).getAllByText('새로 찾음')).toHaveLength(2);
+    await userEvent.click(screen.getByRole('button', { name: '항공권 3건 더보기' }));
+    const extra = rowsOf().slice(3);
+    expect(extra).toHaveLength(3);
+    for (const r of extra) {
+      expect(within(r).queryByText('새로 찾음')).not.toBeInTheDocument();
+      expect(within(r).queryByText('변경')).not.toBeInTheDocument();
+    }
+    await userEvent.click(
+      within(within(first!).getByRole('group', { name: '숙소 넘겨 보기' })).getByRole('button', {
+        name: '다음 숙소',
+      }),
+    );
+    expect(within(first!).queryByText('새로 찾음')).not.toBeInTheDocument();
+  });
+
+  it('더 본 항공권 · 숙소가 없으면 [더보기] · 숙소 넘기기가 없고 표는 예전 그대로다', async () => {
+    searchStarted(60_000);
+    renderSearchApp(PATH);
+    const rows = await rowsReady();
+
+    expect(screen.queryByRole('button', { name: /더보기|접기/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: '숙소 넘겨 보기' })).not.toBeInTheDocument();
+    expect(document.querySelector('.fo-more, .stays-nav, .stays-gap')).toBeNull();
+    expect(document.querySelector('.fos')).not.toHaveAttribute('id');
+    for (const r of rows) {
+      expect(stayNames(r)).toHaveLength(3);
+      expect(r.querySelector('.stays')).not.toHaveAttribute('id');
+    }
+  });
+
+  it('더 본 목록에 깨진 항목이 섞여 와도 추천 결과는 그대로 보이고, 쓸 수 있는 더 본 항공권 · 숙소만 보인다', async () => {
+    const search = searchStarted(60_000, 'moreOffers');
+    server.use(
+      http.get('*/searches/:searchId/versions/:versionNo/offers', () => {
+        const offers = offersOf(search, Date.now());
+        const [best, ...rest] = offers.flights;
+        const [m1, m2, m3] = offers.moreFlights ?? [];
+        // 계약과 다른 응답을 흉내 낸다: null 이나 고를 id · 금액 · 목록이 빠진 항목,
+        // 화면이 펼치기 전에 바꿔 두며 읽는 값(좌석 등급 · 출발 시각 · 추가 선택)이 깨진 항목
+        return HttpResponse.json(
+          ok({
+            ...offers,
+            flights: [
+              {
+                ...best!,
+                moreStays: [
+                  null,
+                  ...(best!.moreStays ?? []),
+                  { stayOfferId: 999 },
+                  { ...best!.moreStays![0]!, stayOfferId: 997, addons: [null] },
+                ],
+              },
+              ...rest,
+            ],
+            moreFlights: [
+              null,
+              { flightOfferId: 998, stays: null },
+              ...(offers.moreFlights ?? []),
+              { ...m1!, flightOfferId: 996, cabinClass: null },
+              { ...m2!, flightOfferId: 995, addons: [null] },
+              { ...m3!, flightOfferId: 994, outbound: {} },
+            ],
+          }),
+        );
+      }),
+    );
+    renderSearchApp(PATH);
+    const [first] = await rowsReady();
+
+    expect(stayNames(first!)).toHaveLength(3);
+    expect(within(first!).getByRole('group', { name: '숙소 넘겨 보기' })).toHaveTextContent(
+      '1–3 / 7',
+    );
+    await userEvent.click(screen.getByRole('button', { name: '항공권 3건 더보기' }));
+    expect(rowsOf()).toHaveLength(6);
   });
 });

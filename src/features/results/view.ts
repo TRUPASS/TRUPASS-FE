@@ -78,6 +78,8 @@ export interface FlightView {
   /** 숙소 요금 가운데 가장 낮은 값 ("추천 숙소 3곳, 268,400원부터"). 모르면 비운다 */
   from?: number;
   stays: StayView[];
+  /** stays 다음 순위의 숙소 (표식 없음). 펼친 자리에서 넘겨 본다. 없으면 넘기기도 없다 */
+  moreStays?: StayView[];
   /** 이 항공권에 붙일 수 있는 추가 선택 (위탁 수하물) */
   addOns: AddOnView[];
   /** 수정 요청 뒤 숙소가 바뀐 항공권 */
@@ -179,8 +181,22 @@ const CABIN: Record<string, string> = {
 };
 export const cabinText = (cabin: string) => CABIN[cabin.toUpperCase()] ?? cabin;
 
-/** 숙소 사진이 없을 때 순위대로 쓰는 기본 사진 (디자인의 객실 사진) */
-const FALLBACK_PHOTOS = ['photos/room_d.jpg', 'photos/room_a.jpg', 'photos/room_e.jpg'];
+/** 숙소 사진이 없을 때 순위대로 쓰는 기본 사진 (디자인의 객실 사진). 넷째부터는 더 본 숙소(moreStays)의 것 */
+const FALLBACK_PHOTOS = [
+  'photos/room_d.jpg',
+  'photos/room_a.jpg',
+  'photos/room_e.jpg',
+  'photos/room_b.jpg',
+  'photos/room_c.jpg',
+];
+
+/** 순위 순 */
+const byRank = (a: { rank: number }, b: { rank: number }) => a.rank - b.rank;
+
+/** 새 필드(moreFlights · moreStays)는 예전 응답에 없거나 null 일 수 있다: 목록이 아니면 빈 목록으로 본다 */
+export function listOf<T>(value: readonly T[] | null | undefined): T[] {
+  return Array.isArray(value) ? [...(value as T[])] : [];
+}
 
 /** "2026-12-18T09:10:00" → { date: "2026-12-18", time: "09:10" } (공항 현지 시각을 그대로 읽는다) */
 function splitLocal(value: string): { date: string; time: string } {
@@ -259,6 +275,7 @@ function basisText(f: OfferFlight, adults: number | null | undefined): string {
 
 export function offerFlightView(f: OfferFlight, offers: SearchOffers): FlightView {
   const stays = [...f.stays].sort((a, b) => a.rank - b.rank);
+  const more = listOf(f.moreStays).sort(byRank);
   // 어느 항공사를 보일지(airlineCode · airlineName)는 백엔드가 고른다. 로고가 있는 항공사는 airlines.json 의 한국어 이름을, 없으면 받은 이름을 그대로 쓴다
   const logo = LOGOS.get(f.airlineCode.toUpperCase());
   return {
@@ -275,6 +292,8 @@ export function offerFlightView(f: OfferFlight, offers: SearchOffers): FlightVie
     basis: basisText({ ...f, stays }, offers.adultCount),
     from: f.stayFromAmount ?? undefined,
     stays: stays.map(offerStayView),
+    // 기본 사진은 stays 다음 순서부터 이어 쓰고, 표식은 붙이지 않는다
+    moreStays: more.map((s, i) => ({ ...offerStayView(s, stays.length + i), tags: [] })),
     addOns: f.addons.map(addOnView),
     changed: stays.some((s) => s.isNew === true),
   };
@@ -283,4 +302,19 @@ export function offerFlightView(f: OfferFlight, offers: SearchOffers): FlightVie
 /** 결과 목록 → 항공권 줄들 (순위 순) */
 export function offerViews(offers: SearchOffers): FlightView[] {
   return [...offers.flights].sort((a, b) => a.rank - b.rank).map((f) => offerFlightView(f, offers));
+}
+
+/**
+ * 더 본 항공권(moreFlights, 순위 순). 고를 숙소가 없거나 모양이 맞지 않는 항공권은 뺀다
+ * (항공권을 고르면 그 항공권의 1순위 숙소를 함께 고르기 때문)
+ */
+export function moreOfferFlights(offers: SearchOffers): OfferFlight[] {
+  return listOf(offers.moreFlights)
+    .filter((f) => Array.isArray(f.stays) && f.stays.length > 0 && Array.isArray(f.addons))
+    .sort(byRank);
+}
+
+/** 더 본 항공권 → 항공권 줄들. 표식(추천 · 최저가)은 붙이지 않는다 */
+export function moreOfferViews(offers: SearchOffers): FlightView[] {
+  return moreOfferFlights(offers).map((f) => ({ ...offerFlightView(f, offers), tags: [] }));
 }

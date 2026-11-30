@@ -9,7 +9,7 @@ import type {
 } from '@/shared/api/queries/searches';
 import type { PromptKey } from '@/shared/lib/prompts';
 import type { SummaryLine } from './SummaryPanel';
-import { cabinText } from './view';
+import { cabinText, listOf } from './view';
 
 const CATEGORY: Record<SearchCondition['category'], PromptKey> = {
   FLIGHT: 'flight',
@@ -65,7 +65,10 @@ export function summaryOf(
   const pax = paxText(c, adults);
   const { airlineName, outboundFlightNo, inboundFlightNo, cabinClass } = c.flight;
   const flight = flights?.find((f) => f.flightOfferId === c.flight.flightOfferId);
-  const stay = flight?.stays.find((h) => h.stayOfferId === c.stay.stayOfferId);
+  // 고른 숙소는 추천 숙소(stays)나 더 본 숙소(moreStays) 가운데 하나다
+  const stay = [...(flight?.stays ?? []), ...listOf(flight?.moreStays)].find(
+    (h) => h.stayOfferId === c.stay.stayOfferId,
+  );
   const line = (a: Combination['addons'][number], offer?: OfferAddon): SummaryLine => ({
     k: ADDON_LINE[a.kind ?? offer?.kind ?? 'OTHER'],
     t: a.name,
