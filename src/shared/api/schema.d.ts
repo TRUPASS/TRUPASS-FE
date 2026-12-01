@@ -1183,6 +1183,12 @@ export interface components {
             mapUrl: string | null;
             address: string | null;
             evidenceNos: number[];
+            /** @description 대표 사진(https). 카카오 이미지 검색 원본이 https 면 원본, 아니면 썸네일. 없으면 null */
+            photoUrl?: string | null;
+            /** @description 카카오 이미지 검색 썸네일(https). 대표 사진을 불러오지 못할 때 쓴다. 없으면 null */
+            photoThumbnailUrl?: string | null;
+            /** @description 사진이 실린 문서 주소(http · https). 없으면 null */
+            photoPageUrl?: string | null;
             /** @description 웹 검색으로 찾은 후기(표시 전용). 없으면 빈 배열 */
             reviews: components["schemas"]["PlaceReview"][];
         };

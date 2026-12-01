@@ -1,51 +1,17 @@
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, type ReactNode } from 'react';
 import { cx } from '@/shared/lib/cx';
 import { BrandMark } from '@/shared/ui/BrandMark';
 import { Icon } from '@/shared/ui/Icon';
 import { Tag } from '@/shared/ui/Status';
 import { OutLink } from './OutLink';
 import { samplePlaces, type PlaceRowView, type PlacesView, type ReviewView } from './placeView';
-
-/** 사진 자리. 사진이 없거나 불러오지 못하면 같은 크기의 빈 상자에 그림 아이콘을 둔다 */
-function Thumb({
-  src,
-  className,
-  width,
-  height,
-}: {
-  src?: string | null;
-  className: string;
-  width: number;
-  height: number;
-}) {
-  // 다른 사이트의 사진은 없어지거나 외부 링크를 막을 수 있다. 실패한 주소는 빈 상자로 바꾼다
-  const [failed, setFailed] = useState<string | null>(null);
-  if (src && failed !== src) {
-    return (
-      <img
-        className={className}
-        src={src}
-        width={width}
-        height={height}
-        alt=""
-        loading="lazy"
-        referrerPolicy="no-referrer"
-        onError={() => setFailed(src)}
-      />
-    );
-  }
-  return (
-    <span className={cx(className, 'ph-box')} aria-hidden="true">
-      <Icon name="image" size={className === 'rv-ph' ? 16 : 24} />
-    </span>
-  );
-}
+import { Thumb } from './Thumb';
 
 /** 웹 검색으로 찾은 후기 한 건: 썸네일 + 제목 + 사이트(마크와 이름) */
 function ReviewRow({ review: r }: { review: ReviewView }) {
   return (
     <div className="rv">
-      <Thumb className="rv-ph" src={r.photo} width={48} height={36} />
+      <Thumb className="rv-ph" srcs={r.photo ? [r.photo] : []} width={48} height={36} />
       <div className="g2 grow">
         {r.href ? (
           <a className="t-sm rv-a" href={r.href} target="_blank" rel="noopener noreferrer">
@@ -88,7 +54,7 @@ function Reviews({ list }: { list: ReviewView[] }) {
 function PlaceRow({ place: p }: { place: PlaceRowView }) {
   return (
     <div className="pc">
-      <Thumb className="pc-ph" src={p.photo} width={112} height={84} />
+      <Thumb className="pc-ph" srcs={p.photo} width={112} height={84} />
       <div className="pc-i">
         <div className="row g8 wrap">
           <span className="pno">{p.no}</span>

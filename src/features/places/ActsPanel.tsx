@@ -4,18 +4,13 @@ import { Icon } from '@/shared/ui/Icon';
 import { Tag } from '@/shared/ui/Status';
 import { OutLink } from './OutLink';
 import { sampleActs, type ActView } from './placeView';
+import { Thumb } from './Thumb';
 
 /** 활동 한 줄: 사진 | 이름 · 요청과 맞는 점 · 설명 · 걸리는 시간 */
 function ActRow({ act: a, first }: { act: ActView; first: boolean }) {
   return (
     <div className={cx('pc', first && 'first')}>
-      {a.photo ? (
-        <img className="pc-ph" src={a.photo} width={112} height={84} alt="" />
-      ) : (
-        <span className="pc-ph ph-box" aria-hidden="true">
-          <Icon name="pedestrian" size={24} />
-        </span>
-      )}
+      <Thumb className="pc-ph" srcs={a.photo} width={112} height={84} icon="pedestrian" />
       <div className="pc-i">
         <div className="row g8 wrap">
           <span className="t-md w6">{a.title}</span>

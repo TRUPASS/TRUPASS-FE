@@ -19,6 +19,11 @@ export function Status({
   );
 }
 
+/** 진행 중 표시: 연한 원 위의 조금 진한 호가 돈다. 문장 왼쪽에 둔다 (스크린리더는 문장만 읽는다) */
+export function Spinner() {
+  return <span className="spin" aria-hidden="true" />;
+}
+
 /** 표식. tone: b(하늘색) · y(바뀜) · g · r */
 export function Tag({ tone = '', children }: { tone?: string; children: ReactNode }) {
   return <span className={`tag ${tone}`}>{children}</span>;
