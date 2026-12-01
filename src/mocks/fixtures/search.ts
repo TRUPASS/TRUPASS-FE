@@ -13,6 +13,7 @@ import {
 type SearchStatus = Schemas['SearchStatus'];
 type SearchProgressStep = Schemas['SearchProgressStep'];
 type SearchCondition = Schemas['SearchCondition'];
+type DestinationInfo = Schemas['DestinationInfo'];
 
 /**
  * 검색 목 시나리오 (?mockScenario= 로 고른다. 검색을 시작할 때 정해져 그 검색 내내 쓴다)
@@ -222,6 +223,18 @@ function conditionsOf(s: MockSearch): SearchCondition[] {
   }));
 }
 
+/** 목적지 여행 정보 (외교부 여행경보 · 무비자 일수). 목 검색의 도착지는 일본이다 */
+export const DESTINATION = {
+  countryCode: 'JP',
+  countryName: '일본',
+  advisoryLevel: 3,
+  advisoryLabel: '여행경보 일부 지역 3단계 출국권고',
+  advisoryTone: 'INFO',
+  visaFreeDays: 90,
+  visaLabel: '무비자 90일',
+  checkedAt: '2026-11-28T01:30:00Z',
+} as const satisfies DestinationInfo;
+
 export function versionOf(s: MockSearch, now: number): Schemas['SearchVersion'] {
   const phase = searchPhase(s, now);
   const known = parsed(phase);
@@ -243,6 +256,7 @@ export function versionOf(s: MockSearch, now: number): Schemas['SearchVersion'] 
     priceCheckedAt: phase.status === 'COMPLETED' && phase.endedAt ? iso(phase.endedAt) : null,
     startedAt: iso(s.startedAt),
     completedAt: phase.endedAt === undefined ? null : iso(phase.endedAt),
+    destinationInfo: known ? DESTINATION : null,
   };
 }
 

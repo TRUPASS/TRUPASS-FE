@@ -870,6 +870,23 @@ components:
           type: string
           format: date-time
           nullable: true
+        destinationInfo:
+          nullable: true
+          description: 목적지 여행 정보(외교부 여행경보·무비자 일수). 키가 없거나 국내·모르는 나라이거나 아직 못 받았으면 null.
+          allOf:
+            - $ref: '#/components/schemas/DestinationInfo'
+    DestinationInfo:
+      type: object
+      required: [countryCode, countryName, checkedAt]
+      properties:
+        countryCode: { type: string, example: JP }
+        countryName: { type: string, example: 일본 }
+        advisoryLevel: { type: integer, nullable: true, minimum: 1, maximum: 4 }
+        advisoryLabel: { type: string, nullable: true, example: 여행경보 일부 지역 3단계 출국권고 }
+        advisoryTone: { type: string, nullable: true, enum: [INFO, CAUTION, DANGER] }
+        visaFreeDays: { type: integer, nullable: true, example: 90 }
+        visaLabel: { type: string, nullable: true, example: 무비자 90일 }
+        checkedAt: { type: string, format: date-time }
     CombinationFlight:
       type: object
       required: [flightOfferId, airlineName, outboundFlightNo, cabinClass, passengerCount]
