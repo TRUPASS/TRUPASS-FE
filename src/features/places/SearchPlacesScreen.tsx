@@ -9,7 +9,7 @@ import { moreOfferFlights } from '@/features/results/view';
 import { apiErrorText, clockText } from '@/features/search/progressText';
 import { searchPaths } from '@/features/search/searchRef';
 import { ApiError } from '@/shared/api/client';
-import { session } from '@/shared/auth/session';
+import { session, useSession } from '@/shared/auth/session';
 import {
   PLACE_MAKING,
   usePlaces,
@@ -135,7 +135,7 @@ export function SearchPlacesScreen({ searchKey }: { searchKey: SearchKey }) {
           : null
       : null;
   const fired = useRef<string | null>(null);
-  // 요청 차례. 자동 생성 · Dock 제출 · 수동 재시도를 시작할 때와 화면을 떠날 때 올린다
+  // 요청 차례. 자동 생성 · Dock 제출 · 수동 재시도를 시작할 때, 계정이 바뀔 때, 화면을 떠날 때 올린다
   // 수동 재시도는 GET 확인을 기다리는 사이 차례가 바뀌었으면 오류를 지우지도, 다시 보내지도 않는다
   const turn = useRef(0);
   useEffect(
@@ -144,7 +144,16 @@ export function SearchPlacesScreen({ searchKey }: { searchKey: SearchKey }) {
     },
     [],
   );
-  const { mutate, isPending } = recommend;
+  const { mutate, isPending, reset } = recommend;
+  // 로그아웃했거나 다른 사람으로 바뀌면 앞 사람의 실패 · 수정 요청 문장과 다시 찾기를 지운다 (진행 중인 재시도 확인도 멈춘다)
+  const userId = useSession()?.user.userId;
+  const owner = useRef(userId);
+  useEffect(() => {
+    if (owner.current === userId) return;
+    owner.current = userId;
+    turn.current += 1;
+    reset();
+  }, [userId, reset]);
   useEffect(() => {
     if (!need || isPending || fired.current === need) return;
     fired.current = need;
@@ -155,7 +164,6 @@ export function SearchPlacesScreen({ searchKey }: { searchKey: SearchKey }) {
   // 만드는 중(PLACE409_1): 잠시 뒤 GET 을 다시 불러, 보낼 때 받아 둔 것과 다른 지금 숙소 기준 추천이 생겼으면 오류를 지운다
   // 수정 요청을 보냈으면 그 문장까지 적용된 추천이어야 끝난 것으로 본다. 아니면 요청이 빠진 채 오류만 사라진다
   const { refetch } = places;
-  const { reset } = recommend;
   const before = recommend.context?.before;
   const asked = recommend.variables?.revisionRequest;
   const inMaking = making(recommend.error);

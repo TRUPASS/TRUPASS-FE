@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { mockDb } from '@/mocks/db';
 import { placeRecommendationFor } from '@/mocks/fixtures/places';
 import { combinationOf, type SearchScenario } from '@/mocks/fixtures/search';
+import { session } from '@/shared/auth/session';
 import { prompts } from '@/shared/lib/prompts';
 import { signInMock } from '@/test/mockSession';
 import { renderSearchApp, where } from '@/test/searchApp';
@@ -519,6 +520,33 @@ describe('추천 장소 (API)', () => {
       { revisionRequest: '비 오는 날 갈 곳' },
     ]);
   });
+
+  for (const [mode, label] of [
+    ['switch', '다른 계정으로 바뀌면'],
+    ['logout', '로그아웃하면'],
+  ] as const) {
+    it(`수정 요청이 실패한 뒤 ${label} 앞 사람의 다시 찾기를 지우고 그 문장을 보내지 않는다`, async () => {
+      staleSaved('placesBusy');
+      const sent = spyRecommends();
+      renderSearchApp(PATH);
+      await screen.findByRole('button', { name: '다시 찾기' });
+      await userEvent.type(screen.getByRole('textbox', { name: '수정 요청' }), '비 오는 날 갈 곳');
+      await userEvent.click(screen.getByRole('button', { name: '다시 검색' }));
+      await waitFor(() => expect(sent).toHaveLength(2));
+      await screen.findByRole('button', { name: '다시 찾기' });
+
+      if (mode === 'switch') {
+        signInMock({ sub: 'someone-else', email: 'other@example.com', name: '다른 사람' });
+      } else {
+        session.clear();
+      }
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: '다시 찾기' })).not.toBeInTheDocument(),
+      );
+      await new Promise((r) => setTimeout(r, 300));
+      expect(sent).toEqual([{}, { revisionRequest: '비 오는 날 갈 곳' }]);
+    });
+  }
 
   it('추천에 적힌 숙소 좌표가 없어도(null) 조합의 좌표로 지도를 그린다', async () => {
     const search = searchDone();
