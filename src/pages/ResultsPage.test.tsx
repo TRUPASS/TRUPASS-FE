@@ -4,7 +4,8 @@ import { http, HttpResponse } from 'msw';
 import { TEST_PRICE_NOTICE } from '@/features/search/progressText';
 import { mockDb } from '@/mocks/db';
 import { failure, ok } from '@/mocks/fixtures/auth';
-import { offersOf, versionOf, type SearchScenario } from '@/mocks/fixtures/search';
+import { DESTINATION, offersOf, versionOf, type SearchScenario } from '@/mocks/fixtures/search';
+import type { DestinationInfo } from '@/shared/api/queries/searches';
 import { prompts } from '@/shared/lib/prompts';
 import { signInMock } from '@/test/mockSession';
 import { renderSearchApp, where } from '@/test/searchApp';
@@ -346,6 +347,77 @@ describe('검색 결과 (API)', () => {
     expect(
       await screen.findByRole('heading', { name: '조건을 바꿔 다시 찾았습니다' }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('검색 결과: 여행 정보', () => {
+  /** 검색 조건 응답의 destinationInfo 만 바꾼다 */
+  function withInfo(info: Partial<DestinationInfo> | null) {
+    const search = searchStarted(60_000);
+    server.use(
+      http.get('*/searches/:searchId/versions/:versionNo', () =>
+        HttpResponse.json(
+          ok({
+            ...versionOf(search, Date.now()),
+            destinationInfo: info ? { ...DESTINATION, ...info } : null,
+          }),
+        ),
+      ),
+    );
+    renderSearchApp(PATH);
+  }
+  const badges = () => screen.findByRole('list', { name: '일본 여행 정보' });
+
+  it('제목 아래에 여행경보 · 무비자 표식과 외교부 출처 줄을 둔다', async () => {
+    withInfo({});
+
+    const list = await badges();
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(list).getByText('여행경보 일부 지역 3단계 출국권고')).toBeInTheDocument();
+    expect(within(list).getByText('무비자 90일')).toHaveClass('tag', 'g');
+    const link = screen.getByRole('link', { name: '외교부 해외안전여행' });
+    expect(link).toHaveAttribute('href', 'https://www.0404.go.kr/');
+    expect(link.closest('p')).toHaveTextContent(
+      '출처: 외교부 해외안전여행 · 2026.11.28 10:30 기준',
+    );
+  });
+
+  it.each([
+    ['INFO', 'tag b'],
+    ['CAUTION', 'tag y'],
+    ['DANGER', 'tag r'],
+  ] as const)('경보 색은 %s 이면 %s 이다', async (tone, cls) => {
+    withInfo({ advisoryTone: tone });
+
+    const list = await badges();
+    expect(within(list).getByText('여행경보 일부 지역 3단계 출국권고').className).toContain(cls);
+  });
+
+  it('비자가 필요하면 무채색 표식이다', async () => {
+    withInfo({ visaFreeDays: null, visaLabel: '비자 필요' });
+
+    const list = await badges();
+    const visa = within(list).getByText('비자 필요');
+    expect(visa).toHaveClass('tag');
+    expect(visa).not.toHaveClass('g');
+  });
+
+  it('값이 없는 표식만 숨긴다', async () => {
+    withInfo({ advisoryLevel: null, advisoryLabel: null, advisoryTone: null });
+
+    const list = await badges();
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(list).getByText('무비자 90일')).toBeInTheDocument();
+    expect(within(list).queryByText('여행경보 일부 지역 3단계 출국권고')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '외교부 해외안전여행' })).toBeInTheDocument();
+  });
+
+  it('여행 정보가 없으면 표식과 출처 줄을 보이지 않는다', async () => {
+    withInfo(null);
+
+    await screen.findByRole('table', { name: '적은 문장과 검색에 적용한 조건' });
+    expect(screen.queryByRole('list', { name: '일본 여행 정보' })).not.toBeInTheDocument();
+    expect(screen.queryByText('외교부 해외안전여행')).not.toBeInTheDocument();
   });
 });
 

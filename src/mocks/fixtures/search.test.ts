@@ -1,5 +1,6 @@
 import {
   combinationOf,
+  DESTINATION,
   parseSearchScenario,
   progressOf,
   SEARCH_TIMELINE as T,
@@ -168,6 +169,18 @@ describe('검색 목: 조건과 조합', () => {
       'EXPERIENCE:여행 목적',
     ]);
     expect(done.notices).toHaveLength(1);
+  });
+
+  it('여행 정보(destinationInfo)는 문장 해석 뒤에 생기고, 그 전에는 null 이다', () => {
+    const s = search();
+    expect(versionOf(s, s.startedAt + 100).destinationInfo).toBeNull();
+    expect(versionOf(s, s.startedAt + T.parsed).destinationInfo).toEqual(DESTINATION);
+    expect(versionOf(s, s.startedAt + T.done).destinationInfo).toMatchObject({
+      countryCode: 'JP',
+      countryName: '일본',
+      advisoryTone: 'INFO',
+      visaFreeDays: 90,
+    });
   });
 
   it('예산을 말하지 않으면 budgetAmount 는 null 이고 예산 조건은 "제한 없음"이다', () => {
