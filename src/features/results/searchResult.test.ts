@@ -33,6 +33,9 @@ const combination = (change: Partial<Combination> = {}): Combination => ({
     roomType: '스탠다드 더블',
     nights: 3,
     breakfastIncluded: false,
+    latitude: 35.7126,
+    longitude: 139.7792,
+    address: null,
   },
   addons: [],
   flightAmount: 596400,
@@ -114,6 +117,12 @@ describe('선택한 조합 매핑', () => {
       { k: '항공권', t: '대한항공 KE 703 / KE 704', s: '이코노미, 성인 2명 왕복', p: 596400 },
       { k: '숙소', t: '우에노 스테이 인', s: '스탠다드 더블, 3박, 조식 불포함', p: 312600 },
     ]);
+  });
+
+  it('객실 이름이 없으면(roomType null) 그 자리를 빼고 잇는다', () => {
+    const c = combination();
+    const line = summaryOf({ ...c, stay: { ...c.stay, roomType: null } }, 2).sum.lines[1];
+    expect(line).toMatchObject({ k: '숙소', s: '3박, 조식 불포함' });
   });
 
   it('오는 편이 없으면(inboundFlightNo null) 편도로 보인다', () => {

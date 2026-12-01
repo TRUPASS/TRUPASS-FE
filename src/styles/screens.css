@@ -2337,6 +2337,70 @@ body[data-stage='done'] .dots.live {
   border-top: 1px solid var(--line);
   background: var(--surface-sub);
 }
+/* 실제 지도(Google 지도). 지도 안쪽 div 는 전역 세로 배치 규칙을 받지 않게 되돌린다 */
+.map.gmap div {
+  display: revert;
+  flex-direction: revert;
+  min-width: revert;
+}
+.map .gm {
+  width: 100%;
+  aspect-ratio: 880 / 480;
+}
+/* 고급 마커 안의 핀: 지도가 자리를 잡으므로 절대 위치를 풀고, 숙소 이름표는 핀 왼쪽에 붙인다 */
+.pin.am {
+  position: relative;
+  transform: none;
+}
+.pin.am .pin-l {
+  right: calc(100% + 7px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+/* 지도를 그리지 못할 때: 같은 크기의 자리에 숙소 이름 · 주소와 링크 */
+.map-ph {
+  aspect-ratio: 880 / 480;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 24px;
+  background: var(--surface-sub);
+  text-align: center;
+}
+.map-ph .ph-pin {
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+}
+/* 사진이 없는 장소 · 후기: 같은 크기의 빈 상자 */
+.ph-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  background: var(--surface-sub);
+  color: var(--tx-3);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.rv-a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.src-ls {
+  margin-top: 12px;
+}
+.src-ls summary {
+  cursor: pointer;
+}
+.src-ls ol {
+  margin-top: 8px;
+  padding-left: 18px;
+  list-style: decimal;
+}
+/* 번호(장소 근거의 출처 번호)가 보이게 한다. 기본 규칙은 li 를 flex 로 둔다 */
+.src-ls li {
+  display: list-item;
+}
 
 /* ───────── 10–13 결제 ───────── */
 .cardrow {
@@ -2706,6 +2770,10 @@ body[data-stage='done'] .dots.live {
     right: auto;
     left: 0;
     border-radius: 0 8px 0 0;
+  }
+  .map .gm,
+  .map-ph {
+    aspect-ratio: 560 / 480;
   }
   .addon {
     align-items: flex-start;

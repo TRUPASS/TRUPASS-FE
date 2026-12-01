@@ -5,8 +5,10 @@ import { routes } from '@/app/routes';
 import { ActsPanel } from '@/features/places/ActsPanel';
 import { MapPanel } from '@/features/places/MapPanel';
 import { PlacesPanel } from '@/features/places/PlacesPanel';
+import { SearchPlacesScreen } from '@/features/places/SearchPlacesScreen';
 import { SourcesPanel } from '@/features/places/SourcesPanel';
 import { CtaBar } from '@/features/results/CtaBar';
+import { readSearchKey, searchApiOn } from '@/features/search/searchRef';
 import { SummaryPanel } from '@/features/results/SummaryPanel';
 import { useBodyClass } from '@/shared/hooks/useBodyClass';
 import { cx } from '@/shared/lib/cx';
@@ -19,8 +21,25 @@ import { PageHead } from '@/shared/ui/PageHead';
  * 숙소 위치 지도, 요청사항에 맞춘 추천 장소(웹 검색으로 찾은 후기 포함), 추천 활동을 보여 준다.
  * 수정 요청 독은 여기서도 아래에 늘 보이고, 여기서 보낸 요청은 장소와 활동만 다시 검색한다.
  * /places?dock=up 은 독이 올라와 문장이 적힌 모습이다. 화면 높이만큼만 보여 준다.
+ * API 에 붙고 주소에 searchId · versionNo 가 있으면 서버 값으로 그린다 (SearchPlacesScreen). 아니면 시안 그대로다.
  */
 export function PlacesPage() {
+  const [params] = useSearchParams();
+  const searchKey = searchApiOn ? readSearchKey(params) : null;
+  if (searchKey) {
+    // 다른 검색 · 버전으로 옮기면 화면 상태(자동 추천 요청 기록 등)를 새로 시작한다
+    return (
+      <SearchPlacesScreen
+        key={`${searchKey.searchId}.${searchKey.versionNo}`}
+        searchKey={searchKey}
+      />
+    );
+  }
+  return <SamplePlaces />;
+}
+
+/** 시안 화면 */
+function SamplePlaces() {
   const [params] = useSearchParams();
   // 주소가 같아도 새로 들어오면 독을 처음 모습으로 되돌린다
   const { key } = useLocation();

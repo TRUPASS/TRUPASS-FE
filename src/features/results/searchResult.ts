@@ -106,7 +106,14 @@ export function summaryOf(
     {
       k: '숙소',
       t: c.stay.hotelName,
-      s: `${c.stay.roomType}, ${c.stay.nights}박, ${c.stay.breakfastIncluded ? '조식 포함' : '조식 불포함'}`,
+      // 객실 이름이 없으면(null) 그 자리를 빼고 잇는다
+      s: [
+        c.stay.roomType,
+        `${c.stay.nights}박`,
+        c.stay.breakfastIncluded ? '조식 포함' : '조식 불포함',
+      ]
+        .filter(Boolean)
+        .join(', '),
       p: c.stayAmount,
     },
     ...atStay,

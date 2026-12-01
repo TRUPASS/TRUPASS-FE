@@ -90,3 +90,23 @@ export function clockText(iso: string | null | undefined): string {
     timeZone: 'Asia/Seoul',
   }).format(time);
 }
+
+/** "2026-11-10T05:02:00Z" → 한국 시각 "2026.11.10 14:02" */
+export function stampText(iso: string | null | undefined): string | undefined {
+  if (!iso) return undefined;
+  const time = new Date(iso);
+  if (Number.isNaN(time.getTime())) return undefined;
+  const part = (type: string) =>
+    new Intl.DateTimeFormat('ko-KR', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZone: 'Asia/Seoul',
+    })
+      .formatToParts(time)
+      .find((p) => p.type === type)?.value ?? '';
+  return `${part('year')}.${part('month')}.${part('day')} ${part('hour')}:${part('minute')}`;
+}

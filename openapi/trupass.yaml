@@ -13,6 +13,7 @@ tags:
   - name: trip-requests
   - name: checkouts
   - name: searches
+  - name: places
 paths:
   # 로그인 · 사용자: 백엔드(core)에 구현된 그대로 옮겼다 (AuthController, UserController).
   # 응답은 모두 공통 형식 {isSuccess, code, message, result} 이다. 백엔드처럼 응답 필드는 필수로 표시하지 않는다.
@@ -334,6 +335,63 @@ paths:
           description: >-
             COMBINATION400_1(없는 항공권) · COMBINATION400_2(없는 숙소이거나 그 항공권의 숙소가 아님) · COMBINATION400_3(고를 수 없는 추가 선택)
             · COMBINATION409_1(검색이 안 끝남) · SEARCH404_1 · SEARCH404_2 · 401
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /searches/{searchId}/versions/{versionNo}/places:
+    get:
+      tags: [places]
+      operationId: getPlaceRecommendation
+      summary: 가장 최근 장소 추천 — 숙소 위치와 추천 장소 화면
+      description: >-
+        이 검색 버전에서 마지막으로 만든 장소 추천을 준다. 아직 없으면 PLACE404_2(먼저 POST).
+        그 뒤 조합의 숙소를 바꿨으면 hotel.current = false 다(다시 POST 하면 새 숙소 기준으로 찾는다).
+      parameters:
+        - $ref: '#/components/parameters/SearchId'
+        - $ref: '#/components/parameters/VersionNo'
+      responses:
+        '200':
+          description: 가장 최근 장소 추천
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponsePlaceRecommendation'
+        default:
+          description: 'PLACE404_2(아직 추천 없음) · SEARCH404_1 · SEARCH404_2 · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+    post:
+      tags: [places]
+      operationId: recommendPlaces
+      summary: 장소 추천 요청(수정 요청 포함)
+      description: >-
+        지금 고른 조합의 숙소 좌표 주변에서 요청 맞춤 · 많이 찾는 명소 · 주변 음식점 · 쇼핑을 고르고 저장한다.
+        웹 검색과 AI 선정을 거쳐 10~30초 걸릴 수 있다. 장소 화면 아래 입력창의 수정 요청은 revisionRequest 로 보낸다.
+        앞서 보낸 수정 요청은 이어서 적용되고 항공 · 숙소 선택은 그대로다.
+      parameters:
+        - $ref: '#/components/parameters/SearchId'
+        - $ref: '#/components/parameters/VersionNo'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecommendPlacesBody'
+      responses:
+        '200':
+          description: 새로 만든 장소 추천
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponsePlaceRecommendation'
+        default:
+          description: >-
+            SEARCH404_1 · SEARCH404_2 · COMBINATION404_1(조합 없음) · PLACE422_2(숙소 좌표 없음)
+            · PLACE422_1(지원하지 않는 도시) · PLACE404_1(장소 데이터 없음) · PLACE409_1(추천을 만드는 중)
+            · PLACE429_1(하루 횟수 초과) · 401
           content:
             application/json:
               schema:
@@ -917,7 +975,7 @@ components:
           example: 2
     CombinationStay:
       type: object
-      required: [stayOfferId, hotelName, roomType, nights, breakfastIncluded]
+      required: [stayOfferId, hotelName, roomType, nights, breakfastIncluded, latitude, longitude, address]
       properties:
         stayOfferId:
           type: integer
@@ -928,6 +986,8 @@ components:
           example: 우에노 스테이 인
         roomType:
           type: string
+          nullable: true
+          description: 객실 이름. 숙소가 주지 않으면 null
           example: 스탠다드 더블
         nights:
           type: integer
@@ -935,6 +995,22 @@ components:
           example: 3
         breakfastIncluded:
           type: boolean
+        latitude:
+          type: number
+          format: double
+          nullable: true
+          description: 숙소 위도. 모르면 null (장소 화면 지도의 숙소 핀)
+          example: 35.7128
+        longitude:
+          type: number
+          format: double
+          nullable: true
+          description: 숙소 경도. 모르면 null
+          example: 139.7766
+        address:
+          type: string
+          nullable: true
+          description: 숙소 주소. 모르면 null
     CombinationAddon:
       type: object
       description: 고른 추가 선택 하나 (offers 의 OfferAddon 에서 고른 것)
@@ -1159,6 +1235,16 @@ components:
         address:
           type: string
           nullable: true
+        latitude:
+          type: number
+          format: double
+          nullable: true
+          description: 숙소 위도. 모르면 null
+        longitude:
+          type: number
+          format: double
+          nullable: true
+          description: 숙소 경도. 모르면 null
         area:
           type: string
           nullable: true
@@ -1461,6 +1547,331 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SearchVersionSummary'
+    RecommendPlacesBody:
+      type: object
+      description: 비워도 된다(처음 추천도 비워서 보낸다)
+      properties:
+        revisionRequest:
+          type: string
+          maxLength: 300
+          nullable: true
+          description: 장소 화면 아래 입력창의 수정 요청. 앞서 보낸 수정 요청은 이어서 적용되고 겹치면 나중 요청이 우선한다
+          example: 조용한 곳 위주로, 라멘집도 넣어 줘
+    PlaceRecommendation:
+      type: object
+      description: 숙소 위치와 추천 장소 화면 한 장
+      required:
+        [
+          searchId,
+          versionNo,
+          recommendationNo,
+          createdAt,
+          hotel,
+          area,
+          areaKo,
+          request,
+          revisions,
+          phrases,
+          selectedBy,
+          placeCount,
+          groups,
+          sources,
+          sourceSummary,
+          notices,
+          dataNotice,
+        ]
+      properties:
+        searchId:
+          type: integer
+          format: int64
+        versionNo:
+          type: integer
+          format: int32
+        recommendationNo:
+          type: integer
+          format: int32
+          description: 이 검색 버전에서 몇 번째 추천인지(수정 요청을 보낼 때마다 1씩 는다)
+        createdAt:
+          type: string
+          format: date-time
+          description: 추천을 만든 시각
+        hotel:
+          $ref: '#/components/schemas/PlaceHotel'
+        area:
+          type: string
+          nullable: true
+          description: 숙소 주변 동네 이름(현지 표기, 예 上野)
+        areaKo:
+          type: string
+          nullable: true
+          description: 동네의 한국어 이름(예 우에노)
+        request:
+          type: string
+          nullable: true
+          description: 새 검색 화면의 체험 문장
+        revisions:
+          type: array
+          description: 지금까지 적용한 장소 수정 요청(오래된 것부터)
+          items:
+            type: string
+        phrases:
+          type: array
+          description: AI 가 요청을 나눈 구절. 장소의 fit 은 이 중 하나다
+          items:
+            type: string
+        selectedBy:
+          type: string
+          enum: [LLM, RULE]
+          description: RULE 이면 AI 없이 점수 순으로 골랐다(notices 에 이유)
+        placeCount:
+          type: integer
+          format: int32
+          description: 고른 장소 수
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaceGroup'
+        sources:
+          type: array
+          description: 웹 근거. 장소의 evidenceNos 가 이 번호를 가리킨다
+          items:
+            $ref: '#/components/schemas/PlaceSource'
+        sourceSummary:
+          $ref: '#/components/schemas/PlaceSourceSummary'
+        notices:
+          type: array
+          description: 웹 검색 · AI 선정 · 후기 검색이 실패한 경우 등의 안내
+          items:
+            type: string
+        dataNotice:
+          type: string
+          nullable: true
+          description: 장소 데이터 출처 표기(화면 아래에 적는다)
+    PlaceHotel:
+      type: object
+      description: 추천 기준 숙소(지도 가운데 핀)
+      required: [stayOfferId, name, address, latitude, longitude, current]
+      properties:
+        stayOfferId:
+          type: integer
+          format: int64
+        name:
+          type: string
+          example: 우에노 스테이 인
+        address:
+          type: string
+          nullable: true
+        latitude:
+          type: number
+          format: double
+          nullable: true
+          description: 숙소 좌표. 추천 스냅샷에 좌표가 없으면(Google 로 찾은 좌표는 저장하지 않는다) null
+        longitude:
+          type: number
+          format: double
+          nullable: true
+        current:
+          type: boolean
+          description: 지금 고른 조합의 숙소와 같은지. false 면 그 뒤에 숙소를 바꾼 것이다
+    PlaceGroup:
+      type: object
+      description: 장소 묶음
+      required: [key, title, sub, radiusMeters, places]
+      properties:
+        key:
+          type: string
+          description: fit(요청 맞춤) · sight · food · shopping
+          example: sight
+        title:
+          type: string
+          example: 많이 찾는 명소
+        sub:
+          type: string
+          nullable: true
+          example: 숙소 2km 이내
+        radiusMeters:
+          type: integer
+          format: int32
+        places:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecommendedPlace'
+    RecommendedPlace:
+      type: object
+      description: 추천 장소 하나
+      required:
+        [
+          no,
+          name,
+          localName,
+          nameAlt,
+          kind,
+          why,
+          fit,
+          category,
+          latitude,
+          longitude,
+          distanceMeters,
+          distance,
+          walkMinutes,
+          walk,
+          website,
+          mapUrl,
+          address,
+          evidenceNos,
+          reviews,
+        ]
+      properties:
+        no:
+          type: integer
+          format: int32
+          description: 지도 번호(묶음을 이어서 1부터)
+        name:
+          type: string
+          description: 화면 이름. AI 가 붙인 한국어 이름이고, 없으면 현지 이름
+        localName:
+          type: string
+          nullable: true
+          description: 현지 이름(대개 일본어)
+        nameAlt:
+          type: string
+          nullable: true
+          description: 다른 표기(영문 등)
+        kind:
+          type: string
+          nullable: true
+          example: 미술관
+        why:
+          type: string
+          nullable: true
+          description: 한 줄 이유
+        fit:
+          type: string
+          nullable: true
+          description: 이 장소와 맞는 요청 구절(화면의 "요청 …" 태그)
+        category:
+          type: string
+          nullable: true
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        distanceMeters:
+          type: integer
+          format: int32
+        distance:
+          type: string
+          example: 450m
+        walkMinutes:
+          type: integer
+          format: int32
+        walk:
+          type: string
+          example: 도보 6분
+        website:
+          type: string
+          nullable: true
+        mapUrl:
+          type: string
+          nullable: true
+          description: 구글 지도 검색 링크
+        address:
+          type: string
+          nullable: true
+        evidenceNos:
+          type: array
+          items:
+            type: integer
+            format: int32
+        reviews:
+          type: array
+          description: 웹 검색으로 찾은 후기(표시 전용). 없으면 빈 배열
+          items:
+            $ref: '#/components/schemas/PlaceReview'
+    PlaceReview:
+      type: object
+      description: 표시 전용 후기 한 건
+      required: [url, title, siteName, thumbnailUrl, thumbnailSource, postedAt]
+      properties:
+        url:
+          type: string
+        title:
+          type: string
+        siteName:
+          type: string
+          nullable: true
+          description: 후기 사이트 이름(호스트 등)
+        thumbnailUrl:
+          type: string
+          nullable: true
+        thumbnailSource:
+          type: string
+          nullable: true
+          description: search · og:image · null(없음, 화면은 사이트 마크로 대체)
+        postedAt:
+          type: string
+          format: date-time
+          nullable: true
+    PlaceSource:
+      type: object
+      description: 웹 근거 한 건
+      required: [no, url, title, siteName, usage]
+      properties:
+        no:
+          type: integer
+          format: int32
+        url:
+          type: string
+        title:
+          type: string
+          nullable: true
+        siteName:
+          type: string
+          nullable: true
+        usage:
+          type: string
+          description: AI_INPUT(AI 가 읽은 근거) · LINK_ONLY(제목 · 링크만)
+    PlaceSourceSummary:
+      type: object
+      description: 오른쪽 "검색 출처" 칸에 쓰는 요약
+      required: [placeData, placeCount, webEngine, webSourceCount, reviewCount, reviewSites]
+      properties:
+        placeData:
+          type: string
+          nullable: true
+          description: 장소 데이터 이름
+          example: Overture Maps
+        placeCount:
+          type: integer
+          format: int32
+        webEngine:
+          type: string
+          nullable: true
+          description: searxng · tavily · exa · mock
+        webSourceCount:
+          type: integer
+          format: int32
+        reviewCount:
+          type: integer
+          format: int32
+        reviewSites:
+          type: array
+          description: 후기가 나온 사이트(호스트, 많은 순)
+          items:
+            type: string
+    ApiResponsePlaceRecommendation:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/PlaceRecommendation'
     CreateTripRequestBody:
       type: object
       required: [message]
