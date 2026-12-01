@@ -412,6 +412,28 @@ describe('검색 결과: 여행 정보', () => {
     expect(screen.getByRole('link', { name: '외교부 해외안전여행' })).toBeInTheDocument();
   });
 
+  it('경보 · 비자 문구가 둘 다 없으면 빈 표식과 출처 줄을 그리지 않는다', async () => {
+    withInfo({
+      advisoryLevel: null,
+      advisoryLabel: null,
+      advisoryTone: null,
+      visaFreeDays: null,
+      visaLabel: null,
+    });
+
+    await screen.findByRole('table', { name: '적은 문장과 검색에 적용한 조건' });
+    expect(screen.queryByRole('list', { name: '일본 여행 정보' })).not.toBeInTheDocument();
+    expect(screen.queryByText('외교부 해외안전여행')).not.toBeInTheDocument();
+  });
+
+  it('조회 시각을 읽지 못하면 출처 줄에 시각을 붙이지 않는다', async () => {
+    withInfo({ checkedAt: 'not-a-date' });
+
+    await badges();
+    const source = screen.getByRole('link', { name: '외교부 해외안전여행' }).closest('p');
+    expect(source).toHaveTextContent(/^출처: 외교부 해외안전여행$/);
+  });
+
   it('여행 정보가 없으면 표식과 출처 줄을 보이지 않는다', async () => {
     withInfo(null);
 
