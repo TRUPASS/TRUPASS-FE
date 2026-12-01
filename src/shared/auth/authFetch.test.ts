@@ -131,6 +131,44 @@ describe('authFetch (API 클라이언트)', () => {
     expect(calls).toEqual(['me access-1', 'me access-9']);
   });
 
+  it('바꾸는 사이 다른 탭에서 다른 계정으로 로그인했으면 그 토큰으로 다시 보내지 않는다', async () => {
+    const { calls, valid } = backend({ valid: new Set() });
+    signIn();
+    // 다른 탭이 다른 사람으로 로그인해 저장소를 바꿨다
+    valid.add('access-other');
+    const other = {
+      ...session.get()!,
+      accessToken: 'access-other',
+      refreshToken: 'refresh-other',
+      user: { ...USER, userId: 8, email: 'other@example.com' },
+    };
+    localStorage.setItem('tp.auth', JSON.stringify(other));
+
+    const res = await apiClient.GET('/users/me');
+
+    expect(res.response.status).toBe(401);
+    expect(calls).toEqual(['me access-1']);
+  });
+
+  it('보내기 전에 바꾼 토큰이 다른 사람의 것이면 토큰 없이 보낸다', async () => {
+    const { calls, valid } = backend();
+    signIn({ accessExpiresAt: Date.now() - 1000 });
+    valid.add('access-other');
+    const other = {
+      ...session.get()!,
+      accessToken: 'access-other',
+      accessExpiresAt: Date.now() + 1_800_000,
+      refreshToken: 'refresh-other',
+      user: { ...USER, userId: 8, email: 'other@example.com' },
+    };
+    localStorage.setItem('tp.auth', JSON.stringify(other));
+
+    const res = await apiClient.GET('/users/me');
+
+    expect(res.response.status).toBe(401);
+    expect(calls).toEqual(['me (없음)']);
+  });
+
   it('로그인 · 재발급 · 로그아웃 경로와 다른 서버로 가는 요청에는 토큰을 싣지 않는다', async () => {
     let seen: string | null = 'unset';
     server.use(

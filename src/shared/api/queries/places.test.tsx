@@ -3,9 +3,12 @@ import { renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { mockDb } from '@/mocks/db';
 import { combinationOf } from '@/mocks/fixtures/search';
+import { session } from '@/shared/auth/session';
 import { signInMock } from '@/test/mockSession';
+import { server } from '@/test/server';
 import { queryKeys } from './keys';
 import { sameStay, useRecommendPlaces, type PlaceRecommendation } from './places';
+import { useChangeCombination } from './searches';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
 
@@ -97,5 +100,63 @@ describe('sameStay', () => {
     expect(sameStay(rec, { stay: { stayOfferId: 201 } } as never)).toBe(true);
     expect(sameStay(rec, { stay: { stayOfferId: 203 } } as never)).toBe(false);
     expect(sameStay(rec, undefined)).toBe(false);
+  });
+});
+
+describe('로그아웃 뒤 늦게 끝난 요청', () => {
+  afterEach(() => server.events.removeAllListeners());
+
+  /** 요청이 서버로 떠난 뒤(토큰은 이미 붙었다) 로그아웃한다 */
+  function signOutWhenSent(method: string, path: string) {
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === method && new URL(request.url).pathname.endsWith(path)) {
+        session.clear();
+      }
+    });
+  }
+
+  function client() {
+    const c = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={c}>{children}</QueryClientProvider>
+    );
+    return { c, wrapper };
+  }
+
+  it('조합 바꾸기가 로그아웃 뒤에 끝나면 앞 사람의 조합을 캐시에 넣지 않는다', async () => {
+    searchDone();
+    const { c, wrapper } = client();
+    const { result } = renderHook(() => useChangeCombination(KEY), { wrapper });
+    signOutWhenSent('PUT', '/combination');
+    const got = await result.current.mutateAsync({
+      flightOfferId: 101,
+      stayOfferId: 203,
+      addonIds: [],
+    });
+    expect(got.stay.stayOfferId).toBe(203);
+    expect(c.getQueryData(queryKeys.combination(1, 1))).toBeUndefined();
+  });
+
+  it('같은 사람이면 조합 바꾸기 결과를 캐시에 넣는다', async () => {
+    searchDone();
+    const { c, wrapper } = client();
+    const { result } = renderHook(() => useChangeCombination(KEY), { wrapper });
+    await result.current.mutateAsync({ flightOfferId: 101, stayOfferId: 203, addonIds: [] });
+    expect(c.getQueryData(queryKeys.combination(1, 1))).toMatchObject({
+      stay: { stayOfferId: 203 },
+    });
+  });
+
+  it('추천 만들기가 로그아웃 뒤에 끝나면 캐시에 넣지도, GET 을 다시 부르지도 않는다', async () => {
+    const search = searchDone();
+    const { client: c, recommend } = setup();
+    c.setQueryData(queryKeys.combination(1, 1), combinationOf(search, Date.now()));
+    const invalidate = vi.spyOn(c, 'invalidateQueries');
+    signOutWhenSent('POST', '/places');
+    await recommend();
+    expect(c.getQueryData(queryKeys.places(1, 1))).toBeUndefined();
+    expect(invalidate).not.toHaveBeenCalled();
   });
 });

@@ -2,6 +2,7 @@
 // 결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록(B3)은 FE 가 배포본 결과 화면에 맞춰 먼저 적은 계약이다(openapi/trupass.yaml).
 // 금액은 모두 백엔드가 계산한 값이다. 여기서도, 화면에서도 더하거나 빼지 않는다.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { session } from '@/shared/auth/session';
 import { ApiError, apiClient, unwrapResult, type Schemas } from '../client';
 import { queryKeys } from './keys';
 
@@ -242,10 +243,14 @@ export function useSearchOffers(
   });
 }
 
-/** 항공권 · 숙소 · 추가 선택을 고르면 보낸다. 서버가 다시 계산한 조합으로 [선택한 조합]과 아래 합계 바를 바꾼다 */
+/**
+ * 항공권 · 숙소 · 추가 선택을 고르면 보낸다. 서버가 다시 계산한 조합으로 [선택한 조합]과 아래 합계 바를 바꾼다.
+ * 보낸 뒤 로그아웃했거나 다른 사람으로 바뀌었으면 앞 사람의 조합을 다시 넣지 않게 받은 값을 버린다.
+ */
 export function useChangeCombination({ searchId, versionNo }: SearchKey) {
   const client = useQueryClient();
   return useMutation({
+    onMutate: () => ({ userId: session.get()?.user.userId }),
     mutationFn: async (body: ChangeCombinationBody) =>
       resultOf(
         await apiClient.PUT('/searches/{searchId}/versions/{versionNo}/combination', {
@@ -253,7 +258,8 @@ export function useChangeCombination({ searchId, versionNo }: SearchKey) {
           body,
         }),
       ),
-    onSuccess: (combination) => {
+    onSuccess: (combination, _body, sent) => {
+      if (sent.userId !== session.get()?.user.userId) return;
       client.setQueryData(queryKeys.combination(searchId, versionNo), combination);
       // 숙소가 바뀌면 예전 추천은 쓰지 않는다. 추천 장소 화면을 열 때 다시 묻는다 (hotel.current 확인)
       client.removeQueries({ queryKey: queryKeys.places(searchId, versionNo) });

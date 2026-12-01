@@ -2,7 +2,7 @@ import { mockDb } from '@/mocks/db';
 import { placeRecommendationFor } from '@/mocks/fixtures/places';
 import { combinationOf } from '@/mocks/fixtures/search';
 import type { PlaceRecommendation } from '@/shared/api/queries/places';
-import { actsViewOf, placesViewOf, safeUrl, sourcesViewOf } from './placeView';
+import { actsViewOf, isGoogleMapsUrl, placesViewOf, safeUrl, sourcesViewOf } from './placeView';
 
 const BAD = 'javascript:alert(1)';
 
@@ -81,5 +81,56 @@ describe('API 추천의 링크 · 썸네일', () => {
     expect(row.links[0]).toMatchObject({ brand: 'googlemaps', href: place.mapUrl });
     expect(row.reviews[0]?.href).toBe(place.reviews[0]?.url);
     expect(sourcesViewOf(r).links).toHaveLength(r.sources.length);
+  });
+});
+
+describe('Google 지도 마크 (isGoogleMapsUrl)', () => {
+  it('Google 지도 주소만 Google 지도로 본다', () => {
+    for (const url of [
+      'https://www.google.com/maps/search/?api=1&query=35.7154%2C139.7758',
+      'https://google.com/maps/place/x',
+      'https://maps.google.com/?q=ueno',
+      'https://maps.app.goo.gl/abc',
+      'https://goo.gl/maps/abc',
+    ]) {
+      expect(isGoogleMapsUrl(url)).toBe(true);
+    }
+    for (const url of [
+      'http://www.google.com/maps/search/?api=1&query=a',
+      'https://www.google.com/search?q=maps',
+      'https://www.google.com/mapsx',
+      'https://google.com.evil.example/maps',
+      'https://evil.example/maps?google.com',
+      'https://goo.gl/abc',
+      BAD,
+      null,
+    ]) {
+      expect(isGoogleMapsUrl(url)).toBe(false);
+    }
+  });
+
+  it('지도 주소가 Google 지도가 아니면 마크 없는 일반 링크로 둔다. 후기도 Google 지도 마크를 붙이지 않는다', () => {
+    const r = recommendation();
+    const [first] = r.groups;
+    const place = first!.places[0]!;
+    const review = place.reviews[0]!;
+    first!.places[0] = {
+      ...place,
+      fit: place.fit ?? '요청과 맞는 곳',
+      mapUrl: 'https://maps.example.com/place/1',
+      website: null,
+      reviews: [{ ...review, url: 'https://www.google.com/search?q=a', siteName: 'google.com' }],
+    };
+
+    const row = placesViewOf(r).groups[0]!.items[0]!;
+    expect(row.links).toEqual([{ label: '지도', href: 'https://maps.example.com/place/1' }]);
+    expect(row.reviews[0]?.brand).toBeUndefined();
+    expect(row.reviews[0]?.site).toBe('google.com');
+
+    const act = actsViewOf(r).find((a) => a.key === String(place.no))!;
+    expect(act.links[0]).toEqual({
+      label: '지도에서 보기',
+      href: 'https://maps.example.com/place/1',
+    });
   });
 });

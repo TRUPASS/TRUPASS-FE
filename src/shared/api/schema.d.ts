@@ -1121,10 +1121,13 @@ export interface components {
             /** @example 우에노 스테이 인 */
             name: string;
             address: string | null;
+            /**
+             * Format: double
+             * @description 숙소 좌표. 추천 스냅샷에 좌표가 없으면(Google 로 찾은 좌표는 저장하지 않는다) null
+             */
+            latitude: number | null;
             /** Format: double */
-            latitude: number;
-            /** Format: double */
-            longitude: number;
+            longitude: number | null;
             /** @description 지금 고른 조합의 숙소와 같은지. false 면 그 뒤에 숙소를 바꾼 것이다 */
             current: boolean;
         };

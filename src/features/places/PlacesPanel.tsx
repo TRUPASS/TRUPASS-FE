@@ -28,6 +28,7 @@ function Thumb({
         width={width}
         height={height}
         alt=""
+        loading="lazy"
         referrerPolicy="no-referrer"
         onError={() => setFailed(src)}
       />

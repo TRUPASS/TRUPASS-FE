@@ -33,6 +33,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   maps.lib = null;
   vi.unstubAllEnvs();
   for (const k of ['flight', 'stay', 'exp'] as const) prompts.put(k, '');
@@ -79,8 +80,27 @@ function staleSaved(scenario?: SearchScenario) {
   return recommendation;
 }
 
+/** 추천 GET(…/places) 요청을 센다 */
+function spyPlaceGets() {
+  const got: string[] = [];
+  server.events.on('request:start', ({ request }) => {
+    if (request.method === 'GET' && new URL(request.url).pathname.endsWith('/places')) {
+      got.push(request.url);
+    }
+  });
+  return got;
+}
+
+/** 지금 고른 숙소 기준의 추천을 저장해 둔다 (다른 요청이 다 만든 것처럼) */
+function saveCurrent(search: ReturnType<typeof searchDone>, no = 1, revisions: string[] = []) {
+  const now = Date.now();
+  const s = { ...search, scenario: undefined };
+  const recommendation = placeRecommendationFor(s, combinationOf(s, now)!, no, revisions, now)!;
+  mockDb.savePlaces(search.searchId, search.versionNo, { recommendation, revisions });
+}
+
 const PATH = '/places?searchId=1&versionNo=1';
-const STALE_BUSY = '바뀐 숙소 기준으로 장소를 다시 찾고 있습니다. 10~30초쯤 걸립니다.';
+const STALE_BUSY = '숙소가 바뀌어 새 숙소 기준으로 장소를 다시 찾고 있습니다. 10~30초쯤 걸립니다.';
 const summary = () => screen.findByRole('region', { name: '선택한 조합' });
 const HOTEL_MAP = 'https://www.google.com/maps/search/?api=1&query=35.7126%2C139.7792';
 
@@ -207,8 +227,98 @@ describe('추천 장소 (API)', () => {
     expect(alert).toHaveTextContent('장소 추천을 만들고 있습니다. 잠시 뒤 다시 시도해 주세요.');
     await new Promise((r) => setTimeout(r, 100));
     expect(sent).toHaveLength(1);
+    const gets = spyPlaceGets();
     await userEvent.click(within(alert).getByRole('button', { name: '다시 찾기' }));
     await waitFor(() => expect(sent).toHaveLength(2));
+    // 다시 보내기 전에 GET 으로 끝났는지 먼저 봤다
+    expect(gets.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('만드는 중(PLACE409_1)이면 POST 를 다시 보내지 않고, 잠시 뒤 GET 으로 끝난 추천을 받아 그린다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const search = searchDone('placesBusy');
+    const sent = spyRecommends();
+    renderSearchApp(PATH);
+    expect(await screen.findByRole('alert')).toHaveTextContent('장소 추천을 만들고 있습니다.');
+
+    // 그사이 다른 요청이 추천을 다 만들었다
+    saveCurrent(search);
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(
+      await screen.findByRole('heading', { name: '맞춤 추천 장소 9곳' }, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('만드는 중(PLACE409_1)일 때 다시 찾기를 누르면 GET 으로 먼저 보고, 끝났으면 POST 를 보내지 않는다', async () => {
+    const search = searchDone('placesBusy');
+    const sent = spyRecommends();
+    renderSearchApp(PATH);
+    const alert = await screen.findByRole('alert');
+
+    saveCurrent(search);
+    await userEvent.click(within(alert).getByRole('button', { name: '다시 찾기' }));
+
+    expect(
+      await screen.findByRole('heading', { name: '맞춤 추천 장소 9곳' }, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sent).toHaveLength(1);
+  });
+
+  it('수정 요청이 만드는 중(PLACE409_1)이면, 그사이 생긴 추천에 그 요청이 없을 때 오류를 지우지 않고 다시 찾기로 다시 보낸다', async () => {
+    const search = searchDone('placesBusy');
+    const sent = spyRecommends();
+    renderSearchApp(PATH);
+    await screen.findByRole('alert');
+
+    await userEvent.type(screen.getByRole('textbox', { name: '수정 요청' }), '건축물 더');
+    await userEvent.click(screen.getByRole('button', { name: '다시 검색' }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    const alert = await screen.findByRole('alert');
+
+    // 다른 요청(다른 탭 등)이 수정 요청 없이 추천을 다 만들었다
+    saveCurrent(search);
+    await userEvent.click(within(alert).getByRole('button', { name: '다시 찾기' }));
+
+    // 새 추천은 그리되, 수정 요청은 빠뜨리지 않고 다시 보낸다
+    expect(
+      await screen.findByRole('heading', { name: '맞춤 추천 장소 9곳' }, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent).toEqual([{}, { revisionRequest: '건축물 더' }, { revisionRequest: '건축물 더' }]);
+  });
+
+  it('수정 요청이 만드는 중(PLACE409_1)이면, 그 요청이 적용된 추천이 생길 때까지 독의 안내를 지우지 않는다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const search = searchDone('placesBusy');
+    saveCurrent(search);
+    const sent = spyRecommends();
+    renderSearchApp(PATH);
+    await screen.findByRole('heading', { name: '맞춤 추천 장소 9곳' }, { timeout: 3000 });
+
+    await user.type(screen.getByRole('textbox', { name: '수정 요청' }), '건축물 더');
+    await user.click(screen.getByRole('button', { name: '다시 검색' }));
+    const busy = '장소 추천을 만들고 있습니다. 잠시 뒤 다시 시도해 주세요.';
+    expect(await screen.findByText(busy)).toBeInTheDocument();
+
+    // 수정 요청 없이 만든 추천이 먼저 생겼다: 끝난 것으로 보지 않는다
+    const gets = spyPlaceGets();
+    saveCurrent(search, 2);
+    await vi.advanceTimersByTimeAsync(5000);
+    await waitFor(() => expect(gets.length).toBeGreaterThanOrEqual(1));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(screen.getByText(busy)).toBeInTheDocument();
+
+    // 수정 요청까지 적용된 추천이 생기면 안내를 지운다
+    saveCurrent(search, 3, ['건축물 더']);
+    await vi.advanceTimersByTimeAsync(5000);
+    await waitFor(() => expect(screen.queryByText(busy)).not.toBeInTheDocument());
+    expect(sent).toEqual([{ revisionRequest: '건축물 더' }]);
   });
 
   it('숙소를 바꾼 뒤의 추천(hotel.current=false)이면 한 번만 새로 만들고, 그동안 지도에는 숙소만 둔다', async () => {
@@ -216,13 +326,18 @@ describe('추천 장소 (API)', () => {
     const sent = spyRecommends();
     renderSearchApp(PATH);
 
-    // 예전 추천 목록은 보이되 다시 찾는 중이라고 알린다
+    // 예전 숙소 기준의 목록 · 활동 · 출처는 그리지 않고, 같은 자리에 다시 찾는 중이라고 알린다
     expect(await screen.findByText(STALE_BUSY)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '맞춤 추천 장소 9곳' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '맞춤 추천 장소' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '맞춤 추천 장소 9곳' })).not.toBeInTheDocument();
+    expect(screen.queryByText('국립서양미술관')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '추천 활동' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '검색 출처' })).not.toBeInTheDocument();
     expect(document.querySelectorAll('.pin.am')).toHaveLength(1);
     expect(document.querySelector('.pin.h.am')).toHaveTextContent('닛포리 타운 호텔');
 
     await waitFor(() => expect(screen.queryByText(STALE_BUSY)).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: '맞춤 추천 장소 9곳' })).toBeInTheDocument();
     expect(document.querySelectorAll('.pin.am')).toHaveLength(10);
     expect(mockDb.findPlaces(1, 1)?.recommendation.hotel.stayOfferId).toBe(203);
     // 새 추천은 current=true 라 다시 보내지 않는다
@@ -230,18 +345,18 @@ describe('추천 장소 (API)', () => {
     expect(sent).toEqual([{}]);
   });
 
-  it('숙소를 바꾼 뒤의 추천을 새로 만들지 못하면(하루 한도) 예전 목록에 안내를 붙이고 다시 보내지 않는다', async () => {
+  it('숙소를 바꾼 뒤의 추천을 새로 만들지 못하면(하루 한도) 예전 목록 대신 안내만 두고 다시 보내지 않는다', async () => {
     staleSaved('placesLimit');
     const sent = spyRecommends();
     renderSearchApp(PATH);
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('숙소를 바꾸기 전에 받은 추천입니다.');
+    expect(alert).toHaveTextContent('숙소가 바뀌어 새 숙소 기준으로 다시 찾아야 합니다.');
     expect(alert).toHaveTextContent(
       '오늘 받을 수 있는 장소 추천 횟수를 모두 썼습니다. 내일 다시 시도해 주세요.',
     );
     expect(within(alert).queryByRole('button', { name: '다시 찾기' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '맞춤 추천 장소 9곳' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '맞춤 추천 장소 9곳' })).not.toBeInTheDocument();
     // 숙소가 다른 추천이라 지도에는 숙소만 둔다
     expect(document.querySelectorAll('.pin.am')).toHaveLength(1);
     await new Promise((r) => setTimeout(r, 300));
@@ -293,6 +408,52 @@ describe('추천 장소 (API)', () => {
       { revisionRequest: '비 오는 날 갈 곳' },
       { revisionRequest: '비 오는 날 갈 곳' },
     ]);
+  });
+
+  it('추천에 적힌 숙소 좌표가 없어도(null) 조합의 좌표로 지도를 그린다', async () => {
+    const search = searchDone();
+    const now = Date.now();
+    const r = placeRecommendationFor(search, combinationOf(search, now)!, 1, [], now)!;
+    const recommendation = { ...r, hotel: { ...r.hotel, latitude: null, longitude: null } };
+    mockDb.savePlaces(search.searchId, search.versionNo, { recommendation, revisions: [] });
+    vi.stubEnv('VITE_GOOGLE_MAPS_API_KEY', '');
+    renderSearchApp(PATH);
+
+    expect(
+      await screen.findByRole('heading', { name: '맞춤 추천 장소 9곳' }, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    const ph = document.querySelector<HTMLElement>('.map-ph');
+    expect(within(ph!).getByRole('link', { name: /Google 지도에서 보기/ })).toHaveAttribute(
+      'href',
+      HOTEL_MAP,
+    );
+  });
+
+  it('조합과 추천 모두 숙소 좌표가 없으면(null) 숙소 이름과 도시로 찾는다', async () => {
+    const searchByText = vi.fn().mockResolvedValue({
+      places: [{ location: { lat: () => 35.7126, lng: () => 139.7792 } }],
+    });
+    maps.lib = { Place: { searchByText } };
+    const search = searchDone('placesNoCoords');
+    const now = Date.now();
+    const r = placeRecommendationFor(
+      { ...search, scenario: undefined },
+      combinationOf({ ...search, scenario: undefined }, now)!,
+      1,
+      [],
+      now,
+    )!;
+    const recommendation = { ...r, hotel: { ...r.hotel, latitude: null, longitude: null } };
+    mockDb.savePlaces(search.searchId, search.versionNo, { recommendation, revisions: [] });
+    renderSearchApp(PATH);
+
+    expect(
+      await screen.findByRole('heading', { name: '맞춤 추천 장소 9곳' }, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(searchByText).toHaveBeenCalledTimes(1));
+    expect(searchByText).toHaveBeenCalledWith(
+      expect.objectContaining({ textQuery: '우에노 스테이 인 도쿄' }),
+    );
   });
 
   it('숙소 좌표가 없고 지도 키가 있으면 도시를 안 뒤에 숙소 이름과 도시로 한 번만 찾는다', async () => {

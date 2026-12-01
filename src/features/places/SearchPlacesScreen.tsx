@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { AppFooter } from '@/app/layout/AppFooter';
 import { AppHeader } from '@/app/layout/AppHeader';
@@ -10,6 +10,7 @@ import { apiErrorText, clockText } from '@/features/search/progressText';
 import { searchPaths } from '@/features/search/searchRef';
 import { ApiError } from '@/shared/api/client';
 import {
+  PLACE_MAKING,
   usePlaces,
   useRecommendPlaces,
   type PlaceRecommendation,
@@ -45,6 +46,14 @@ const DOCK = {
 const FINAL_CODES = ['PLACE422_1', 'PLACE404_1', 'PLACE422_2', 'PLACE429_1'];
 const retryable = (error: unknown) =>
   !(error instanceof ApiError && error.code && FINAL_CODES.includes(error.code));
+/** 같은 추천을 이미 만드는 중이라는 응답(PLACE409_1)인가 */
+const making = (error: unknown) => error instanceof ApiError && error.code === PLACE_MAKING;
+/** 만드는 중이면 POST 를 다시 보내지 않고 이 간격으로 GET 을 다시 불러 결과를 확인한다 (최대 횟수까지) */
+const MAKING_CHECK_MS = 5000;
+const MAKING_CHECKS = 6;
+/** 서버가 수정 요청을 저장하는 모양 (앞뒤 공백을 빼고 공백을 한 칸으로) */
+const sentenceOf = (text: string) => text.trim().split(/\s+/).join(' ');
+const STALE_BUSY = '숙소가 바뀌어 새 숙소 기준으로 장소를 다시 찾고 있습니다. 10~30초쯤 걸립니다.';
 
 /** 경고 안내. 다시 찾을 수 있으면 버튼을 붙인다 */
 function Warn({ text, onRetry }: { text: string; onRetry?: () => void }) {
@@ -98,6 +107,8 @@ function mapPlacesOf(r: PlaceRecommendation | undefined): Pick<MapLive, 'places'
  * 숙소 위치와 추천 장소 (API). 시안 화면과 같은 모양을 서버 값으로 그린다.
  * - 지도: 고른 숙소(GET …/combination)의 좌표에 숙소와 추천 장소를 같은 번호로 표시한다 (Google 지도)
  * - 추천 장소 · 활동 · 검색 출처: 가장 최근 추천(GET …/places). 아직 없거나 숙소가 바뀐 뒤의 추천이면 한 번만 새로 만든다(POST, 10~30초)
+ *   숙소가 바뀐 뒤의 추천은 그리지 않고 같은 자리에 다시 찾는 중이라고 알린다
+ * - 같은 추천을 만드는 중(PLACE409_1)이면 POST 를 다시 보내지 않고 GET 으로 결과를 확인한다
  * - 수정 요청 독: 적은 문장을 더해 장소만 다시 찾는다. 항공권과 숙소 선택은 그대로 둔다
  * - [선택한 조합] · 아래 합계 바: 결과 화면과 같은 값. 다음 단계는 결제 권한 화면이다
  */
@@ -128,9 +139,41 @@ export function SearchPlacesScreen({ searchKey }: { searchKey: SearchKey }) {
     mutate(undefined);
   }, [need, isPending, mutate]);
 
+  // 만드는 중(PLACE409_1): 잠시 뒤 GET 을 다시 불러, 보낼 때 받아 둔 것과 다른 지금 숙소 기준 추천이 생겼으면 오류를 지운다
+  // 수정 요청을 보냈으면 그 문장까지 적용된 추천이어야 끝난 것으로 본다. 아니면 요청이 빠진 채 오류만 사라진다
+  const { refetch } = places;
+  const { reset } = recommend;
+  const before = recommend.context?.before;
+  const asked = recommend.variables?.revisionRequest;
+  const inMaking = making(recommend.error);
+  const madeSince = useCallback(async () => {
+    const { data: now } = await refetch();
+    if (!now?.hotel.current || now.recommendationNo === before) return false;
+    return !asked?.trim() || now.revisions.includes(sentenceOf(asked));
+  }, [refetch, before, asked]);
+  useEffect(() => {
+    if (!inMaking) return;
+    // 확인 중에 새 요청을 보냈거나 화면을 떠났으면 늦게 온 결과로 오류를 지우지 않는다
+    let cancelled = false;
+    let checks = 0;
+    const timer = setInterval(() => {
+      checks += 1;
+      if (checks >= MAKING_CHECKS) clearInterval(timer);
+      void madeSince().then((made) => {
+        if (made && !cancelled) reset();
+      });
+    }, MAKING_CHECK_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [inMaking, madeSince, reset]);
+
   const v = version.data;
   const o = offers.data;
-  const rec = data ?? undefined;
+  // 목록 · 활동 · 출처는 지금 고른 숙소 기준의 추천만 그린다
+  const rec = data?.hotel.current ? data : undefined;
+  const stale = !!data && !data.hotel.current;
   const view = useMemo(() => (rec ? placesViewOf(rec) : undefined), [rec]);
   const acts = useMemo(() => (rec ? actsViewOf(rec) : undefined), [rec]);
   const sources = useMemo(() => (rec ? sourcesViewOf(rec) : undefined), [rec]);
@@ -144,11 +187,15 @@ export function SearchPlacesScreen({ searchKey }: { searchKey: SearchKey }) {
   const time = clockText(o?.priceCheckedAt ?? v?.priceCheckedAt ?? v?.completedAt ?? c?.selectedAt);
   const ver = time ? `v${versionNo} ${time}` : `v${versionNo}`;
   const revising = !!recommend.variables?.revisionRequest;
-  // 마지막으로 보낸 요청 그대로 다시 보낸다 (수정 요청 문장도 그대로)
-  const retry = () => recommend.mutate(recommend.variables);
+  // 마지막으로 보낸 요청 그대로 다시 보낸다 (수정 요청 문장도 그대로). 만드는 중이었으면 먼저 GET 으로 끝났는지 본다
+  const retry = () =>
+    void (async () => {
+      if (inMaking && (await madeSince())) return reset();
+      recommend.mutate(recommend.variables);
+    })();
 
-  // 지도: 고른 숙소의 좌표. 조합이 없으면 추천에 적힌 숙소
-  const same = rec?.hotel.current ? rec.hotel : undefined;
+  // 지도: 고른 숙소의 좌표가 먼저. 조합에 좌표가 없으면 추천에 적힌 숙소 좌표(없으면 null), 조합이 없으면 지금 숙소 기준 추천(hotel.current)에 적힌 숙소. 숙소가 바뀐 뒤의 추천으로는 그리지 않는다
+  const same = rec?.hotel;
   const hotel: MapLive['hotel'] | undefined = c
     ? {
         name: c.stay.hotelName,
@@ -177,20 +224,24 @@ export function SearchPlacesScreen({ searchKey }: { searchKey: SearchKey }) {
 
   // 추천 장소 · 활동
   let lists: ReactNode;
-  if (rec && view && acts) {
-    let notice: ReactNode = null;
-    if (!rec.hotel.current) {
-      notice = recommend.isPending ? (
-        <Busy text="바뀐 숙소 기준으로 장소를 다시 찾고 있습니다. 10~30초쯤 걸립니다." />
-      ) : recommend.isError ? (
-        <Warn
-          text={`숙소를 바꾸기 전에 받은 추천입니다. ${placeErrorText(recommend.error)}`}
-          onRetry={retryable(recommend.error) ? retry : undefined}
-        />
-      ) : null;
-    } else if (recommend.isPending) {
-      notice = <Busy text="바뀐 조건으로 장소를 다시 찾고 있습니다. 10~30초쯤 걸립니다." />;
-    }
+  if (stale) {
+    // 숙소를 바꾸기 전의 추천: 목록은 그리지 않고 같은 자리에 안내만 둔다
+    lists = (
+      <PlacesPanelState busy={!recommend.isError}>
+        {recommend.isError ? (
+          <Warn
+            text={`숙소가 바뀌어 새 숙소 기준으로 다시 찾아야 합니다. ${placeErrorText(recommend.error)}`}
+            onRetry={retryable(recommend.error) ? retry : undefined}
+          />
+        ) : (
+          <Busy text={STALE_BUSY} />
+        )}
+      </PlacesPanelState>
+    );
+  } else if (rec && view && acts) {
+    const notice: ReactNode = recommend.isPending ? (
+      <Busy text="바뀐 조건으로 장소를 다시 찾고 있습니다. 10~30초쯤 걸립니다." />
+    ) : null;
     lists = (
       <>
         <PlacesPanel data={view} notice={notice} />

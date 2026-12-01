@@ -192,6 +192,31 @@ export function safeUrl(url: string | null | undefined): string | undefined {
   }
 }
 
+/** Google 지도 주소의 호스트. google.com 은 /maps 경로만 지도다 */
+const MAPS_HOSTS = ['maps.google.com', 'maps.app.goo.gl'];
+const MAPS_PATH_HOSTS = ['google.com', 'www.google.com', 'goo.gl'];
+
+/**
+ * Google 지도 주소인가 (https 이고 google.com/maps · maps.google.com · maps.app.goo.gl · goo.gl/maps).
+ * 백엔드는 https://www.google.com/maps/search/?api=1&query=… 로 만든다. 아니면 Google 지도 마크를 붙이지 않는다
+ */
+export function isGoogleMapsUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  try {
+    const { protocol, hostname, pathname } = new URL(url);
+    if (protocol !== 'https:') return false;
+    if (MAPS_HOSTS.includes(hostname)) return true;
+    return MAPS_PATH_HOSTS.includes(hostname) && /^\/maps(\/|$)/.test(pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** 지도 링크: Google 지도 주소면 마크와 함께 label, 아니면 마크 없이 plain */
+function mapLink(href: string, label: string, plain: string): OutLinkView {
+  return isGoogleMapsUrl(href) ? { brand: 'googlemaps', label, href } : { label: plain, href };
+}
+
 function hostOf(url: string | null | undefined): string | undefined {
   if (!url) return undefined;
   try {
@@ -222,7 +247,7 @@ function placeRowOf(p: RecommendedPlace): PlaceRowView {
   const links: OutLinkView[] = [];
   const mapUrl = safeUrl(p.mapUrl);
   const website = safeUrl(p.website);
-  if (mapUrl) links.push({ brand: 'googlemaps', label: brandName('googlemaps'), href: mapUrl });
+  if (mapUrl) links.push(mapLink(mapUrl, brandName('googlemaps'), '지도'));
   if (website) links.push({ label: '웹사이트', href: website });
   return {
     no: p.no,
@@ -236,7 +261,9 @@ function placeRowOf(p: RecommendedPlace): PlaceRowView {
     photo: null,
     links,
     reviews: p.reviews.map((r, i) => {
-      const brand = siteBrand(r.siteName, hostOf(r.url));
+      const named = siteBrand(r.siteName, hostOf(r.url));
+      // Google 지도 마크는 주소가 Google 지도일 때만 붙인다
+      const brand = named === 'googlemaps' && !isGoogleMapsUrl(r.url) ? undefined : named;
       return {
         key: `${i}.${r.url}`,
         photo: safeUrl(r.thumbnailUrl) ?? null,
@@ -272,7 +299,7 @@ export function actsViewOf(r: PlaceRecommendation): ActView[] {
     .map((p) => {
       const links: OutLinkView[] = [];
       const mapUrl = safeUrl(p.mapUrl);
-      if (mapUrl) links.push({ brand: 'googlemaps', label: 'Google 지도에서 보기', href: mapUrl });
+      if (mapUrl) links.push(mapLink(mapUrl, 'Google 지도에서 보기', '지도에서 보기'));
       const review = safeUrl(p.reviews[0]?.url);
       if (review) links.push({ label: '후기 보기', href: review });
       return {
