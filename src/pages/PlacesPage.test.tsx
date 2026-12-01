@@ -7,7 +7,7 @@ import { placeRecommendationFor } from '@/mocks/fixtures/places';
 import { combinationOf, type SearchScenario } from '@/mocks/fixtures/search';
 import { session } from '@/shared/auth/session';
 import { prompts } from '@/shared/lib/prompts';
-import { signInMock } from '@/test/mockSession';
+import { signInMock, signInMockElsewhere } from '@/test/mockSession';
 import { renderSearchApp, where } from '@/test/searchApp';
 import { server } from '@/test/server';
 
@@ -547,6 +547,43 @@ describe('추천 장소 (API)', () => {
       expect(sent).toEqual([{}, { revisionRequest: '비 오는 날 갈 곳' }]);
     });
   }
+
+  it('자동 생성이 실패한 뒤 다른 탭에서 다른 계정으로 바뀌면, 새 계정의 GET 을 받은 뒤에 한 번만 다시 만든다', async () => {
+    searchDone('placesBusy');
+    const sent = spyRecommends();
+    // 추천 POST 를 누구 이름으로 보냈는지 모은다
+    const senders: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST' && request.url.includes('/places')) {
+        senders.push(request.headers.get('Authorization') ?? '');
+      }
+    });
+    renderSearchApp(PATH);
+    await screen.findByRole('button', { name: '다시 찾기' });
+    // 같은 계정에서는 실패한 요청을 저절로 다시 보내지 않는다
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sent).toEqual([{}]);
+
+    // 새 계정도 이 검색을 볼 수 있고, 아직 추천이 없으며 새로 만들기는 성공한다고 둔다
+    const other = { sub: 'someone-else', email: 'other@example.com', name: '다른 사람' };
+    const { user } = mockDb.signIn(other);
+    mockDb.updateSearch(1, 1, { userId: user.userId, scenario: undefined });
+    const held = holdPlaceGets();
+    signInMockElsewhere(other);
+    await held.started;
+
+    // 새 계정의 GET 을 받기 전에는 앞 계정 값으로 보내지 않는다
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sent).toEqual([{}]);
+    held.open();
+
+    expect(
+      await screen.findByRole('heading', { name: '맞춤 추천 장소 9곳' }, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sent).toEqual([{}, {}]);
+    expect(senders[1]).toContain(`mock-access.${user.userId}.`);
+  });
 
   it('추천에 적힌 숙소 좌표가 없어도(null) 조합의 좌표로 지도를 그린다', async () => {
     const search = searchDone();

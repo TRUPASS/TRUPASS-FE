@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider, type InitialEntry } from 'react-router';
+import { onTestFinished } from 'vitest';
+import { clearOnSignOut } from '@/app/clearOnSignOut';
 import { routes } from '@/app/routes';
 import { PlacesPage } from '@/pages/PlacesPage';
 import { ResultsPage } from '@/pages/ResultsPage';
@@ -34,6 +36,8 @@ export function renderSearchApp(entry: InitialEntry, { staleTime }: { staleTime?
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  // 앱(providers.tsx)처럼 로그아웃하거나 다른 사람으로 바뀌면 받아 둔 값을 비운다. 화면이 세션을 구독한 뒤에 붙인다
+  onTestFinished(clearOnSignOut(client));
   return router;
 }
 

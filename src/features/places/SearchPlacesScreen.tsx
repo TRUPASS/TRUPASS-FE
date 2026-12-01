@@ -146,12 +146,14 @@ export function SearchPlacesScreen({ searchKey }: { searchKey: SearchKey }) {
   );
   const { mutate, isPending, reset } = recommend;
   // 로그아웃했거나 다른 사람으로 바뀌면 앞 사람의 실패 · 수정 요청 문장과 다시 찾기를 지운다 (진행 중인 재시도 확인도 멈춘다)
+  // 자동 생성도 새로 연 화면처럼 다시 한 번 할 수 있게 한다. 받아 둔 값은 clearOnSignOut 이 비워, 새 계정의 GET 을 받은 뒤에 정한다
   const userId = useSession()?.user.userId;
   const owner = useRef(userId);
   useEffect(() => {
     if (owner.current === userId) return;
     owner.current = userId;
     turn.current += 1;
+    fired.current = null;
     reset();
   }, [userId, reset]);
   useEffect(() => {
