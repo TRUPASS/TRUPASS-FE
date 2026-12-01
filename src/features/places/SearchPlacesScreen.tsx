@@ -27,7 +27,7 @@ import { useBodyClass } from '@/shared/hooks/useBodyClass';
 import { Button } from '@/shared/ui/Button';
 import { Bottom, Dock } from '@/shared/ui/Dock';
 import { PageHead } from '@/shared/ui/PageHead';
-import { Note } from '@/shared/ui/Status';
+import { Note, Spinner } from '@/shared/ui/Status';
 import { ActsPanel } from './ActsPanel';
 import { MapPanel, type MapLive } from './MapPanel';
 import { PlacesPanel, PlacesPanelState } from './PlacesPanel';
@@ -76,12 +76,15 @@ function Warn({ text, onRetry }: { text: string; onRetry?: () => void }) {
   );
 }
 
-/** 진행 안내 (스크린리더가 읽는다) */
+/** 진행 안내 (스크린리더가 읽는다). 문장 왼쪽에 진행 중 표시를 둔다 */
 function Busy({ text }: { text: string }) {
   return (
     <div role="status">
       <Note tone="b" icon="renew">
-        {text}
+        <div className="busy">
+          <Spinner />
+          <span>{text}</span>
+        </div>
       </Note>
     </div>
   );
@@ -304,9 +307,10 @@ export function SearchPlacesScreen({ searchKey }: { searchKey: SearchKey }) {
   } else {
     lists = (
       <PlacesPanelState busy>
-        <span className="t-sm c3" role="status">
-          추천 장소를 찾고 있습니다. 10~30초쯤 걸립니다.
-        </span>
+        <div className="busy t-sm c3" role="status">
+          <Spinner />
+          <span>추천 장소를 찾고 있습니다. 10~30초쯤 걸립니다.</span>
+        </div>
       </PlacesPanelState>
     );
   }

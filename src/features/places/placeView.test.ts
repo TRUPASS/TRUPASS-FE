@@ -1,12 +1,15 @@
 import { mockDb } from '@/mocks/db';
 import { placeRecommendationFor } from '@/mocks/fixtures/places';
 import { combinationOf } from '@/mocks/fixtures/search';
-import type { PlaceRecommendation } from '@/shared/api/queries/places';
+import type { PlaceRecommendation, RecommendedPlace } from '@/shared/api/queries/places';
 import {
   actsViewOf,
   isGoogleMapsUrl,
+  placePhotosOf,
   placesViewOf,
   safeUrl,
+  samplePlaces,
+  sampleActs,
   siteBrand,
   sourcesViewOf,
 } from './placeView';
@@ -214,5 +217,91 @@ describe('후기 사이트 마크 (siteBrand)', () => {
     expect(nameOnly?.brand).toBe('tabelog');
     // 쓸 수 없는 주소는 링크로 걸지 않으므로 링크가 없는 것과 같이 이름으로 고른다
     expect(unsafe).toMatchObject({ brand: 'tabelog', href: undefined });
+  });
+});
+
+describe('장소 사진 후보 (placePhotosOf)', () => {
+  const PHOTO = 'https://img.example/photo.jpg';
+  const THUMB = 'https://search.pstatic.example/thumb.jpg';
+  const REVIEW = 'https://blog.example/rv.jpg';
+
+  /** 첫 장소에 사진 값과 후기 썸네일을 넣는다 */
+  function withPhotos(
+    photo: Partial<Pick<RecommendedPlace, 'photoUrl' | 'photoThumbnailUrl' | 'photoPageUrl'>>,
+    thumbs: (string | null)[],
+  ) {
+    const r = recommendation();
+    const [first] = r.groups;
+    const place = first!.places[0]!;
+    const review = place.reviews[0]!;
+    // 목이 채운 사진 값은 지우고 받은 값만 넣는다
+    const base: RecommendedPlace = { ...place };
+    delete base.photoUrl;
+    delete base.photoThumbnailUrl;
+    delete base.photoPageUrl;
+    first!.places[0] = {
+      ...base,
+      fit: place.fit ?? '요청과 맞는 곳',
+      ...photo,
+      reviews: thumbs.map((t, i) => ({
+        ...review,
+        url: `https://blog.example/${i}`,
+        thumbnailUrl: t,
+      })),
+    };
+    return { r, place: first!.places[0] };
+  }
+
+  it('대표 사진 → 썸네일 → 후기 썸네일 순서로 둔다', () => {
+    const { r, place } = withPhotos({ photoUrl: PHOTO, photoThumbnailUrl: THUMB }, [REVIEW]);
+    expect(placePhotosOf(place)).toEqual([PHOTO, THUMB, REVIEW]);
+    expect(placesViewOf(r).groups[0]!.items[0]!.photo).toEqual([PHOTO, THUMB, REVIEW]);
+    expect(actsViewOf(r).find((a) => a.key === String(place.no))!.photo).toEqual([
+      PHOTO,
+      THUMB,
+      REVIEW,
+    ]);
+  });
+
+  it('후기 썸네일은 쓸 수 있는 것을 순서대로 모두 둔다', () => {
+    const { place } = withPhotos({ photoUrl: null, photoThumbnailUrl: null }, [
+      null,
+      BAD,
+      REVIEW,
+      'https://blog.example/other.jpg',
+    ]);
+    expect(placePhotosOf(place)).toEqual([REVIEW, 'https://blog.example/other.jpg']);
+  });
+
+  it('http · https 가 아니거나 깨진 주소는 빼고, 같은 주소는 한 번만 둔다', () => {
+    const { place } = withPhotos({ photoUrl: BAD, photoThumbnailUrl: THUMB }, [THUMB]);
+    expect(placePhotosOf(place)).toEqual([THUMB]);
+    const { place: broken } = withPhotos(
+      { photoUrl: 'not a url', photoThumbnailUrl: 'data:image/png;base64,AA' },
+      [],
+    );
+    expect(placePhotosOf(broken)).toEqual([]);
+  });
+
+  it('사진 값이 없거나(옛 응답) null 이고 후기 썸네일도 없으면 빈 목록이다', () => {
+    const { place } = withPhotos({}, [null]);
+    expect(place.photoUrl).toBeUndefined();
+    expect(placePhotosOf(place)).toEqual([]);
+    const { place: nulls } = withPhotos(
+      { photoUrl: null, photoThumbnailUrl: null, photoPageUrl: null },
+      [],
+    );
+    expect(placePhotosOf(nulls)).toEqual([]);
+  });
+
+  it('목 추천은 사진이 있는 곳과 없는 곳이 섞여 있다', () => {
+    const items = placesViewOf(recommendation()).groups.flatMap((g) => g.items);
+    expect(items.some((p) => p.photo.length > 0)).toBe(true);
+    expect(items.some((p) => p.photo.length === 0)).toBe(true);
+  });
+
+  it('시안 자료는 장소와 활동마다 사진 한 장을 둔다', () => {
+    for (const p of samplePlaces().groups.flatMap((g) => g.items)) expect(p.photo).toHaveLength(1);
+    for (const a of sampleActs()) expect(a.photo).toHaveLength(1);
   });
 });
