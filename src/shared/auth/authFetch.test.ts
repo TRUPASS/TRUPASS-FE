@@ -131,6 +131,202 @@ describe('authFetch (API 클라이언트)', () => {
     expect(calls).toEqual(['me access-1', 'me access-9']);
   });
 
+  it('바꾸는 사이 다른 탭에서 다른 계정으로 로그인했으면 그 토큰으로 다시 보내지 않는다', async () => {
+    const { calls, valid } = backend({ valid: new Set() });
+    signIn();
+    // 다른 탭이 다른 사람으로 로그인해 저장소를 바꿨다
+    valid.add('access-other');
+    const other = {
+      ...session.get()!,
+      accessToken: 'access-other',
+      refreshToken: 'refresh-other',
+      user: { ...USER, userId: 8, email: 'other@example.com' },
+    };
+    localStorage.setItem('tp.auth', JSON.stringify(other));
+
+    const res = await apiClient.GET('/users/me');
+
+    expect(res.response.status).toBe(401);
+    expect(calls).toEqual(['me access-1']);
+  });
+
+  it('보내기 전에 바꾼 토큰이 다른 사람의 것이면 토큰 없이 보낸다', async () => {
+    const { calls, valid } = backend();
+    signIn({ accessExpiresAt: Date.now() - 1000 });
+    valid.add('access-other');
+    const other = {
+      ...session.get()!,
+      accessToken: 'access-other',
+      accessExpiresAt: Date.now() + 1_800_000,
+      refreshToken: 'refresh-other',
+      user: { ...USER, userId: 8, email: 'other@example.com' },
+    };
+    localStorage.setItem('tp.auth', JSON.stringify(other));
+
+    const res = await apiClient.GET('/users/me');
+
+    expect(res.response.status).toBe(401);
+    expect(calls).toEqual(['me (없음)']);
+  });
+
+  describe('토큰을 바꾸는 응답을 기다리는 사이 세션이 바뀌면', () => {
+    const OTHER = { ...USER, userId: 8, email: 'other@example.com' };
+    /** refresh 응답을 붙잡아 두었다가 open() 을 부르면 보낸다 (이전 refresh token 이 폐기됐으면 401) */
+    function heldRefresh({ revoked = false } = {}) {
+      let open!: () => void;
+      const gate = new Promise<void>((r) => (open = r));
+      let asked!: () => void;
+      const started = new Promise<void>((r) => (asked = r));
+      server.use(
+        http.post('*/auth/refresh', async () => {
+          asked();
+          await gate;
+          if (revoked) return fail(401, 'AUTH401_3');
+          return ok({
+            tokenType: 'Bearer',
+            accessToken: 'access-late',
+            accessTokenExpiresIn: 1800,
+            refreshToken: 'refresh-late',
+            refreshTokenExpiresIn: 1_209_600,
+          });
+        }),
+      );
+      return { started, open };
+    }
+    const sessionOf = (user: typeof USER, token: string) =>
+      sessionFrom(
+        {
+          accessToken: `access-${token}`,
+          accessTokenExpiresIn: 1800,
+          refreshToken: `refresh-${token}`,
+          refreshTokenExpiresIn: 1_209_600,
+        },
+        user,
+      );
+    const signInAs = (user: typeof USER, token: string) => session.set(sessionOf(user, token));
+    /** 다른 탭이 저장소만 바꾼 상태 (이 탭에 storage 이벤트가 아직 오지 않아 메모리 값은 그대로다) */
+    const storeFromOtherTab = (user: typeof USER, token: string) =>
+      localStorage.setItem('tp.auth', JSON.stringify(sessionOf(user, token)));
+
+    it('정상 갱신이면 받은 토큰을 저장한다', async () => {
+      backend();
+      const held = heldRefresh();
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+
+      const pending = apiClient.GET('/users/me');
+      await held.started;
+      held.open();
+      await pending;
+
+      expect(session.get()).toMatchObject({
+        accessToken: 'access-late',
+        refreshToken: 'refresh-late',
+      });
+    });
+
+    it('로그아웃했으면 늦게 온 토큰으로 로그인 상태를 되살리지 않는다', async () => {
+      const { calls } = backend();
+      const held = heldRefresh();
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+
+      const pending = apiClient.GET('/users/me');
+      await held.started;
+      session.clear();
+      held.open();
+      const res = await pending;
+
+      expect(session.get()).toBeNull();
+      expect(res.response.status).toBe(401);
+      expect(calls).toEqual(['me (없음)']);
+    });
+
+    it('다른 계정으로 로그인했으면 그 세션을 덮지 않고, 이 요청에도 쓰지 않는다', async () => {
+      const { calls, valid } = backend();
+      valid.add('access-other');
+      const held = heldRefresh();
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+
+      const pending = apiClient.GET('/users/me');
+      await held.started;
+      signInAs(OTHER, 'other');
+      held.open();
+      await pending;
+
+      expect(session.get()).toMatchObject({ refreshToken: 'refresh-other', user: { userId: 8 } });
+      expect(calls).toEqual(['me (없음)']);
+    });
+
+    it('로그아웃으로 폐기된 refresh token 이 401 을 받아도 그사이 로그인한 다른 계정은 지우지 않는다', async () => {
+      backend();
+      const held = heldRefresh({ revoked: true });
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+
+      const pending = apiClient.GET('/users/me');
+      await held.started;
+      session.clear();
+      signInAs(OTHER, 'other');
+      held.open();
+      await pending;
+
+      expect(session.get()).toMatchObject({ refreshToken: 'refresh-other', user: { userId: 8 } });
+    });
+
+    it('다른 탭이 다른 계정으로 저장소를 바꾼 뒤 storage 이벤트가 오기 전이어도, 늦게 온 토큰으로 그 세션을 덮지 않는다', async () => {
+      const { calls, valid } = backend();
+      valid.add('access-other');
+      const held = heldRefresh();
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+
+      const pending = apiClient.GET('/users/me');
+      await held.started;
+      storeFromOtherTab(OTHER, 'other');
+      held.open();
+      await pending;
+
+      expect(JSON.parse(localStorage.getItem('tp.auth')!)).toMatchObject({
+        refreshToken: 'refresh-other',
+        user: { userId: 8 },
+      });
+      expect(session.get()).toMatchObject({ refreshToken: 'refresh-other', user: { userId: 8 } });
+      expect(calls).toEqual(['me (없음)']);
+    });
+
+    it('다른 탭이 다른 계정으로 저장소를 바꾼 뒤 storage 이벤트가 오기 전이어도, 늦은 401 이 그 세션을 지우지 않는다', async () => {
+      backend();
+      const held = heldRefresh({ revoked: true });
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+
+      const pending = apiClient.GET('/users/me');
+      await held.started;
+      storeFromOtherTab(OTHER, 'other');
+      held.open();
+      await pending;
+
+      expect(JSON.parse(localStorage.getItem('tp.auth')!)).toMatchObject({
+        refreshToken: 'refresh-other',
+        user: { userId: 8 },
+      });
+      expect(session.get()).toMatchObject({ refreshToken: 'refresh-other', user: { userId: 8 } });
+    });
+
+    it('같은 사람으로 다시 로그인했으면 늦게 온 토큰 대신 그 세션을 쓴다', async () => {
+      const { calls, valid } = backend();
+      valid.add('access-again');
+      const held = heldRefresh();
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+
+      const pending = apiClient.GET('/users/me');
+      await held.started;
+      signInAs(USER, 'again');
+      held.open();
+      const res = await pending;
+
+      expect(res.response.status).toBe(200);
+      expect(session.get()?.refreshToken).toBe('refresh-again');
+      expect(calls).toEqual(['me access-again']);
+    });
+  });
+
   it('로그인 · 재발급 · 로그아웃 경로와 다른 서버로 가는 요청에는 토큰을 싣지 않는다', async () => {
     let seen: string | null = 'unset';
     server.use(

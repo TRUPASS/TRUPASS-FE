@@ -1,4 +1,5 @@
 import type { MockScenario } from './fixtures/checkout';
+import type { MockPlaces } from './fixtures/places';
 import type { MockSearch } from './fixtures/search';
 
 interface MockCheckout {
@@ -68,6 +69,10 @@ function saveSearches(list: MockSearch[]) {
 }
 
 const allSearches = () => (searches ??= loadSearches());
+
+// 장소 추천: 검색 한 버전("searchId.versionNo")마다 가장 최근 추천 하나. 탭 메모리에만 둔다
+const places = new Map<string, MockPlaces>();
+const placesKey = (searchId: number, versionNo: number) => `${searchId}.${versionNo}`;
 
 export const mockDb = {
   nextId(prefix: string) {
@@ -170,6 +175,14 @@ export const mockDb = {
     saveSearches(list);
     return next;
   },
+  /** 검색 한 버전의 가장 최근 장소 추천 */
+  findPlaces(searchId: number, versionNo: number) {
+    return places.get(placesKey(searchId, versionNo));
+  },
+  savePlaces(searchId: number, versionNo: number, saved: MockPlaces) {
+    places.set(placesKey(searchId, versionNo), saved);
+    return saved;
+  },
   /** refresh token 을 한 번 쓴다. 이미 쓴 것이면 false */
   useRefreshToken(token: string): boolean {
     if (usedRefreshTokens.has(token)) return false;
@@ -184,6 +197,7 @@ export function resetMockDb() {
   usedRefreshTokens.clear();
   users = null;
   searches = null;
+  places.clear();
   try {
     localStorage.removeItem(USERS_KEY);
     sessionStorage.removeItem(SEARCHES_KEY);

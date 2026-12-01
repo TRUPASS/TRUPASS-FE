@@ -10,6 +10,9 @@ export const queryKeys = {
     ['searches', searchId, 'versions', versionNo, 'combination'] as const,
   searchOffers: (searchId: number, versionNo: number) =>
     ['searches', searchId, 'versions', versionNo, 'offers'] as const,
+  // 숙소 주변 추천 장소 (가장 최근 추천)
+  places: (searchId: number, versionNo: number) =>
+    ['searches', searchId, 'versions', versionNo, 'places'] as const,
   // 검색 기록(버전 목록). 버전들의 앞부분이 되지 않게 'versions' 대신 'history' 로 둔다
   searchHistory: (searchId: number) => ['searches', searchId, 'history'] as const,
 };

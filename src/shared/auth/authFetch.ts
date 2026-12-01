@@ -34,6 +34,7 @@ function withToken(request: Request, accessToken: string | undefined): Request {
  * API 클라이언트가 쓰는 fetch. 로그인 상태면 access token 을 붙이고, 만료됐으면 새 토큰 쌍을 받아 한 번만 다시 보낸다.
  * - 보내기 전: 만료 시각이 지났으면 먼저 바꾼다 (401 을 한 번 덜 받는다)
  * - 401 을 받으면: 토큰을 바꾼 뒤 같은 요청을 한 번 더 보낸다. 바꾸지 못하면(다시 로그인해야 함) 401 응답을 그대로 돌려준다
+ * - 바꾼 토큰이 다른 사람의 것이면 바꾸지 못한 것으로 본다 (앞 사람의 요청을 다음 사람 이름으로 보내지 않는다)
  */
 export async function authFetch(request: Request): Promise<Response> {
   // 호출하는 때의 fetch 를 써야 테스트의 MSW 가 가로챌 수 있다
@@ -42,11 +43,14 @@ export async function authFetch(request: Request): Promise<Response> {
   if (!current) return send(request);
 
   const again = request.clone(); // 401 이면 다시 보낼 사본 (본문은 한 번만 읽을 수 있다)
-  if (accessExpired(current)) current = await refreshSession(current.refreshToken);
+  // 바꾼 토큰이 요청을 시작한 사람의 것이 아니면(그사이 다른 탭에서 다른 계정으로 로그인) 이 요청에는 쓰지 않는다
+  const owner = current.user.userId;
+  const mine = (s: Session | null) => (s?.user.userId === owner ? s : null);
+  if (accessExpired(current)) current = mine(await refreshSession(current.refreshToken));
   const first = await send(withToken(request, current?.accessToken));
   if (first.status !== 401 || !current) return first;
 
-  const next = await refreshSession(current.refreshToken);
+  const next = mine(await refreshSession(current.refreshToken));
   if (!next) return first;
   return send(withToken(again, next.accessToken));
 }
@@ -58,6 +62,7 @@ let inflight: Promise<Session | null> | null = null;
  * refresh token 은 한 번만 쓸 수 있고, 이미 쓴 것을 다시 보내면 백엔드가 그 사람의 토큰을 모두 폐기한다. 그래서
  * - 같은 탭에서 동시에 부르면 한 번만 바꾸고 결과를 나눠 쓴다
  * - 다른 탭과는 Web Locks 로 차례를 맞추고, 차례가 오면 저장소를 다시 읽어 이미 바뀌었으면 그 토큰을 쓴다
+ * - 응답을 기다리는 사이 로그아웃하거나 다시 로그인했으면 받은 결과로 세션을 저장하거나 지우지 않는다
  */
 export function refreshSession(used: string): Promise<Session | null> {
   inflight ??= inTurn(() => rotate(used)).finally(() => {
@@ -89,6 +94,8 @@ async function rotate(used: string): Promise<Session | null> {
   } catch {
     return null; // 서버에 닿지 못했다. 로그인 상태는 그대로 두고 이번 요청만 실패시킨다
   }
+  // 응답을 기다리는 사이 로그아웃했거나 다시 로그인했으면(다른 계정 포함) 지금 세션을 덮거나 지우지 않는다
+  if (replacedSince(current)) return sameUserNow(current);
   if (response.status === 401) {
     session.clear(); // refresh token 이 만료됐거나 폐기됐다: 다시 로그인해야 한다
     return null;
@@ -98,7 +105,21 @@ async function rotate(used: string): Promise<Session | null> {
     ((await response.json().catch(() => null)) as { result?: unknown } | null)?.result,
   );
   if (!tokens) return null;
+  if (replacedSince(current)) return sameUserNow(current);
   const next = sessionFrom(tokens, current.user);
   session.set(next);
   return next;
+}
+
+// 아래 두 확인은 메모리 값이 아니라 저장소를 다시 읽어서 한다. 다른 탭이 저장소를 바꾼 뒤 storage 이벤트가 오기 전일 수 있다
+
+/** 갱신을 시작할 때의 세션이 지금은 없거나 다른 것으로 바뀌었는가 (로그아웃, 다시 로그인) */
+function replacedSince(started: Session): boolean {
+  return session.reload()?.refreshToken !== started.refreshToken;
+}
+
+/** 바뀐 세션이 같은 사람의 쓸 수 있는 세션이면 그것을 쓴다. 로그아웃했거나 다른 사람이면 null */
+function sameUserNow(started: Session): Session | null {
+  const now = session.reload();
+  return now && now.user.userId === started.user.userId && !accessExpired(now) ? now : null;
 }

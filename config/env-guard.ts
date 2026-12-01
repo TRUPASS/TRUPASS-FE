@@ -79,5 +79,18 @@ export function checkEnv(env: Record<string, string | undefined>, vercelEnv?: st
     }
   }
 
+  // 4. 운영에서 지도 키는 있는데 지도 ID 가 없을 때 (앱은 Google 의 시험용 DEMO_MAP_ID 를 쓴다)
+  if (
+    vercelEnv === 'production' &&
+    value('VITE_GOOGLE_MAPS_API_KEY') &&
+    !value('VITE_GOOGLE_MAPS_MAP_ID')
+  ) {
+    issues.push({
+      level: 'warning',
+      message:
+        'VITE_GOOGLE_MAPS_API_KEY 는 있는데 VITE_GOOGLE_MAPS_MAP_ID 가 없습니다. 지도가 Google 의 시험용 지도 ID(DEMO_MAP_ID)로 그려집니다. Google Cloud Console → 지도 관리에서 만든 지도 ID 를 넣으세요.',
+    });
+  }
+
   return issues;
 }

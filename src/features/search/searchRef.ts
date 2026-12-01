@@ -31,6 +31,10 @@ export const searchPaths = {
   progress: (key: SearchKey) => `${routes.searching}?${query(key)}`,
   /** 검색 결과: /results?searchId=12&versionNo=1 */
   results: (key: SearchKey) => `${routes.results}?${query(key)}`,
+  /** 숙소 위치와 추천 장소: /places?searchId=12&versionNo=1 */
+  places: (key: SearchKey) => `${routes.places}?${query(key)}`,
+  /** 결제 권한: /pay/mandate?searchId=12&versionNo=1 */
+  mandate: (key: SearchKey) => `${routes.mandate}?${query(key)}`,
 };
 
 /** 문장 세 개를 다 적은 뒤 갈 곳. API 에 붙으면 새 검색 화면이 검색을 시작하고, 아니면 예시 검색 중 화면으로 간다 */

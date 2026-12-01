@@ -9,6 +9,7 @@ import {
   clockText,
   failureText,
   SEARCH_CANCELED_TEXT,
+  stampText,
   TEST_PRICE_NOTICE,
 } from '@/features/search/progressText';
 import { RequestPanel } from '@/features/search/RequestPanel';
@@ -81,26 +82,6 @@ function Empty({ text }: { text: string }) {
       </Note>
     </div>
   );
-}
-
-/** "2026-11-10T05:02:00Z" → 한국 시각 "2026.11.10 14:02" */
-function stampText(iso: string | null | undefined): string | undefined {
-  if (!iso) return undefined;
-  const time = new Date(iso);
-  if (Number.isNaN(time.getTime())) return undefined;
-  const part = (type: string) =>
-    new Intl.DateTimeFormat('ko-KR', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-      timeZone: 'Asia/Seoul',
-    })
-      .formatToParts(time)
-      .find((p) => p.type === type)?.value ?? '';
-  return `${part('year')}.${part('month')}.${part('day')} ${part('hour')}:${part('minute')}`;
 }
 
 /**
@@ -228,7 +209,7 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
           say={say}
           ver={ver}
           cta={CTA}
-          to={routes.places}
+          to={searchPaths.places(searchKey)}
           foot={FOOT}
           busy={choice.pending}
         />
@@ -307,7 +288,12 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
         }
         bar={
           c && picked ? (
-            <CtaBar total={c.totalAmount} pax={picked.pax} label={CTA} to={routes.places} />
+            <CtaBar
+              total={c.totalAmount}
+              pax={picked.pax}
+              label={CTA}
+              to={searchPaths.places(searchKey)}
+            />
           ) : undefined
         }
       />
