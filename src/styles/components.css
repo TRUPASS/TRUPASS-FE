@@ -726,6 +726,11 @@ html.leaving .veil::after {
   background: var(--g-50);
   color: var(--g-700);
 }
+.tag.r {
+  border-color: var(--r-100);
+  background: var(--r-50);
+  color: var(--r-700);
+}
 
 /* 키–값 */
 .kv {
