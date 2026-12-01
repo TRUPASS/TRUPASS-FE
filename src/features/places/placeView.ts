@@ -37,7 +37,8 @@ export interface PlaceRowView {
   fit?: string | null;
   walk: string;
   dist: string;
-  photo?: string | null;
+  /** 사진 후보. 앞에서부터 불러 보고, 없거나 모두 실패하면 같은 크기의 빈 상자 */
+  photo: string[];
   rate?: string;
   cnt?: string;
   links: OutLinkView[];
@@ -67,7 +68,8 @@ export interface ActView {
   fit: string;
   d: string;
   time: string;
-  photo?: string | null;
+  /** 사진 후보. 앞에서부터 불러 보고, 없거나 모두 실패하면 같은 크기의 빈 상자 */
+  photo: string[];
   links: OutLinkView[];
 }
 
@@ -128,7 +130,7 @@ export function samplePlaces(): PlacesView {
         fit: p.fit,
         walk: p.walk,
         dist: p.dist,
-        photo: asset(p.photo),
+        photo: [asset(p.photo)],
         rate: p.rate,
         cnt: p.cnt,
         links: [{ brand: p.site, label: brandName(p.site) }],
@@ -155,7 +157,7 @@ export function sampleActs(): ActView[] {
     fit: a.fit,
     d: a.d,
     time: a.time,
-    photo: asset(a.photo),
+    photo: [asset(a.photo)],
     links: [{ brand: 'googlemaps', label: 'Google 지도에서 경로 보기' }, { label: '후기 검색' }],
   }));
 }
@@ -250,6 +252,17 @@ function siteLabel(brand: BrandKey | undefined, siteName: string | null, url: st
   return siteName?.trim() || hostOf(url) || url;
 }
 
+/**
+ * 장소 사진 후보: 대표 사진 → 썸네일 → 후기 썸네일(쓸 수 있는 것 모두, 후기 순서).
+ * http · https 가 아니거나 깨진 주소는 빼고, 같은 주소는 한 번만 둔다
+ */
+export function placePhotosOf(p: RecommendedPlace): string[] {
+  // 후기 썸네일은 앞 것이 막히거나 깨져도 다음 것을 보이도록 모두 후보로 둔다
+  const reviews = p.reviews.map((r) => safeUrl(r.thumbnailUrl));
+  const list = [safeUrl(p.photoUrl), safeUrl(p.photoThumbnailUrl), ...reviews];
+  return [...new Set(list.filter((u): u is string => !!u))];
+}
+
 function placeRowOf(p: RecommendedPlace): PlaceRowView {
   const links: OutLinkView[] = [];
   const mapUrl = safeUrl(p.mapUrl);
@@ -265,7 +278,7 @@ function placeRowOf(p: RecommendedPlace): PlaceRowView {
     fit: p.fit,
     walk: p.walk,
     dist: p.distance,
-    photo: null,
+    photo: placePhotosOf(p),
     links,
     reviews: p.reviews.map((r, i) => {
       // 링크가 있으면 그 호스트로만 고른다. 받은 사이트 이름은 링크가 없을 때만 본다 (이름과 실제로 가는 곳이 다를 수 있다)
@@ -317,7 +330,7 @@ export function actsViewOf(r: PlaceRecommendation): ActView[] {
         fit: p.fit,
         d: p.why ?? '',
         time: p.walk,
-        photo: null,
+        photo: placePhotosOf(p),
         links,
       };
     });

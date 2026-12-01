@@ -1,6 +1,7 @@
 // 장소 추천 목 응답. 도쿄 우에노(숙소 H4 우에노 스테이 인 주변)의 장소 9곳을 실제 응답 모양으로 만든다.
 // 거리와 도보 시간은 고른 숙소의 좌표에서 다시 잰다. 후기 링크는 각 사이트의 검색 결과로 둔다.
 import type { Schemas } from '@/shared/api/client';
+import { asset } from '@/shared/lib/assets';
 import type { MockSearch } from './search';
 
 type PlaceRecommendation = Schemas['PlaceRecommendation'];
@@ -41,6 +42,8 @@ interface Seed {
   lat: number;
   lng: number;
   website: string | null;
+  /** 대표 사진 (src/assets/photos 아래 시안 사진). 없으면 사진 없음 */
+  photo?: string;
   reviews: Review[];
 }
 
@@ -57,6 +60,7 @@ const SEEDS: Seed[] = [
     lat: 35.7154,
     lng: 139.7758,
     website: 'https://www.nmwa.go.jp/',
+    photo: 'nmwa.jpg',
     reviews: [
       ['naver', '본관 건축과 상설전 관람 후기'],
       ['tripadvisor', '앞뜰 조각과 건물 외관 사진'],
@@ -74,6 +78,7 @@ const SEEDS: Seed[] = [
     lat: 35.7172,
     lng: 139.7729,
     website: 'https://www.tobikan.jp/',
+    photo: 'tobikan.jpg',
     reviews: [
       ['naver', '기획전 관람과 입구 조형물 사진'],
       ['tripadvisor', '벽돌 외관과 중정 둘러보기'],
@@ -91,6 +96,7 @@ const SEEDS: Seed[] = [
     lat: 35.7188,
     lng: 139.7765,
     website: 'https://www.tnm.jp/',
+    photo: 'tnm.jpg',
     reviews: [
       ['naver', '고고 유물 전시실 관람 후기'],
       ['tripadvisor', '병풍 전시실 사진 후기'],
@@ -125,6 +131,7 @@ const SEEDS: Seed[] = [
     lat: 35.7154,
     lng: 139.7711,
     website: null,
+    photo: 'toshogu.jpg',
     reviews: [['naver', '금색 가라몬을 가까이서 본 사진']],
   },
   {
@@ -173,6 +180,7 @@ const SEEDS: Seed[] = [
     lat: 35.7116,
     lng: 139.78,
     website: null,
+    photo: 'tonkatsu.jpg',
     reviews: [['tabelog', '로스카츠 정식 후기']],
   },
   {
@@ -224,6 +232,9 @@ function meters(aLat: number, aLng: number, bLat: number, bLng: number): number 
 
 const distanceText = (m: number) =>
   m < 1000 ? `${Math.round(m / 10) * 10}m` : `${(m / 1000).toFixed(1)}km`;
+
+/** 목 사진 주소: 앱에 들어 있는 시안 사진을 절대 주소로 (바깥 사진은 걸지 않는다) */
+const photoUrlOf = (file: string) => new URL(asset(`photos/${file}`), location.origin).href;
 
 /** 목 추천을 만든다. 숙소 좌표가 없으면 null (PLACE422_2) */
 export function placeRecommendationFor(
@@ -281,6 +292,10 @@ export function placeRecommendationFor(
         mapUrl: `https://www.google.com/maps/search/?api=1&query=${p.lat}%2C${p.lng}`,
         address: null,
         evidenceNos,
+        // 사진이 있는 곳은 대표 사진 · 썸네일 · 사진이 실린 문서를 채우고, 없는 곳은 null
+        photoUrl: p.photo ? photoUrlOf(p.photo) : null,
+        photoThumbnailUrl: p.photo ? photoUrlOf(p.photo) : null,
+        photoPageUrl: p.photo ? p.website : null,
         reviews,
       };
     }),

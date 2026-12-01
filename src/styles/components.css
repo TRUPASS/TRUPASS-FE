@@ -750,6 +750,35 @@ html.leaving .veil::after {
   border-top: 1px solid var(--line);
 }
 
+/* 진행 중 표시: 연한 원(14px) 위의 조금 진한 호가 돈다. 글줄(20px) 가운데에 맞춘다.
+   움직임을 줄이도록 설정했으면 tokens.css 의 규칙이 회전을 끄고 멈춘 원만 남긴다 */
+.spin {
+  display: block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  border: 2px solid var(--line);
+  border-top-color: var(--line-strong);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+.note.b .spin {
+  border-color: var(--b-100);
+  border-top-color: var(--b-300);
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* 문장 왼쪽에 진행 중 표시를 둔 줄 */
+.busy {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+}
+
 /* 안내 문구 상자 */
 .note {
   flex-direction: row;
