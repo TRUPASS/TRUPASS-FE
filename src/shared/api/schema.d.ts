@@ -599,6 +599,25 @@ export interface components {
             startedAt: string;
             /** Format: date-time */
             completedAt?: string | null;
+            /** @description 목적지 여행 정보(외교부 여행경보·무비자 일수). 키가 없거나 국내·모르는 나라이거나 아직 못 받았으면 null. */
+            destinationInfo?: components["schemas"]["DestinationInfo"] | null;
+        };
+        DestinationInfo: {
+            /** @example JP */
+            countryCode: string;
+            /** @example 일본 */
+            countryName: string;
+            advisoryLevel?: number | null;
+            /** @example 여행경보 일부 지역 3단계 출국권고 */
+            advisoryLabel?: string | null;
+            /** @enum {string|null} */
+            advisoryTone?: "INFO" | "CAUTION" | "DANGER" | null;
+            /** @example 90 */
+            visaFreeDays?: number | null;
+            /** @example 무비자 90일 */
+            visaLabel?: string | null;
+            /** Format: date-time */
+            checkedAt: string;
         };
         CombinationFlight: {
             /**

@@ -20,6 +20,7 @@ export type OfferAddon = Schemas['OfferAddon'];
 export type FlightLeg = Schemas['FlightLeg'];
 export type ChangeCombinationBody = Schemas['ChangeCombinationBody'];
 export type SearchVersionSummary = Schemas['SearchVersionSummary'];
+export type DestinationInfo = Schemas['DestinationInfo'];
 
 /** 검색 한 건의 한 버전 (주소의 searchId · versionNo) */
 export interface SearchKey {
