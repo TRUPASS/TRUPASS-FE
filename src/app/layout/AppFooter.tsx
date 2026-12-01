@@ -8,6 +8,9 @@ export function AppFooter({ wide }: { wide?: boolean }) {
         <span>개인정보 처리방침</span>
         <span>전자금융거래 이용약관</span>
         <span>고객센터 1600-0000</span>
+        <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer">
+          Rates By Exchange Rate API
+        </a>
       </div>
     </footer>
   );
