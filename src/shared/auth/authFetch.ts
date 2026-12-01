@@ -62,6 +62,7 @@ let inflight: Promise<Session | null> | null = null;
  * refresh token 은 한 번만 쓸 수 있고, 이미 쓴 것을 다시 보내면 백엔드가 그 사람의 토큰을 모두 폐기한다. 그래서
  * - 같은 탭에서 동시에 부르면 한 번만 바꾸고 결과를 나눠 쓴다
  * - 다른 탭과는 Web Locks 로 차례를 맞추고, 차례가 오면 저장소를 다시 읽어 이미 바뀌었으면 그 토큰을 쓴다
+ * - 응답을 기다리는 사이 로그아웃하거나 다시 로그인했으면 받은 결과로 세션을 저장하거나 지우지 않는다
  */
 export function refreshSession(used: string): Promise<Session | null> {
   inflight ??= inTurn(() => rotate(used)).finally(() => {
@@ -93,6 +94,8 @@ async function rotate(used: string): Promise<Session | null> {
   } catch {
     return null; // 서버에 닿지 못했다. 로그인 상태는 그대로 두고 이번 요청만 실패시킨다
   }
+  // 응답을 기다리는 사이 로그아웃했거나 다시 로그인했으면(다른 계정 포함) 지금 세션을 덮거나 지우지 않는다
+  if (replacedSince(current)) return sameUserNow(current);
   if (response.status === 401) {
     session.clear(); // refresh token 이 만료됐거나 폐기됐다: 다시 로그인해야 한다
     return null;
@@ -102,7 +105,19 @@ async function rotate(used: string): Promise<Session | null> {
     ((await response.json().catch(() => null)) as { result?: unknown } | null)?.result,
   );
   if (!tokens) return null;
+  if (replacedSince(current)) return sameUserNow(current);
   const next = sessionFrom(tokens, current.user);
   session.set(next);
   return next;
+}
+
+/** 갱신을 시작할 때의 세션이 지금은 없거나 다른 것으로 바뀌었는가 (로그아웃, 다시 로그인) */
+function replacedSince(started: Session): boolean {
+  return session.get()?.refreshToken !== started.refreshToken;
+}
+
+/** 바뀐 세션이 같은 사람의 쓸 수 있는 세션이면 그것을 쓴다. 로그아웃했거나 다른 사람이면 null */
+function sameUserNow(started: Session): Session | null {
+  const now = session.get();
+  return now && now.user.userId === started.user.userId && !accessExpired(now) ? now : null;
 }

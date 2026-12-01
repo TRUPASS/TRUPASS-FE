@@ -123,19 +123,31 @@ export function SearchPlacesScreen({ searchKey }: { searchKey: SearchKey }) {
   const recommend = useRecommendPlaces(searchKey);
 
   // 추천이 없거나(null) 숙소가 바뀐 뒤의 추천이면 새로 만든다. 같은 사유로는 한 번만 보낸다 (실패해도 다시 보내지 않는다)
+  // 화면을 다시 열면 캐시 값이 아니라 이번에 다시 받은 GET 으로 정한다 (앞서 보낸 요청이 그사이 끝났을 수 있다)
   const data = places.data;
-  const need = places.isSuccess
-    ? data === null
-      ? 'none'
-      : data && !data.hotel.current
-        ? `stale.${data.recommendationNo}`
-        : null
-    : null;
+  const need =
+    places.isSuccess && places.isFetchedAfterMount
+      ? data === null
+        ? 'none'
+        : data && !data.hotel.current
+          ? `stale.${data.recommendationNo}`
+          : null
+      : null;
   const fired = useRef<string | null>(null);
+  // 요청 차례. 자동 생성 · Dock 제출 · 수동 재시도를 시작할 때와 화면을 떠날 때 올린다
+  // 수동 재시도는 GET 확인을 기다리는 사이 차례가 바뀌었으면 오류를 지우지도, 다시 보내지도 않는다
+  const turn = useRef(0);
+  useEffect(
+    () => () => {
+      turn.current += 1;
+    },
+    [],
+  );
   const { mutate, isPending } = recommend;
   useEffect(() => {
     if (!need || isPending || fired.current === need) return;
     fired.current = need;
+    turn.current += 1;
     mutate(undefined);
   }, [need, isPending, mutate]);
 
@@ -188,11 +200,16 @@ export function SearchPlacesScreen({ searchKey }: { searchKey: SearchKey }) {
   const ver = time ? `v${versionNo} ${time}` : `v${versionNo}`;
   const revising = !!recommend.variables?.revisionRequest;
   // 마지막으로 보낸 요청 그대로 다시 보낸다 (수정 요청 문장도 그대로). 만드는 중이었으면 먼저 GET 으로 끝났는지 본다
-  const retry = () =>
+  // 확인하는 사이 새 요청을 보냈거나 다시 찾기를 또 눌렀거나 화면을 떠났으면 이 재시도는 아무것도 하지 않는다
+  const retry = () => {
+    const mine = ++turn.current;
     void (async () => {
-      if (inMaking && (await madeSince())) return reset();
-      recommend.mutate(recommend.variables);
+      const made = inMaking && (await madeSince());
+      if (turn.current !== mine) return;
+      if (made) reset();
+      else recommend.mutate(recommend.variables);
     })();
+  };
 
   // 지도: 고른 숙소의 좌표가 먼저. 조합에 좌표가 없으면 추천에 적힌 숙소 좌표(없으면 null), 조합이 없으면 지금 숙소 기준 추천(hotel.current)에 적힌 숙소. 숙소가 바뀐 뒤의 추천으로는 그리지 않는다
   const same = rec?.hotel;
@@ -362,7 +379,10 @@ export function SearchPlacesScreen({ searchKey }: { searchKey: SearchKey }) {
             hint={dockHint}
             examples={DOCK.examples}
             busy={recommend.isPending}
-            onSubmit={(text) => recommend.mutate({ revisionRequest: text })}
+            onSubmit={(text) => {
+              turn.current += 1;
+              recommend.mutate({ revisionRequest: text });
+            }}
           />
         }
         bar={

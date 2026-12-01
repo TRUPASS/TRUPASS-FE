@@ -2,7 +2,14 @@ import { mockDb } from '@/mocks/db';
 import { placeRecommendationFor } from '@/mocks/fixtures/places';
 import { combinationOf } from '@/mocks/fixtures/search';
 import type { PlaceRecommendation } from '@/shared/api/queries/places';
-import { actsViewOf, isGoogleMapsUrl, placesViewOf, safeUrl, sourcesViewOf } from './placeView';
+import {
+  actsViewOf,
+  isGoogleMapsUrl,
+  placesViewOf,
+  safeUrl,
+  siteBrand,
+  sourcesViewOf,
+} from './placeView';
 
 const BAD = 'javascript:alert(1)';
 
@@ -131,6 +138,57 @@ describe('Google 지도 마크 (isGoogleMapsUrl)', () => {
     expect(act.links[0]).toEqual({
       label: '지도에서 보기',
       href: 'https://maps.example.com/place/1',
+    });
+  });
+});
+
+describe('후기 사이트 마크 (siteBrand)', () => {
+  it('호스트가 그 회사 도메인이거나 하위 도메인일 때만 마크를 붙인다', () => {
+    expect(siteBrand('blog.naver.com')).toBe('naver');
+    expect(siteBrand('m.blog.naver.com')).toBe('naver');
+    expect(siteBrand('tripadvisor.co.kr')).toBe('tripadvisor');
+    expect(siteBrand('www.tripadvisor.jp')).toBe('tripadvisor');
+    expect(siteBrand('tabelog.com.')).toBe('tabelog');
+    expect(siteBrand('www.booking.com')).toBe('bookingdotcom');
+    expect(siteBrand('kr.trip.com')).toBe('tripdotcom');
+    for (const name of [
+      'naver.com.evil.example',
+      'fakenaver.com',
+      'tripadvisor-reviews.example',
+      'mytrip.com',
+      'booking.com.example',
+      'naver 여행 블로그',
+      '여행 naver.com',
+      '',
+      null,
+    ]) {
+      expect(siteBrand(name)).toBeUndefined();
+    }
+  });
+
+  it('후기의 사이트 이름에 회사 이름이 들어 있기만 하면 마크를 붙이지 않고 받은 이름을 적는다', () => {
+    const r = recommendation();
+    const [first] = r.groups;
+    const place = first!.places[0]!;
+    const review = place.reviews[0]!;
+    first!.places[0] = {
+      ...place,
+      reviews: [
+        { ...review, url: 'https://naver.com.evil.example/post/1', siteName: 'naver 맛집 탐방' },
+        { ...review, url: 'https://blog.naver.com/someone/1', siteName: '여행 기록' },
+      ],
+    };
+    r.sourceSummary = {
+      ...r.sourceSummary,
+      reviewSites: ['naver 맛집 탐방', 'blog.naver.com', 'tripadvisor.co.kr'],
+    };
+
+    const [fake, real] = placesViewOf(r).groups[0]!.items[0]!.reviews;
+    expect(fake).toMatchObject({ brand: undefined, site: 'naver 맛집 탐방' });
+    expect(real?.brand).toBe('naver');
+    expect(sourcesViewOf(r).rows[1]).toMatchObject({
+      brands: ['naver', 'tripadvisor'],
+      names: ['naver 맛집 탐방'],
     });
   });
 });

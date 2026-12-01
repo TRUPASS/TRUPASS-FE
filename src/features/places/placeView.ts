@@ -170,15 +170,22 @@ export function sampleSources(): SourcesView {
 
 // ───────── 장소 추천 API ─────────
 
-const SITE_BRANDS: [host: string, brand: BrandKey][] = [
-  ['naver', 'naver'],
-  ['tripadvisor', 'tripadvisor'],
-  ['tabelog', 'tabelog'],
-  ['google', 'googlemaps'],
-  ['booking.com', 'bookingdotcom'],
-  ['expedia', 'expedia'],
-  ['trip.com', 'tripdotcom'],
-  ['hotels.com', 'hotelsdotcom'],
+/** 이 도메인과 그 하위 도메인 (naver.com · blog.naver.com) */
+const domainOf = (domain: string) => new RegExp(`(^|\\.)${domain.replaceAll('.', '\\.')}$`);
+/** 나라별 도메인까지 (tripadvisor.com · tripadvisor.co.kr · tripadvisor.jp · tripadvisor.com.au) */
+const anyTldOf = (name: string) =>
+  new RegExp(`(^|\\.)${name}\\.(com|[a-z]{2}|co\\.[a-z]{2}|com\\.[a-z]{2})$`);
+
+/** 회사 마크를 붙이는 호스트. 이름이나 주소에 글자가 들어 있기만 한 곳(naver.com.evil.example, 블로그 이름)에는 붙이지 않는다 */
+const SITE_BRANDS: [host: RegExp, brand: BrandKey][] = [
+  [domainOf('naver.com'), 'naver'],
+  [anyTldOf('tripadvisor'), 'tripadvisor'],
+  [domainOf('tabelog.com'), 'tabelog'],
+  [anyTldOf('google'), 'googlemaps'],
+  [domainOf('booking.com'), 'bookingdotcom'],
+  [anyTldOf('expedia'), 'expedia'],
+  [domainOf('trip.com'), 'tripdotcom'],
+  [domainOf('hotels.com'), 'hotelsdotcom'],
 ];
 
 /** API 가 준 바깥 주소(링크 · 썸네일)는 http · https 만 쓴다. 그 밖(javascript: · data: 등)이거나 깨진 주소면 undefined */
@@ -226,12 +233,12 @@ function hostOf(url: string | null | undefined): string | undefined {
   }
 }
 
-/** 사이트 이름이나 주소로 회사 마크를 고른다. 모르는 사이트면 undefined */
+/** 사이트 호스트(사이트 이름이 호스트인 경우 포함)로 회사 마크를 고른다. 모르는 사이트면 undefined */
 export function siteBrand(...names: (string | null | undefined)[]): BrandKey | undefined {
   for (const name of names) {
-    const low = name?.toLowerCase();
-    if (!low) continue;
-    const hit = SITE_BRANDS.find(([host]) => low.includes(host));
+    const host = name?.trim().toLowerCase().replace(/\.+$/, '');
+    if (!host) continue;
+    const hit = SITE_BRANDS.find(([domain]) => domain.test(host));
     if (hit) return hit[1];
   }
   return undefined;

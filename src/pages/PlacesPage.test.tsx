@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { http } from 'msw';
 import type { ReactNode } from 'react';
 import { mockDb } from '@/mocks/db';
 import { placeRecommendationFor } from '@/mocks/fixtures/places';
@@ -89,6 +90,21 @@ function spyPlaceGets() {
     }
   });
   return got;
+}
+
+/** 추천 GET(…/places)을 붙잡아 두었다가 open() 을 부르면 원래 처리(mock 핸들러)로 넘긴다 */
+function holdPlaceGets() {
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  let asked!: () => void;
+  const started = new Promise<void>((r) => (asked = r));
+  server.use(
+    http.get('*/searches/:searchId/versions/:versionNo/places', async () => {
+      asked();
+      await gate;
+    }),
+  );
+  return { started, open };
 }
 
 /** 지금 고른 숙소 기준의 추천을 저장해 둔다 (다른 요청이 다 만든 것처럼) */
@@ -265,6 +281,83 @@ describe('추천 장소 (API)', () => {
       await screen.findByRole('heading', { name: '맞춤 추천 장소 9곳' }, { timeout: 3000 }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sent).toHaveLength(1);
+  });
+
+  it('다시 찾기의 GET 확인을 기다리는 사이 수정 요청을 보내면, 확인이 끝나도 이전 요청을 다시 보내지 않는다', async () => {
+    searchDone('placesBusy');
+    const sent = spyRecommends();
+    renderSearchApp(PATH);
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(sent).toHaveLength(1));
+
+    const held = holdPlaceGets();
+    await userEvent.click(within(alert).getByRole('button', { name: '다시 찾기' }));
+    await held.started;
+    await userEvent.type(screen.getByRole('textbox', { name: '수정 요청' }), '건축물 더');
+    await userEvent.click(screen.getByRole('button', { name: '다시 검색' }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    held.open();
+
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sent).toEqual([{}, { revisionRequest: '건축물 더' }]);
+  });
+
+  it('GET 확인 중에 다시 찾기를 한 번 더 눌러도 POST 는 한 번만 보낸다', async () => {
+    searchDone('placesBusy');
+    const sent = spyRecommends();
+    renderSearchApp(PATH);
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(sent).toHaveLength(1));
+
+    const held = holdPlaceGets();
+    const again = within(alert).getByRole('button', { name: '다시 찾기' });
+    await userEvent.click(again);
+    await held.started;
+    await userEvent.click(again);
+    held.open();
+
+    await waitFor(() => expect(sent).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sent).toEqual([{}, {}]);
+  });
+
+  it('GET 확인 중에 화면을 떠나면 확인이 끝나도 POST 를 보내지 않는다', async () => {
+    searchDone('placesBusy');
+    const sent = spyRecommends();
+    const router = renderSearchApp(PATH);
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(sent).toHaveLength(1));
+
+    const held = holdPlaceGets();
+    await userEvent.click(within(alert).getByRole('button', { name: '다시 찾기' }));
+    await held.started;
+    await router.navigate('/pay/mandate');
+    expect(await screen.findByText('결제 권한 화면')).toBeInTheDocument();
+    held.open();
+
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sent).toEqual([{}]);
+  });
+
+  it('화면을 다시 열면 캐시에 남은 빈 추천이 아니라 다시 받은 GET 으로 새로 만들지 정한다', async () => {
+    const search = searchDone('placesBusy');
+    const sent = spyRecommends();
+    // 앱처럼 받은 값을 30초 동안 캐시에 둔다
+    const router = renderSearchApp(PATH, { staleTime: 30_000 });
+    await screen.findByRole('alert');
+    await waitFor(() => expect(sent).toHaveLength(1));
+
+    await router.navigate('/pay/mandate');
+    expect(await screen.findByText('결제 권한 화면')).toBeInTheDocument();
+    // 떠나 있는 사이 앞서 보낸 요청이 추천을 다 만들었다
+    saveCurrent(search);
+    await router.navigate(PATH);
+
+    expect(
+      await screen.findByRole('heading', { name: '맞춤 추천 장소 9곳' }, { timeout: 3000 }),
+    ).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 300));
     expect(sent).toHaveLength(1);
   });
