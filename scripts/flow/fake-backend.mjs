@@ -38,6 +38,17 @@ const TRIP = {
   adultCount: 2,
   nights: 2,
 };
+// 목적지 여행 정보 (외교부 여행경보 · 무비자 일수). 문장 해석이 끝나기 전에는 null 이다
+const DESTINATION = {
+  countryCode: 'JP',
+  countryName: '일본',
+  advisoryLevel: 3,
+  advisoryLabel: '여행경보 일부 지역 3단계 출국권고',
+  advisoryTone: 'INFO',
+  visaFreeDays: 90,
+  visaLabel: '무비자 90일',
+  checkedAt: '2026-11-28T01:30:00Z',
+};
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 // 결과 목록: 항공권 3건(요청에 가까운 순)과 항공권마다 숙소 3곳(순위 순). 1순위 + 1순위가 기본 조합이다
@@ -454,6 +465,7 @@ export function createFakeBackend() {
             nights: parsed ? 2 : null,
             budgetAmount: null,
             priceCheckedAt: base.completedAt,
+            destinationInfo: parsed ? DESTINATION : null,
           });
         case 'GET /combination':
           if (p.status !== 'COMPLETED') {

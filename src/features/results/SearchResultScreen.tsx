@@ -36,6 +36,7 @@ import { useOfferChoice } from './offerChoice';
 import { OptionTable } from './OptionTable';
 import { requestRows, summaryOf } from './searchResult';
 import { SummaryPanel } from './SummaryPanel';
+import { TravelBadges } from './TravelBadges';
 import { moreOfferFlights, moreOfferViews, offerViews } from './view';
 
 const CTA = '추천 장소 보기';
@@ -264,6 +265,9 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
       <main className="main">
         <div className="cx g24">
           <PageHead head={head} current={1} />
+          {v?.destinationInfo ? (
+            <TravelBadges info={v.destinationInfo} at={stampText(v.destinationInfo.checkedAt)} />
+          ) : null}
           <div className="two">
             <div className="two-m">
               {top}
