@@ -268,7 +268,9 @@ function placeRowOf(p: RecommendedPlace): PlaceRowView {
     photo: null,
     links,
     reviews: p.reviews.map((r, i) => {
-      const named = siteBrand(r.siteName, hostOf(r.url));
+      // 링크가 있으면 그 호스트로만 고른다. 받은 사이트 이름은 링크가 없을 때만 본다 (이름과 실제로 가는 곳이 다를 수 있다)
+      // 링크는 화면에 거는 href 와 같은 기준이다 (http · https 가 아니거나 깨진 주소면 링크가 없는 것)
+      const named = safeUrl(r.url) ? siteBrand(hostOf(r.url)) : siteBrand(r.siteName);
       // Google 지도 마크는 주소가 Google 지도일 때만 붙인다
       const brand = named === 'googlemaps' && !isGoogleMapsUrl(r.url) ? undefined : named;
       return {

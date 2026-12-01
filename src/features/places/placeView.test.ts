@@ -191,4 +191,28 @@ describe('후기 사이트 마크 (siteBrand)', () => {
       names: ['naver 맛집 탐방'],
     });
   });
+
+  it('링크가 있으면 사이트 이름이 아니라 링크의 호스트로 마크를 고른다. 링크가 없을 때만 이름을 본다', () => {
+    const r = recommendation();
+    const [first] = r.groups;
+    const place = first!.places[0]!;
+    const review = place.reviews[0]!;
+    first!.places[0] = {
+      ...place,
+      reviews: [
+        { ...review, url: 'https://reviews.example/post/1', siteName: 'blog.naver.com' },
+        { ...review, url: 'https://www.tripadvisor.co.kr/Review-1', siteName: 'tabelog.com' },
+        { ...review, url: '', siteName: 'tabelog.com' },
+        { ...review, url: 'javascript:alert(1)', siteName: 'tabelog.com' },
+      ],
+    };
+
+    const [elsewhere, host, nameOnly, unsafe] = placesViewOf(r).groups[0]!.items[0]!.reviews;
+    // 마크는 붙이지 않고 받은 이름은 그대로 적는다
+    expect(elsewhere).toMatchObject({ brand: undefined, site: 'blog.naver.com' });
+    expect(host?.brand).toBe('tripadvisor');
+    expect(nameOnly?.brand).toBe('tabelog');
+    // 쓸 수 없는 주소는 링크로 걸지 않으므로 링크가 없는 것과 같이 이름으로 고른다
+    expect(unsafe).toMatchObject({ brand: 'tabelog', href: undefined });
+  });
 });

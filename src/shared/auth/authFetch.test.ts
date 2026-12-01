@@ -193,18 +193,20 @@ describe('authFetch (API 클라이언트)', () => {
       );
       return { started, open };
     }
-    const signInAs = (user: typeof USER, token: string) =>
-      session.set(
-        sessionFrom(
-          {
-            accessToken: `access-${token}`,
-            accessTokenExpiresIn: 1800,
-            refreshToken: `refresh-${token}`,
-            refreshTokenExpiresIn: 1_209_600,
-          },
-          user,
-        ),
+    const sessionOf = (user: typeof USER, token: string) =>
+      sessionFrom(
+        {
+          accessToken: `access-${token}`,
+          accessTokenExpiresIn: 1800,
+          refreshToken: `refresh-${token}`,
+          refreshTokenExpiresIn: 1_209_600,
+        },
+        user,
       );
+    const signInAs = (user: typeof USER, token: string) => session.set(sessionOf(user, token));
+    /** 다른 탭이 저장소만 바꾼 상태 (이 탭에 storage 이벤트가 아직 오지 않아 메모리 값은 그대로다) */
+    const storeFromOtherTab = (user: typeof USER, token: string) =>
+      localStorage.setItem('tp.auth', JSON.stringify(sessionOf(user, token)));
 
     it('정상 갱신이면 받은 토큰을 저장한다', async () => {
       backend();
@@ -266,6 +268,44 @@ describe('authFetch (API 클라이언트)', () => {
       held.open();
       await pending;
 
+      expect(session.get()).toMatchObject({ refreshToken: 'refresh-other', user: { userId: 8 } });
+    });
+
+    it('다른 탭이 다른 계정으로 저장소를 바꾼 뒤 storage 이벤트가 오기 전이어도, 늦게 온 토큰으로 그 세션을 덮지 않는다', async () => {
+      const { calls, valid } = backend();
+      valid.add('access-other');
+      const held = heldRefresh();
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+
+      const pending = apiClient.GET('/users/me');
+      await held.started;
+      storeFromOtherTab(OTHER, 'other');
+      held.open();
+      await pending;
+
+      expect(JSON.parse(localStorage.getItem('tp.auth')!)).toMatchObject({
+        refreshToken: 'refresh-other',
+        user: { userId: 8 },
+      });
+      expect(session.get()).toMatchObject({ refreshToken: 'refresh-other', user: { userId: 8 } });
+      expect(calls).toEqual(['me (없음)']);
+    });
+
+    it('다른 탭이 다른 계정으로 저장소를 바꾼 뒤 storage 이벤트가 오기 전이어도, 늦은 401 이 그 세션을 지우지 않는다', async () => {
+      backend();
+      const held = heldRefresh({ revoked: true });
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+
+      const pending = apiClient.GET('/users/me');
+      await held.started;
+      storeFromOtherTab(OTHER, 'other');
+      held.open();
+      await pending;
+
+      expect(JSON.parse(localStorage.getItem('tp.auth')!)).toMatchObject({
+        refreshToken: 'refresh-other',
+        user: { userId: 8 },
+      });
       expect(session.get()).toMatchObject({ refreshToken: 'refresh-other', user: { userId: 8 } });
     });
 

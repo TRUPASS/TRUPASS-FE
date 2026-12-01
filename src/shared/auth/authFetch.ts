@@ -111,13 +111,15 @@ async function rotate(used: string): Promise<Session | null> {
   return next;
 }
 
+// 아래 두 확인은 메모리 값이 아니라 저장소를 다시 읽어서 한다. 다른 탭이 저장소를 바꾼 뒤 storage 이벤트가 오기 전일 수 있다
+
 /** 갱신을 시작할 때의 세션이 지금은 없거나 다른 것으로 바뀌었는가 (로그아웃, 다시 로그인) */
 function replacedSince(started: Session): boolean {
-  return session.get()?.refreshToken !== started.refreshToken;
+  return session.reload()?.refreshToken !== started.refreshToken;
 }
 
 /** 바뀐 세션이 같은 사람의 쓸 수 있는 세션이면 그것을 쓴다. 로그아웃했거나 다른 사람이면 null */
 function sameUserNow(started: Session): Session | null {
-  const now = session.get();
+  const now = session.reload();
   return now && now.user.userId === started.user.userId && !accessExpired(now) ? now : null;
 }

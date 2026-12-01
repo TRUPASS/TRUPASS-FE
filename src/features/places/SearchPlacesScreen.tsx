@@ -9,6 +9,7 @@ import { moreOfferFlights } from '@/features/results/view';
 import { apiErrorText, clockText } from '@/features/search/progressText';
 import { searchPaths } from '@/features/search/searchRef';
 import { ApiError } from '@/shared/api/client';
+import { session } from '@/shared/auth/session';
 import {
   PLACE_MAKING,
   usePlaces,
@@ -201,11 +202,13 @@ export function SearchPlacesScreen({ searchKey }: { searchKey: SearchKey }) {
   const revising = !!recommend.variables?.revisionRequest;
   // 마지막으로 보낸 요청 그대로 다시 보낸다 (수정 요청 문장도 그대로). 만드는 중이었으면 먼저 GET 으로 끝났는지 본다
   // 확인하는 사이 새 요청을 보냈거나 다시 찾기를 또 눌렀거나 화면을 떠났으면 이 재시도는 아무것도 하지 않는다
+  // 로그아웃했거나 다른 사람으로 바뀌었을 때도 마찬가지다 (앞 사람의 요청을 다음 사람 이름으로 보내지 않는다)
   const retry = () => {
     const mine = ++turn.current;
+    const who = session.get()?.user.userId;
     void (async () => {
       const made = inMaking && (await madeSince());
-      if (turn.current !== mine) return;
+      if (turn.current !== mine || session.get()?.user.userId !== who) return;
       if (made) reset();
       else recommend.mutate(recommend.variables);
     })();

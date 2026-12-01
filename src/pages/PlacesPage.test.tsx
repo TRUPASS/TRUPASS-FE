@@ -341,6 +341,23 @@ describe('추천 장소 (API)', () => {
     expect(sent).toEqual([{}]);
   });
 
+  it('GET 확인 중에 다른 계정으로 바뀌면 확인이 끝나도 앞 사람의 요청을 보내지 않는다', async () => {
+    searchDone('placesBusy');
+    const sent = spyRecommends();
+    renderSearchApp(PATH);
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(sent).toHaveLength(1));
+
+    const held = holdPlaceGets();
+    await userEvent.click(within(alert).getByRole('button', { name: '다시 찾기' }));
+    await held.started;
+    signInMock({ sub: 'someone-else', email: 'other@example.com', name: '다른 사람' });
+    held.open();
+
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sent).toEqual([{}]);
+  });
+
   it('화면을 다시 열면 캐시에 남은 빈 추천이 아니라 다시 받은 GET 으로 새로 만들지 정한다', async () => {
     const search = searchDone('placesBusy');
     const sent = spyRecommends();
