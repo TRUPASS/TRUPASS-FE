@@ -339,8 +339,15 @@ export function createHandlers({
           const [status, code, message] = PLACE_SCENARIO_ERRORS.placesNoCoords;
           return json(failure(code, message), status);
         }
-        mockDb.savePlaces(search.searchId, search.versionNo, { recommendation, revisions });
-        return json(ok(recommendation));
+        // 만드는 동안 숙소를 바꿨으면(PUT …/combination) 이 추천은 예전 숙소 기준이다. GET 처럼 current 를 지금 조합으로 정한다
+        const latest = combinationOf(
+          mockDb.findSearch(search.searchId, search.versionNo) ?? search,
+          Date.now(),
+        );
+        const current = latest?.stay.stayOfferId === recommendation.hotel.stayOfferId;
+        const made = { ...recommendation, hotel: { ...recommendation.hotel, current } };
+        mockDb.savePlaces(search.searchId, search.versionNo, { recommendation: made, revisions });
+        return json(ok(made));
       },
     ),
 

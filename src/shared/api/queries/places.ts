@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiClient, type Schemas } from '../client';
 import { queryKeys } from './keys';
-import { resultOf, retryOnce, type SearchKey } from './searches';
+import { resultOf, retryOnce, type Combination, type SearchKey } from './searches';
 
 export type PlaceRecommendation = Schemas['PlaceRecommendation'];
 export type PlaceGroup = Schemas['PlaceGroup'];
@@ -43,7 +43,10 @@ export function usePlaces({ searchId, versionNo }: SearchKey) {
   });
 }
 
-/** 추천을 새로 만든다(10~30초). 받은 추천으로 GET 값을 바꾼다. 요청 문장이 있으면 그 조건을 더해 다시 찾는다 */
+/**
+ * 추천을 새로 만든다(10~30초). 요청 문장이 있으면 그 조건을 더해 다시 찾는다.
+ * 받은 추천의 숙소가 지금 받아 둔 조합의 숙소와 같을 때만 GET 값을 바꾸고, 다르거나 조합을 모르면 GET 을 다시 부른다.
+ */
 export function useRecommendPlaces({ searchId, versionNo }: SearchKey) {
   const client = useQueryClient();
   return useMutation({
@@ -54,7 +57,27 @@ export function useRecommendPlaces({ searchId, versionNo }: SearchKey) {
           body: body ?? {},
         }),
       ),
-    onSuccess: (recommendation) =>
-      client.setQueryData(queryKeys.places(searchId, versionNo), recommendation),
+    onSuccess: async (recommendation) => {
+      const key = queryKeys.places(searchId, versionNo);
+      // 진행 중인 GET 이 늦게 돌아와(아직 없음 = null) 새 추천을 덮지 않게 먼저 멈춘다
+      await client.cancelQueries({ queryKey: key });
+      const combination = client.getQueryData<Combination>(
+        queryKeys.combination(searchId, versionNo),
+      );
+      if (!sameStay(recommendation, combination)) {
+        // 요청을 보낸 뒤 숙소를 바꿨다(또는 지금 조합을 모른다): 예전 숙소 기준 추천은 넣지 않고 다시 묻는다
+        void client.invalidateQueries({ queryKey: key });
+        return;
+      }
+      client.setQueryData(key, recommendation);
+    },
   });
+}
+
+/** 추천의 기준 숙소가 지금 받아 둔 조합의 숙소와 같은가. hotel.current 는 만들 때의 값이라 따로 확인한다 */
+export function sameStay(
+  recommendation: Pick<PlaceRecommendation, 'hotel'>,
+  combination: Pick<Combination, 'stay'> | undefined,
+): boolean {
+  return !!combination && recommendation.hotel.stayOfferId === combination.stay.stayOfferId;
 }

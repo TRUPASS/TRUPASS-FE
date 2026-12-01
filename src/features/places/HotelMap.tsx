@@ -65,11 +65,22 @@ interface Bounds {
   west: number;
 }
 
-/** 숙소와 추천 장소가 모두 보이게 지도 범위를 맞춘다. 숙소만 있으면 기본 확대 그대로 둔다 */
+/** 숙소만 있을 때의 확대 단계 (지도를 처음 그릴 때와 같다) */
+const HOTEL_ZOOM = 15;
+
+/**
+ * 숙소와 추천 장소가 모두 보이게 지도 범위를 맞춘다. 숙소만 있으면 숙소를 가운데에 두고 기본 확대로 둔다.
+ * defaultCenter 는 처음 그릴 때만 쓰이므로, 숙소 좌표가 바뀌면 여기서 가운데를 옮긴다.
+ */
 function FitBounds({ north, south, east, west }: Bounds) {
   const map = useMap();
   useEffect(() => {
-    if (!map || (north === south && east === west)) return;
+    if (!map) return;
+    if (north === south && east === west) {
+      map.setCenter({ lat: north, lng: east });
+      map.setZoom(HOTEL_ZOOM);
+      return;
+    }
     map.fitBounds({ north, south, east, west }, 48);
   }, [map, north, south, east, west]);
   return null;
@@ -103,7 +114,7 @@ function Spots({
         className="gm"
         mapId={mapId}
         defaultCenter={at}
-        defaultZoom={15}
+        defaultZoom={HOTEL_ZOOM}
         gestureHandling="cooperative"
         mapTypeControl={false}
         streetViewControl={false}

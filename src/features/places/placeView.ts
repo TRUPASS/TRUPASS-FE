@@ -181,6 +181,17 @@ const SITE_BRANDS: [host: string, brand: BrandKey][] = [
   ['hotels.com', 'hotelsdotcom'],
 ];
 
+/** API 가 준 바깥 주소(링크 · 썸네일)는 http · https 만 쓴다. 그 밖(javascript: · data: 등)이거나 깨진 주소면 undefined */
+export function safeUrl(url: string | null | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'http:' || protocol === 'https:' ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function hostOf(url: string | null | undefined): string | undefined {
   if (!url) return undefined;
   try {
@@ -209,8 +220,10 @@ function siteLabel(brand: BrandKey | undefined, siteName: string | null, url: st
 
 function placeRowOf(p: RecommendedPlace): PlaceRowView {
   const links: OutLinkView[] = [];
-  if (p.mapUrl) links.push({ brand: 'googlemaps', label: brandName('googlemaps'), href: p.mapUrl });
-  if (p.website) links.push({ label: '웹사이트', href: p.website });
+  const mapUrl = safeUrl(p.mapUrl);
+  const website = safeUrl(p.website);
+  if (mapUrl) links.push({ brand: 'googlemaps', label: brandName('googlemaps'), href: mapUrl });
+  if (website) links.push({ label: '웹사이트', href: website });
   return {
     no: p.no,
     name: p.name,
@@ -226,11 +239,11 @@ function placeRowOf(p: RecommendedPlace): PlaceRowView {
       const brand = siteBrand(r.siteName, hostOf(r.url));
       return {
         key: `${i}.${r.url}`,
-        photo: r.thumbnailUrl,
+        photo: safeUrl(r.thumbnailUrl) ?? null,
         title: r.title,
         brand,
         site: siteLabel(brand, r.siteName, r.url),
-        href: r.url,
+        href: safeUrl(r.url),
       };
     }),
   };
@@ -258,10 +271,10 @@ export function actsViewOf(r: PlaceRecommendation): ActView[] {
     .filter((p): p is RecommendedPlace & { fit: string } => !!p.fit)
     .map((p) => {
       const links: OutLinkView[] = [];
-      if (p.mapUrl)
-        links.push({ brand: 'googlemaps', label: 'Google 지도에서 보기', href: p.mapUrl });
-      const review = p.reviews[0];
-      if (review) links.push({ label: '후기 보기', href: review.url });
+      const mapUrl = safeUrl(p.mapUrl);
+      if (mapUrl) links.push({ brand: 'googlemaps', label: 'Google 지도에서 보기', href: mapUrl });
+      const review = safeUrl(p.reviews[0]?.url);
+      if (review) links.push({ label: '후기 보기', href: review });
       return {
         key: String(p.no),
         title: p.name,
@@ -311,11 +324,14 @@ export function sourcesViewOf(r: PlaceRecommendation): SourcesView {
         count: `${s.webSourceCount}건`,
       },
     ],
-    links: r.sources.map((src) => ({
-      no: src.no,
-      title: src.title?.trim() || src.siteName || hostOf(src.url) || src.url,
-      href: src.url,
-    })),
+    // http · https 가 아닌 출처 주소는 링크로 두지 않는다
+    links: r.sources.flatMap((src) => {
+      const href = safeUrl(src.url);
+      if (!href) return [];
+      return [
+        { no: src.no, title: src.title?.trim() || src.siteName || hostOf(href) || href, href },
+      ];
+    }),
   };
 }
 
