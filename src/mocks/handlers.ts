@@ -6,6 +6,7 @@ import { ACCESS_TTL_S, REFRESH_TTL_S, accountFromIdToken, failure, ok } from './
 import { buildCheckoutSnapshot, parseMockScenario, type MockScenario } from './fixtures/checkout';
 import { packageOptionsFixture } from './fixtures/packages';
 import { selectionError, type MockSelection } from './fixtures/offers';
+import { PLACE_SCENARIO_ERRORS, placeRecommendationFor } from './fixtures/places';
 import {
   combinationOf,
   offersOf,
@@ -122,6 +123,28 @@ function selectionFrom(body: unknown): MockSelection | null {
   if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'number')) return null;
   return { flightOfferId: b.flightOfferId, stayOfferId: b.stayOfferId, addonIds: ids as number[] };
 }
+
+/** 장소 수정 요청 최대 길이 */
+const PLACE_REQUEST_MAX = 300;
+
+/** 장소 추천을 새로 만드는 데 걸리는 시간. 실제로는 10~30초, 목은 화면에서 기다리는 모습이 보일 만큼만 */
+const PLACES_MS = import.meta.env.MODE === 'test' ? 200 : 2500;
+
+/** 이 검색의 장소 시나리오. 주소의 mockScenario 가 먼저, 없으면 검색을 시작할 때의 시나리오 */
+function placeScenarioOf(request: Request, search: MockSearch) {
+  const scenario =
+    parseSearchScenario(new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM)) ??
+    search.scenario;
+  return scenario && scenario in PLACE_SCENARIO_ERRORS
+    ? (scenario as keyof typeof PLACE_SCENARIO_ERRORS)
+    : undefined;
+}
+
+const NO_COMBINATION = json.bind(
+  null,
+  failure('COMBINATION404_1', '선택한 조합이 없습니다. 검색이 끝난 뒤 다시 확인해 주세요.'),
+  404,
+);
 
 const COMBINATION_ERRORS = {
   COMBINATION400_1: '선택할 수 없는 항공권입니다.',
@@ -257,6 +280,69 @@ export function createHandlers({
             404,
           );
     }),
+
+    // ── 장소 추천: 가장 최근 추천(GET)과 새로 만들기(POST, 오래 걸린다) ──
+    http.get(api('/searches/:searchId/versions/:versionNo/places'), ({ request, params }) => {
+      const search = ownSearch(request, params);
+      if (search instanceof Response) return search;
+      const combination = combinationOf(search, Date.now());
+      if (!combination) return NO_COMBINATION();
+      const saved = mockDb.findPlaces(search.searchId, search.versionNo);
+      if (!saved) return json(failure('PLACE404_2', '아직 만든 장소 추천이 없습니다.'), 404);
+      const r = saved.recommendation;
+      // 추천을 만든 뒤 숙소를 바꿨으면 current 가 false 다
+      return json(
+        ok({
+          ...r,
+          hotel: { ...r.hotel, current: r.hotel.stayOfferId === combination.stay.stayOfferId },
+        }),
+      );
+    }),
+
+    http.post(
+      api('/searches/:searchId/versions/:versionNo/places'),
+      async ({ request, params }) => {
+        const search = ownSearch(request, params);
+        if (search instanceof Response) return search;
+        const now = Date.now();
+        const combination = combinationOf(search, now);
+        if (!combination) return NO_COMBINATION();
+        const body = (await request.json().catch(() => null)) as {
+          revisionRequest?: unknown;
+        } | null;
+        const text = body?.revisionRequest;
+        if (text != null && (typeof text !== 'string' || text.length > PLACE_REQUEST_MAX)) {
+          return json(
+            failure('COMMON400_1', '입력값이 올바르지 않습니다.', {
+              revisionRequest: `크기가 0에서 ${PLACE_REQUEST_MAX} 사이여야 합니다`,
+            }),
+            400,
+          );
+        }
+        const scenario = placeScenarioOf(request, search);
+        if (scenario) {
+          const [status, code, message] = PLACE_SCENARIO_ERRORS[scenario];
+          return json(failure(code, message), status);
+        }
+        await delay(PLACES_MS);
+        const saved = mockDb.findPlaces(search.searchId, search.versionNo);
+        const revisions = [...(saved?.revisions ?? [])];
+        if (typeof text === 'string' && text.trim()) revisions.push(text.trim());
+        const recommendation = placeRecommendationFor(
+          search,
+          combination,
+          (saved?.recommendation.recommendationNo ?? 0) + 1,
+          revisions,
+          now,
+        );
+        if (!recommendation) {
+          const [status, code, message] = PLACE_SCENARIO_ERRORS.placesNoCoords;
+          return json(failure(code, message), status);
+        }
+        mockDb.savePlaces(search.searchId, search.versionNo, { recommendation, revisions });
+        return json(ok(recommendation));
+      },
+    ),
 
     // ── 결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록 (FE 가 배포본 결과 화면에 맞춰 적은 계약) ──
     http.get(api('/searches/:searchId/versions/:versionNo/offers'), ({ request, params }) => {

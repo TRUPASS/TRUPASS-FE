@@ -37,13 +37,13 @@ export function searchPollInterval(status: SearchStatus | undefined): number | f
 }
 
 /** 4xx 는 다시 보내도 결과가 같으므로 바로 실패로 둔다. 연결 문제나 5xx 만 한 번 더 보낸다 */
-function retryOnce(failureCount: number, error: Error): boolean {
+export function retryOnce(failureCount: number, error: Error): boolean {
   if (error instanceof ApiError && error.status >= 400 && error.status < 500) return false;
   return failureCount < 1;
 }
 
 /** 공통 응답에서 result 를 꺼낸다. 성공 응답인데 result 가 없으면 계약과 다르므로 실패로 본다 */
-function resultOf<T extends { result?: unknown }>(res: {
+export function resultOf<T extends { result?: unknown }>(res: {
   data?: T;
   error?: unknown;
   response: Response;
@@ -253,8 +253,11 @@ export function useChangeCombination({ searchId, versionNo }: SearchKey) {
           body,
         }),
       ),
-    onSuccess: (combination) =>
-      client.setQueryData(queryKeys.combination(searchId, versionNo), combination),
+    onSuccess: (combination) => {
+      client.setQueryData(queryKeys.combination(searchId, versionNo), combination);
+      // 숙소가 바뀌면 예전 추천은 쓰지 않는다. 추천 장소 화면을 열 때 다시 묻는다 (hotel.current 확인)
+      client.removeQueries({ queryKey: queryKeys.places(searchId, versionNo) });
+    },
   });
 }
 

@@ -24,6 +24,11 @@ type DestinationInfo = Schemas['DestinationInfo'];
  * - overBudget: 예산을 넘음 (budgetGap 이 음수)
  * - rateLimited: 검색을 시작하면 429
  * - moreOffers: 결과 목록에 더 본 항공권 · 숙소(moreFlights · moreStays)가 있다
+ * - placesUnsupported: 장소 추천을 지원하지 않는 도시 (POST …/places 가 422 PLACE422_1)
+ * - placesNoData: 장소 데이터가 없는 도시 (POST …/places 가 404 PLACE404_1)
+ * - placesNoCoords: 숙소 좌표가 없음 (조합의 latitude · longitude 가 null, POST …/places 가 422 PLACE422_2)
+ * - placesBusy: 장소 추천을 만드는 중 (POST …/places 가 409 PLACE409_1)
+ * - placesLimit: 오늘 장소 추천 횟수를 다 씀 (POST …/places 가 429 PLACE429_1)
  */
 export const SEARCH_SCENARIOS = [
   'searchFailed',
@@ -33,6 +38,11 @@ export const SEARCH_SCENARIOS = [
   'overBudget',
   'rateLimited',
   'moreOffers',
+  'placesUnsupported',
+  'placesNoData',
+  'placesNoCoords',
+  'placesBusy',
+  'placesLimit',
 ] as const;
 export type SearchScenario = (typeof SEARCH_SCENARIOS)[number];
 
@@ -265,7 +275,12 @@ export function combinationOf(s: MockSearch, now: number): Schemas['Combination'
   const phase = searchPhase(s, now);
   if (phase.status !== 'COMPLETED' || phase.endedAt === undefined) return null;
   const at = iso(s.selectedAt ?? phase.endedAt);
-  return combinationFor(s, s.selection ?? DEFAULT_SELECTION, budgetOf(s), at);
+  const c = combinationFor(s, s.selection ?? DEFAULT_SELECTION, budgetOf(s), at);
+  // 숙소 좌표를 받지 못한 경우
+  if (c && s.scenario === 'placesNoCoords') {
+    return { ...c, stay: { ...c.stay, latitude: null, longitude: null } };
+  }
+  return c;
 }
 
 /** 백엔드의 테스트 데이터 안내 (결과 목록의 dataNotice) */

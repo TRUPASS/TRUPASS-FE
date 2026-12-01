@@ -80,6 +80,22 @@ describe('checkEnv', () => {
       ).toEqual([]);
     });
 
+    it('운영: 지도 키만 있고 지도 ID 가 없으면 경고한다 (시험용 DEMO_MAP_ID 로 그려진다)', () => {
+      const issues = checkEnv({ VITE_GOOGLE_MAPS_API_KEY: 'maps-key' }, 'production');
+      expect(levels(issues)).toEqual(['warning']);
+      expect(issues[0]!.message).toContain('VITE_GOOGLE_MAPS_MAP_ID');
+      expect(
+        checkEnv(
+          { VITE_GOOGLE_MAPS_API_KEY: 'maps-key', VITE_GOOGLE_MAPS_MAP_ID: 'abc123' },
+          'production',
+        ),
+      ).toEqual([]);
+      // 미리보기 · 로컬, 지도 키가 없을 때는 보지 않는다
+      expect(checkEnv({ VITE_GOOGLE_MAPS_API_KEY: 'maps-key' }, 'preview')).toEqual([]);
+      expect(checkEnv({ VITE_GOOGLE_MAPS_API_KEY: 'maps-key' })).toEqual([]);
+      expect(checkEnv({ VITE_GOOGLE_MAPS_MAP_ID: '' }, 'production')).toEqual([]);
+    });
+
     it('미리보기에 클라이언트 ID 가 있으면 경고한다', () => {
       expect(
         levels(

@@ -25,6 +25,7 @@
     "@tosspayments/tosspayments-sdk": "2.10.0",
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.1.0",
+    "@vis.gl/react-google-maps": "1.10.2",
     "d3-geo": "3.1.2",
     "openapi-fetch": "0.17.0",
     "react": "19.3.1",

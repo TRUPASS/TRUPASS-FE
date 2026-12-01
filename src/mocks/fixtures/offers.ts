@@ -28,6 +28,9 @@ const HOTELS: Record<
     | 'breakfastIncluded'
     | 'refundable'
     | 'cancelPolicy'
+    | 'latitude'
+    | 'longitude'
+    | 'address'
   >
 > = {
   H4: {
@@ -38,6 +41,9 @@ const HOTELS: Record<
     breakfastIncluded: false,
     refundable: true,
     cancelPolicy: '체크인 2일 전까지 무료 취소',
+    latitude: 35.7126,
+    longitude: 139.7792,
+    address: '도쿄도 다이토구 히가시우에노 3-18-1',
   },
   H5: {
     hotelName: '호텔 시노바즈 우에노',
@@ -47,6 +53,9 @@ const HOTELS: Record<
     breakfastIncluded: true,
     refundable: true,
     cancelPolicy: '체크인 4일 전까지 무료 취소',
+    latitude: 35.7075,
+    longitude: 139.77,
+    address: '도쿄도 분쿄구 유시마 3-41-8',
   },
   H6: {
     hotelName: '닛포리 타운 호텔',
@@ -56,6 +65,9 @@ const HOTELS: Record<
     breakfastIncluded: false,
     refundable: false,
     cancelPolicy: '환불 불가',
+    latitude: 35.728,
+    longitude: 139.771,
+    address: '도쿄도 아라카와구 니시닛포리 2-20-5',
   },
   H7: {
     hotelName: '우에노 파크사이드 호텔',
@@ -65,6 +77,9 @@ const HOTELS: Record<
     breakfastIncluded: true,
     refundable: true,
     cancelPolicy: '체크인 3일 전까지 무료 취소',
+    latitude: 35.7095,
+    longitude: 139.7735,
+    address: '도쿄도 다이토구 우에노 2-11-4',
   },
   H8: {
     hotelName: '게이세이 우에노 레지던스',
@@ -74,6 +89,9 @@ const HOTELS: Record<
     breakfastIncluded: false,
     refundable: true,
     cancelPolicy: '체크인 2일 전까지 무료 취소',
+    latitude: 35.7115,
+    longitude: 139.7745,
+    address: '도쿄도 다이토구 우에노 6-2-12',
   },
   // moreOffers 시나리오의 더 본 숙소
   H9: {
@@ -84,6 +102,9 @@ const HOTELS: Record<
     breakfastIncluded: true,
     refundable: true,
     cancelPolicy: '체크인 3일 전까지 무료 취소',
+    latitude: 35.712,
+    longitude: 139.769,
+    address: '도쿄도 다이토구 이케노하타 1-3-45',
   },
   H10: {
     hotelName: '오카치마치 시티 호텔',
@@ -93,6 +114,9 @@ const HOTELS: Record<
     breakfastIncluded: false,
     refundable: true,
     cancelPolicy: '체크인 1일 전까지 무료 취소',
+    latitude: 35.7075,
+    longitude: 139.7745,
+    address: '도쿄도 다이토구 우에노 3-24-6',
   },
   H11: {
     hotelName: '시타마치 아트 호텔',
@@ -102,6 +126,9 @@ const HOTELS: Record<
     breakfastIncluded: true,
     refundable: false,
     cancelPolicy: '환불 불가',
+    latitude: 35.7078,
+    longitude: 139.7725,
+    address: '도쿄도 다이토구 우에노 1-16-3',
   },
   H12: {
     hotelName: '뮤지엄 파크 인',
@@ -111,6 +138,9 @@ const HOTELS: Record<
     breakfastIncluded: true,
     refundable: true,
     cancelPolicy: '체크인 2일 전까지 무료 취소',
+    latitude: 35.714,
+    longitude: 139.78,
+    address: '도쿄도 다이토구 히가시우에노 4-7-10',
   },
 };
 
@@ -432,7 +462,6 @@ function stayOf(
     ...HOTELS[hotel],
     reviewScore: null,
     reviewCount: null,
-    address: null,
     checkIn: f.checkIn,
     checkOut: f.checkOut,
     nights: 3,
@@ -726,9 +755,12 @@ export function combinationFor(
     stay: {
       stayOfferId: stay.stayOfferId,
       hotelName: stay.hotelName,
-      roomType: stay.roomType ?? '',
+      roomType: stay.roomType ?? null,
       nights: stay.nights,
       breakfastIncluded: stay.breakfastIncluded,
+      latitude: stay.latitude ?? null,
+      longitude: stay.longitude ?? null,
+      address: stay.address ?? null,
     },
     addons: addons.map((a) => ({
       addonId: a.addonId,

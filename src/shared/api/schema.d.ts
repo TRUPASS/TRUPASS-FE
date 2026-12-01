@@ -229,6 +229,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/searches/{searchId}/versions/{versionNo}/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 가장 최근 장소 추천 — 숙소 위치와 추천 장소 화면
+         * @description 이 검색 버전에서 마지막으로 만든 장소 추천을 준다. 아직 없으면 PLACE404_2(먼저 POST). 그 뒤 조합의 숙소를 바꿨으면 hotel.current = false 다(다시 POST 하면 새 숙소 기준으로 찾는다).
+         */
+        get: operations["getPlaceRecommendation"];
+        put?: never;
+        /**
+         * 장소 추천 요청(수정 요청 포함)
+         * @description 지금 고른 조합의 숙소 좌표 주변에서 요청 맞춤 · 많이 찾는 명소 · 주변 음식점 · 쇼핑을 고르고 저장한다. 웹 검색과 AI 선정을 거쳐 10~30초 걸릴 수 있다. 장소 화면 아래 입력창의 수정 요청은 revisionRequest 로 보낸다. 앞서 보낸 수정 요청은 이어서 적용되고 항공 · 숙소 선택은 그대로다.
+         */
+        post: operations["recommendPlaces"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/trip-requests": {
         parameters: {
             query?: never;
@@ -656,14 +680,31 @@ export interface components {
             stayOfferId: number;
             /** @example 우에노 스테이 인 */
             hotelName: string;
-            /** @example 스탠다드 더블 */
-            roomType: string;
+            /**
+             * @description 객실 이름. 숙소가 주지 않으면 null
+             * @example 스탠다드 더블
+             */
+            roomType: string | null;
             /**
              * Format: int32
              * @example 3
              */
             nights: number;
             breakfastIncluded: boolean;
+            /**
+             * Format: double
+             * @description 숙소 위도. 모르면 null (장소 화면 지도의 숙소 핀)
+             * @example 35.7128
+             */
+            latitude: number | null;
+            /**
+             * Format: double
+             * @description 숙소 경도. 모르면 null
+             * @example 139.7766
+             */
+            longitude: number | null;
+            /** @description 숙소 주소. 모르면 null */
+            address: string | null;
         };
         /** @description 고른 추가 선택 하나 (offers 의 OfferAddon 에서 고른 것) */
         CombinationAddon: {
@@ -818,6 +859,16 @@ export interface components {
             /** Format: int32 */
             reviewCount?: number | null;
             address?: string | null;
+            /**
+             * Format: double
+             * @description 숙소 위도. 모르면 null
+             */
+            latitude?: number | null;
+            /**
+             * Format: double
+             * @description 숙소 경도. 모르면 null
+             */
+            longitude?: number | null;
             /**
              * @description 짧은 위치 설명. 없으면 FE 는 address 를 쓴다
              * @example 우에노역 도보 3분
@@ -1008,6 +1059,175 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["SearchVersionSummary"][];
+        };
+        /** @description 비워도 된다(처음 추천도 비워서 보낸다) */
+        RecommendPlacesBody: {
+            /**
+             * @description 장소 화면 아래 입력창의 수정 요청. 앞서 보낸 수정 요청은 이어서 적용되고 겹치면 나중 요청이 우선한다
+             * @example 조용한 곳 위주로, 라멘집도 넣어 줘
+             */
+            revisionRequest?: string | null;
+        };
+        /** @description 숙소 위치와 추천 장소 화면 한 장 */
+        PlaceRecommendation: {
+            /** Format: int64 */
+            searchId: number;
+            /** Format: int32 */
+            versionNo: number;
+            /**
+             * Format: int32
+             * @description 이 검색 버전에서 몇 번째 추천인지(수정 요청을 보낼 때마다 1씩 는다)
+             */
+            recommendationNo: number;
+            /**
+             * Format: date-time
+             * @description 추천을 만든 시각
+             */
+            createdAt: string;
+            hotel: components["schemas"]["PlaceHotel"];
+            /** @description 숙소 주변 동네 이름(현지 표기, 예 上野) */
+            area: string | null;
+            /** @description 동네의 한국어 이름(예 우에노) */
+            areaKo: string | null;
+            /** @description 새 검색 화면의 체험 문장 */
+            request: string | null;
+            /** @description 지금까지 적용한 장소 수정 요청(오래된 것부터) */
+            revisions: string[];
+            /** @description AI 가 요청을 나눈 구절. 장소의 fit 은 이 중 하나다 */
+            phrases: string[];
+            /**
+             * @description RULE 이면 AI 없이 점수 순으로 골랐다(notices 에 이유)
+             * @enum {string}
+             */
+            selectedBy: "LLM" | "RULE";
+            /**
+             * Format: int32
+             * @description 고른 장소 수
+             */
+            placeCount: number;
+            groups: components["schemas"]["PlaceGroup"][];
+            /** @description 웹 근거. 장소의 evidenceNos 가 이 번호를 가리킨다 */
+            sources: components["schemas"]["PlaceSource"][];
+            sourceSummary: components["schemas"]["PlaceSourceSummary"];
+            /** @description 웹 검색 · AI 선정 · 후기 검색이 실패한 경우 등의 안내 */
+            notices: string[];
+            /** @description 장소 데이터 출처 표기(화면 아래에 적는다) */
+            dataNotice: string | null;
+        };
+        /** @description 추천 기준 숙소(지도 가운데 핀) */
+        PlaceHotel: {
+            /** Format: int64 */
+            stayOfferId: number;
+            /** @example 우에노 스테이 인 */
+            name: string;
+            address: string | null;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+            /** @description 지금 고른 조합의 숙소와 같은지. false 면 그 뒤에 숙소를 바꾼 것이다 */
+            current: boolean;
+        };
+        /** @description 장소 묶음 */
+        PlaceGroup: {
+            /**
+             * @description fit(요청 맞춤) · sight · food · shopping
+             * @example sight
+             */
+            key: string;
+            /** @example 많이 찾는 명소 */
+            title: string;
+            /** @example 숙소 2km 이내 */
+            sub: string | null;
+            /** Format: int32 */
+            radiusMeters: number;
+            places: components["schemas"]["RecommendedPlace"][];
+        };
+        /** @description 추천 장소 하나 */
+        RecommendedPlace: {
+            /**
+             * Format: int32
+             * @description 지도 번호(묶음을 이어서 1부터)
+             */
+            no: number;
+            /** @description 화면 이름. AI 가 붙인 한국어 이름이고, 없으면 현지 이름 */
+            name: string;
+            /** @description 현지 이름(대개 일본어) */
+            localName: string | null;
+            /** @description 다른 표기(영문 등) */
+            nameAlt: string | null;
+            /** @example 미술관 */
+            kind: string | null;
+            /** @description 한 줄 이유 */
+            why: string | null;
+            /** @description 이 장소와 맞는 요청 구절(화면의 "요청 …" 태그) */
+            fit: string | null;
+            category: string | null;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+            /** Format: int32 */
+            distanceMeters: number;
+            /** @example 450m */
+            distance: string;
+            /** Format: int32 */
+            walkMinutes: number;
+            /** @example 도보 6분 */
+            walk: string;
+            website: string | null;
+            /** @description 구글 지도 검색 링크 */
+            mapUrl: string | null;
+            address: string | null;
+            evidenceNos: number[];
+            /** @description 웹 검색으로 찾은 후기(표시 전용). 없으면 빈 배열 */
+            reviews: components["schemas"]["PlaceReview"][];
+        };
+        /** @description 표시 전용 후기 한 건 */
+        PlaceReview: {
+            url: string;
+            title: string;
+            /** @description 후기 사이트 이름(호스트 등) */
+            siteName: string | null;
+            thumbnailUrl: string | null;
+            /** @description search · og:image · null(없음, 화면은 사이트 마크로 대체) */
+            thumbnailSource: string | null;
+            /** Format: date-time */
+            postedAt: string | null;
+        };
+        /** @description 웹 근거 한 건 */
+        PlaceSource: {
+            /** Format: int32 */
+            no: number;
+            url: string;
+            title: string | null;
+            siteName: string | null;
+            /** @description AI_INPUT(AI 가 읽은 근거) · LINK_ONLY(제목 · 링크만) */
+            usage: string;
+        };
+        /** @description 오른쪽 "검색 출처" 칸에 쓰는 요약 */
+        PlaceSourceSummary: {
+            /**
+             * @description 장소 데이터 이름
+             * @example Overture Maps
+             */
+            placeData: string | null;
+            /** Format: int32 */
+            placeCount: number;
+            /** @description searxng · tavily · exa · mock */
+            webEngine: string | null;
+            /** Format: int32 */
+            webSourceCount: number;
+            /** Format: int32 */
+            reviewCount: number;
+            /** @description 후기가 나온 사이트(호스트, 많은 순) */
+            reviewSites: string[];
+        };
+        ApiResponsePlaceRecommendation: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["PlaceRecommendation"];
         };
         CreateTripRequestBody: {
             /** @example 다음 달에 오사카 2박 3일 다녀오고 싶어 */
@@ -1489,6 +1709,74 @@ export interface operations {
                 };
             };
             /** @description COMBINATION400_1(없는 항공권) · COMBINATION400_2(없는 숙소이거나 그 항공권의 숙소가 아님) · COMBINATION400_3(고를 수 없는 추가 선택) · COMBINATION409_1(검색이 안 끝남) · SEARCH404_1 · SEARCH404_2 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getPlaceRecommendation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                searchId: components["parameters"]["SearchId"];
+                versionNo: components["parameters"]["VersionNo"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 가장 최근 장소 추천 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePlaceRecommendation"];
+                };
+            };
+            /** @description PLACE404_2(아직 추천 없음) · SEARCH404_1 · SEARCH404_2 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    recommendPlaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                searchId: components["parameters"]["SearchId"];
+                versionNo: components["parameters"]["VersionNo"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RecommendPlacesBody"];
+            };
+        };
+        responses: {
+            /** @description 새로 만든 장소 추천 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePlaceRecommendation"];
+                };
+            };
+            /** @description SEARCH404_1 · SEARCH404_2 · COMBINATION404_1(조합 없음) · PLACE422_2(숙소 좌표 없음) · PLACE422_1(지원하지 않는 도시) · PLACE404_1(장소 데이터 없음) · PLACE409_1(추천을 만드는 중) · PLACE429_1(하루 횟수 초과) · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;
