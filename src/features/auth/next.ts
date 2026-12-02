@@ -1,5 +1,10 @@
 import { routes } from '@/app/routes';
-import { readSearchKey, searchApiOn, searchStartPath } from '@/features/search/searchRef';
+import {
+  readSearchKey,
+  searchApiOn,
+  searchStartPath,
+  START_PARAM,
+} from '@/features/search/searchRef';
 import { prompts } from '@/shared/lib/prompts';
 
 /** 로그인 화면 주소에 붙이는, 로그인한 뒤 돌아갈 경로 (세션이 끝나 로그인 화면으로 보낼 때 붙인다) */
@@ -71,6 +76,21 @@ export function isSearchLogin(search: string): boolean {
 /** 회원 정보 입력이나 재로그인을 거쳐도 검색 진입 경로를 유지한다. */
 export function authEntryQuery(search: string): string {
   return isSearchLogin(search) ? '?from=search' : '';
+}
+
+/**
+ * 열자마자 적어 둔 문장으로 검색(POST /searches)을 시작하는 경로인가. 새 검색 화면이 주소를 읽는 방식 그대로 본다
+ * (returnTo 로 실려 온 값은 다른 쿼리가 섞여 있을 수 있어 문자열 비교로는 놓친다).
+ */
+export function startsSearch(path: string): boolean {
+  if (!searchApiOn) return false;
+  let url: URL;
+  try {
+    url = new URL(path, APP_ORIGIN);
+  } catch {
+    return false;
+  }
+  return trimSlash(url.pathname) === routes.search && url.searchParams.get(START_PARAM) === '1';
 }
 
 /**

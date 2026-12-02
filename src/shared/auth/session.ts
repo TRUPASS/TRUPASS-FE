@@ -157,7 +157,16 @@ export const session = {
   live(now = Date.now()): Session | null {
     const current = session.get();
     if (!current || !sessionOver(current, now)) return current;
-    session.end('expired');
+    // 메모리의 값이 낡았을 수 있다: 다른 탭이 그사이 다시 로그인했거나 토큰을 바꿨어도 storage 이벤트는 늦게 온다.
+    // 저장소를 다시 읽어, 거기 있는 것이 여전히 그 만료된 세션일 때만 끝낸다 (다른 탭의 새 로그인을 지우지 않는다)
+    const latest = session.reload();
+    if (latest && !sessionOver(latest, now)) return latest;
+    if (latest) session.end('expired');
+    else if (ended !== 'expired' && readEnd() === null) {
+      // 저장소에 아무것도 없고 끝난 이유도 적혀 있지 않다(저장소를 못 쓰는 환경 등): 이 탭이 본 대로 만료다
+      ended = 'expired';
+      notify();
+    }
     return null;
   },
   /** 저장소에서 다시 읽는다. 다른 탭이 토큰을 바꿨을 수 있을 때 쓴다 */

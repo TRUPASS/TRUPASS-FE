@@ -1,6 +1,13 @@
 import { routes } from '@/app/routes';
 import { prompts } from '@/shared/lib/prompts';
-import { afterLogin, authEntryQuery, loginPathFrom, needsLogin, safeReturnTo } from './next';
+import {
+  afterLogin,
+  authEntryQuery,
+  loginPathFrom,
+  needsLogin,
+  safeReturnTo,
+  startsSearch,
+} from './next';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
 
@@ -116,6 +123,24 @@ describe('needsLogin (로그인해야 내용이 나오는 화면)', () => {
     '%s 는 아니다 (로그인 없이 보거나, 스스로 로그인 화면으로 보낸다)',
     (path) => {
       expect(needsLogin(path, '?searchId=1&versionNo=1')).toBe(false);
+    },
+  );
+});
+
+describe('startsSearch (열자마자 검색을 시작하는 경로)', () => {
+  it.each([
+    '/search?start=1',
+    '/search/?start=1',
+    '/search?x=1&start=1',
+    '/search?start=1&next=/trips',
+  ])('%s 는 검색을 시작한다', (path) => {
+    expect(startsSearch(path)).toBe(true);
+  });
+
+  it.each(['/search', '/search?start=0', '/search?started=1', '/results?start=1', '/trips'])(
+    '%s 는 검색을 시작하지 않는다',
+    (path) => {
+      expect(startsSearch(path)).toBe(false);
     },
   );
 });

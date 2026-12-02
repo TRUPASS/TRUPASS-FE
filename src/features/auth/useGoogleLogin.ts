@@ -2,11 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useLeave } from '@/app/layout/useLeave';
 import { routes } from '@/app/routes';
-import { searchStartPath } from '@/features/search/searchRef';
 import { loginWithGoogle } from '@/shared/api/auth';
 import { useSession } from '@/shared/auth/session';
 import { loginErrorMessage } from './messages';
-import { afterLogin, authEntryQuery } from './next';
+import { afterLogin, authEntryQuery, startsSearch } from './next';
 
 /**
  * Google 이 준 ID 토큰으로 로그인하고 다음 화면으로 넘어간다.
@@ -27,7 +26,7 @@ export function useGoogleLogin() {
     if (!signedIn || busy) return;
     const to = afterLogin(search);
     // 적어 둔 문장으로 검색을 시작하는 곳으로는 따라가지 않는다: 이 탭에서 누르지 않았는데 검색(POST /searches)이 시작된다
-    if (to !== searchStartPath()) void navigate(to, { replace: true });
+    if (!startsSearch(to)) void navigate(to, { replace: true });
   }, [signedIn, busy, navigate, search]);
 
   const login = useCallback(

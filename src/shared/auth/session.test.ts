@@ -125,6 +125,35 @@ describe('세션 끝 시각 (sessionExpiresIn)', () => {
     expect(localStorage.getItem('tp.auth')).toBeNull();
     expect(session.ended()).toBe('expired');
   });
+
+  it('메모리의 값이 만료됐어도 다른 탭이 그사이 다시 로그인했으면, 새 로그인을 지우지 않고 따라간다', () => {
+    session.set({ ...sessionFrom(tokens, USER), sessionExpiresAt: Date.now() - 5 * MIN });
+    // 다른 탭이 새로 로그인했다. storage 이벤트는 아직 이 탭에 오지 않았다
+    const fresh = sessionFrom({ ...tokens, refreshToken: 'r2', sessionExpiresIn: 43_200 }, USER);
+    localStorage.setItem('tp.auth', JSON.stringify(fresh));
+
+    expect(session.live()).toEqual(fresh);
+    expect(JSON.parse(localStorage.getItem('tp.auth') ?? '{}').refreshToken).toBe('r2');
+    expect(localStorage.getItem('tp.auth.end')).toBeNull();
+    expect(session.ended()).toBeNull();
+  });
+
+  it('메모리의 값이 만료됐고 다른 탭이 이미 로그아웃했으면, 그 이유를 따른다', () => {
+    session.set({ ...sessionFrom(tokens, USER), sessionExpiresAt: Date.now() - 5 * MIN });
+    localStorage.setItem('tp.auth.end', 'signed-out');
+    localStorage.removeItem('tp.auth');
+
+    expect(session.live()).toBeNull();
+    expect(session.ended()).toBe('signed-out');
+  });
+
+  it('저장소에 아무것도 없고 이유도 없으면(저장소를 못 쓰는 환경) 만료로 끝낸다', () => {
+    session.set({ ...sessionFrom(tokens, USER), sessionExpiresAt: Date.now() - 5 * MIN });
+    localStorage.removeItem('tp.auth');
+
+    expect(session.live()).toBeNull();
+    expect(session.ended()).toBe('expired');
+  });
 });
 
 describe('로그인 상태가 끝난 이유', () => {

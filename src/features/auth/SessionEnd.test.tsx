@@ -236,6 +236,22 @@ describe('세션이 끝났을 때', () => {
     expect(where(app)).toBe(`${routes.search}?start=1`);
   });
 
+  it('다른 탭에서 로그인해도, 돌아갈 경로가 검색을 시작하는 주소면 따라가지 않는다 (다른 쿼리가 섞여 있어도)', async () => {
+    signInMock();
+    session.clear();
+    const entry = `${routes.login}?returnTo=${encodeURIComponent('/search?x=1&start=1')}`;
+    const app = open(entry);
+    await loginShown();
+
+    act(() => {
+      signInMockElsewhere({ sub: 'traveler', email: 'traveler@example.com', name: '여행자' });
+    });
+    await waitFor(() => expect(session.get()).not.toBeNull());
+
+    expect(where(app)).toBe(entry);
+    expect(app.visits).toEqual([]);
+  });
+
   it('로그인 없이 볼 수 있는 화면에서는 내보내지 않는다. 안내는 로그인 화면을 열 때 한 번만 보인다', async () => {
     signInMock();
     const app = open(routes.landing);
