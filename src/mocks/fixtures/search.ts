@@ -318,3 +318,43 @@ export function versionSummaryOf(s: MockSearch, now: number): Schemas['SearchVer
     completedAt: phase.endedAt === undefined ? null : iso(phase.endedAt),
   };
 }
+
+/**
+ * 최근 검색 (GET /searches). 백엔드와 같은 규칙이다: 검색마다 한 줄이고, 다시 열 버전은 COMPLETED · IN_PROGRESS 인 버전 중
+ * 가장 최신이다. 그런 버전이 없는 검색(실패 · 취소만 있는 검색)은 뺀다. 최근에 시작한 것부터 limit 건
+ */
+export function recentSearchesOf(
+  searches: MockSearch[],
+  now: number,
+  limit: number,
+): Schemas['RecentSearch'][] {
+  const reopen = new Map<number, MockSearch>();
+  for (const s of searches) {
+    const { status } = searchPhase(s, now);
+    if (status !== 'COMPLETED' && status !== 'IN_PROGRESS') continue;
+    const picked = reopen.get(s.searchId);
+    if (!picked || picked.versionNo < s.versionNo) reopen.set(s.searchId, s);
+  }
+  return [...reopen.values()]
+    .sort((a, b) => b.startedAt - a.startedAt || b.searchId - a.searchId)
+    .slice(0, limit)
+    .map((s) => {
+      const phase = searchPhase(s, now);
+      // 문장 해석이 끝나기 전에는 목적지 · 일정 · 인원을 모른다
+      const trip = parsed(phase) ? TRIP : UNKNOWN_TRIP;
+      return {
+        searchId: s.searchId,
+        versionNo: s.versionNo,
+        status: phase.status,
+        flightSentence: s.flightSentence,
+        staySentence: s.staySentence,
+        experienceSentence: s.experienceSentence,
+        destinationText: trip.destinationCity,
+        departureDate: trip.departDateFrom,
+        returnDate: trip.returnDate,
+        nights: trip.nights,
+        adultCount: trip.adultCount,
+        searchedAt: iso(s.startedAt),
+      };
+    });
+}

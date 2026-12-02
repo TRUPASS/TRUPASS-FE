@@ -429,6 +429,31 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       notice.includes('검색을 취소했습니다'),
     notice,
   );
+  // 최근 검색: 취소한 검색은 빠지고, 끝난 검색은 가장 최신 버전(v2) 한 줄로 남는다. 누르면 그 결과를 다시 연다
+  await page.waitForSelector('.hb-ls a.hb-it', { timeout: 4000 }).catch(() => {});
+  const recent = await page.evaluate(() =>
+    [...document.querySelectorAll('.hb-ls a.hb-it')].map((a) => ({
+      href: a.getAttribute('href'),
+      text: a.textContent,
+    })),
+  );
+  const recentAt = backend.calls.length;
+  await go(
+    page,
+    '**/results?searchId=1&versionNo=2',
+    () => page.click('.hb-ls a.hb-it'),
+    '.sum .t-h1.num',
+  );
+  ok(
+    '최근 검색: 새 검색 화면의 줄을 누르면 그 검색의 결과 화면을 다시 연다',
+    backend.calls.includes('GET /searches (토큰)') &&
+      recent.length === 1 &&
+      recent[0].href === '/results?searchId=1&versionNo=2' &&
+      recent[0].text.includes('오사카') &&
+      at(page, '/results?searchId=1&versionNo=2') &&
+      !backend.calls.slice(recentAt).some((c) => c.startsWith('POST ')),
+    JSON.stringify(recent),
+  );
   // 아래는 예시 결과 화면(항공권 표 · 숙소 고르기 · 수정 요청 독)을 본다
   await page.goto(url('/results'));
   await page.waitForSelector('.fo', { timeout: 4000 }).catch(() => {});
@@ -849,11 +874,17 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   backend.expireAccessTokens();
   const mark = backend.calls.length;
   await page.reload();
-  const seq = await settle(mark, 3);
+  // 새 검색 화면은 회원 정보와 최근 검색을 함께 묻는다. 둘 다 401 을 받아도 재발급은 한 번이고, 두 요청을 다시 보낸다
+  const seq = await settle(mark, 5);
   const after = await stored();
+  const cut = seq.indexOf('POST /auth/refresh');
+  const asked = (list) => [...list].sort().join(', ');
+  const both = 'GET /searches (토큰), GET /users/me (토큰)';
   ok(
     'access token 이 만료되면 refresh token 으로 새 쌍을 받아 같은 요청을 다시 보낸다',
-    seq.join(', ') === 'GET /users/me (토큰), POST /auth/refresh, GET /users/me (토큰)' &&
+    seq.filter((c) => c === 'POST /auth/refresh').length === 1 &&
+      asked(seq.slice(0, cut)) === both &&
+      asked(seq.slice(cut + 1)) === both &&
       after?.refreshToken !== before.refreshToken &&
       backend.isRevoked(before.refreshToken),
     seq.join(' → '),
