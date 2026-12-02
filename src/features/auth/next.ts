@@ -85,12 +85,15 @@ export function authEntryQuery(search: string): string {
 export function startsSearch(path: string): boolean {
   if (!searchApiOn) return false;
   let url: URL;
+  let pathname: string;
   try {
     url = new URL(path, APP_ORIGIN);
+    // 라우터는 경로를 디코드해 대소문자 구분 없이 맞춘다. /SEARCH 나 /%73earch 도 같은 화면이다
+    pathname = decodeURIComponent(url.pathname).toLowerCase();
   } catch {
     return false;
   }
-  return trimSlash(url.pathname) === routes.search && url.searchParams.get(START_PARAM) === '1';
+  return trimSlash(pathname) === routes.search && url.searchParams.get(START_PARAM) === '1';
 }
 
 /**

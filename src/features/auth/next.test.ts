@@ -133,6 +133,9 @@ describe('startsSearch (열자마자 검색을 시작하는 경로)', () => {
     '/search/?start=1',
     '/search?x=1&start=1',
     '/search?start=1&next=/trips',
+    // 라우터가 같은 화면으로 여는 표기
+    '/SEARCH?start=1',
+    '/%73earch?start=1',
   ])('%s 는 검색을 시작한다', (path) => {
     expect(startsSearch(path)).toBe(true);
   });
