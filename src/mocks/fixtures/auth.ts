@@ -25,13 +25,26 @@ export function accountFromIdToken(idToken: string): (MockAccount & { sub: strin
 }
 
 export const ACCESS_TTL_S = 30 * 60;
-export const REFRESH_TTL_S = 14 * 24 * 60 * 60;
+/** refresh token 미사용 만료: 토큰을 바꾸지 않은 채 이만큼 지나면 세션이 끝난다 (백엔드 refresh-token-ttl) */
+export const REFRESH_TTL_S = 3 * 60 * 60;
+/** 세션 절대 만료: 로그인한 때부터 이만큼 지나면 토큰을 바꿔 왔어도 다시 로그인해야 한다 (백엔드 session-max-age) */
+export const SESSION_TTL_S = 12 * 60 * 60;
+/** 세션이 이보다 적게 남았으면 토큰을 바꿔 주지 않고 세션 만료로 답한다 */
+export const ROTATE_MIN_S = 60;
 
 /** 백엔드 공통 응답 형식 */
 export const ok = <T>(result?: T) =>
   result === undefined
     ? { isSuccess: true, code: 'COMMON200', message: '성공했습니다.' }
     : { isSuccess: true, code: 'COMMON200', message: '성공했습니다.', result };
+
+/** 새로 만든 것을 돌려주는 응답(201)의 형식. 백엔드 GeneralSuccessCode.CREATED 와 같다 */
+export const created = <T>(result: T) => ({
+  isSuccess: true,
+  code: 'COMMON201',
+  message: '생성했습니다.',
+  result,
+});
 
 export const failure = (code: string, message: string, result?: Record<string, string>) =>
   result === undefined

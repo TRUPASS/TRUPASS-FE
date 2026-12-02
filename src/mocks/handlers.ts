@@ -2,10 +2,36 @@ import { delay, http, HttpResponse, type JsonBodyType } from 'msw';
 import type { Schemas } from '@/shared/api/client';
 import { MOCK_SCENARIO_PARAM } from '@/shared/api/client';
 import { mockDb, type MockUser } from './db';
-import { ACCESS_TTL_S, REFRESH_TTL_S, accountFromIdToken, failure, ok } from './fixtures/auth';
+import {
+  ACCESS_TTL_S,
+  REFRESH_TTL_S,
+  ROTATE_MIN_S,
+  SESSION_TTL_S,
+  accountFromIdToken,
+  created,
+  failure,
+  ok,
+} from './fixtures/auth';
 import { buildCheckoutSnapshot, parseMockScenario, type MockScenario } from './fixtures/checkout';
 import { packageOptionsFixture } from './fixtures/packages';
 import { selectionError, type MockSelection } from './fixtures/offers';
+import {
+  CHALLENGE_TTL_S,
+  PASSKEY_LIMIT,
+  STEP_UP_ACTIONS,
+  STEP_UP_TOKEN,
+  STEP_UP_TTL_S,
+  TARGET_ID,
+  assertionOptions,
+  canApproveDelete,
+  credentialShaped,
+  passkeyError,
+  passkeyView,
+  randomBase64Url,
+  readCredential,
+  registrationOptions,
+  type PasskeyErrorCode,
+} from './fixtures/passkey';
 import { PLACE_SCENARIO_ERRORS, placeRecommendationFor } from './fixtures/places';
 import {
   combinationOf,
@@ -27,18 +53,37 @@ function scenarioFrom(request: Request): MockScenario | undefined {
   return parseMockScenario(new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM));
 }
 
-// Mock 토큰은 사용자와 만료 시각을 그대로 담는다 (서버 쪽 저장 없이 검사할 수 있게)
+// Mock 토큰은 사용자와 만료 시각을 그대로 담는다 (서버 쪽 저장 없이 검사할 수 있게).
+// refresh token 에는 세션이 끝나는 시각도 담는다: 토큰을 바꿔도 세션 끝은 미뤄지지 않는다
 let tokenSeq = 0;
-function issueTokens(user: MockUser) {
+function issueTokens(user: MockUser, sessionEndsAt = Date.now() + SESSION_TTL_S * 1000) {
   const now = Date.now();
   tokenSeq += 1;
+  // 백엔드처럼 남은 시간은 세션 끝을 넘지 않는다 (access token 은 최소 1초)
+  const sessionExpiresIn = Math.max(0, Math.floor((sessionEndsAt - now) / 1000));
+  const accessTokenExpiresIn = Math.max(1, Math.min(ACCESS_TTL_S, sessionExpiresIn));
+  const refreshTokenExpiresIn = Math.min(REFRESH_TTL_S, sessionExpiresIn);
   return {
     tokenType: 'Bearer',
-    accessToken: `mock-access.${user.userId}.${now + ACCESS_TTL_S * 1000}.${tokenSeq}`,
-    accessTokenExpiresIn: ACCESS_TTL_S,
-    refreshToken: `mock-refresh.${user.userId}.${now + REFRESH_TTL_S * 1000}.${tokenSeq}`,
-    refreshTokenExpiresIn: REFRESH_TTL_S,
+    accessToken: `mock-access.${user.userId}.${now + accessTokenExpiresIn * 1000}.${tokenSeq}`,
+    accessTokenExpiresIn,
+    refreshToken: `mock-refresh.${user.userId}.${now + refreshTokenExpiresIn * 1000}.${tokenSeq}.${sessionEndsAt}`,
+    refreshTokenExpiresIn,
+    sessionExpiresIn,
   };
+}
+
+/**
+ * 'mock-refresh.<userId>.<만료>.<번호>.<세션 끝>' 을 읽는다. 형식이 틀렸으면 null. 만료됐는지는 부르는 쪽이 본다
+ * (만료와 폐기는 에러 코드가 다르다). 세션 끝이 없는 토큰은 토큰 만료를 세션 끝으로 본다.
+ */
+function readRefreshToken(token: string) {
+  const [prefix, userId, expiresAt, , sessionEndsAt] = token.split('.');
+  const id = Number(userId);
+  const until = Number(expiresAt);
+  if (prefix !== 'mock-refresh' || !Number.isInteger(id) || !Number.isFinite(until)) return null;
+  const ends = Number(sessionEndsAt ?? expiresAt);
+  return { userId: id, expiresAt: until, sessionEndsAt: Number.isFinite(ends) ? ends : until };
 }
 
 /** 'mock-access.<userId>.<만료>.<번호>' 을 읽는다. 형식이 틀렸거나 만료됐으면 null */
@@ -71,6 +116,50 @@ function signedInUser(request: Request): MockUser | Response {
     return json(failure('COMMON401_1', 'access token이 올바르지 않거나 만료됐습니다.'), 401);
   }
   return mockDb.findUser(userId) ?? json(failure('USER404_1', '사용자를 찾을 수 없습니다.'), 404);
+}
+
+/** 패스키 · 재확인 에러 응답 (백엔드 PasskeyErrorCode 와 같은 상태 · 문구) */
+function passkeyFailure(code: PasskeyErrorCode): Response {
+  const { status, message } = passkeyError(code);
+  return json(failure(code, message), status);
+}
+
+const INVALID_INPUT = (errors?: Record<string, string>) =>
+  json(failure('COMMON400_1', '입력값이 올바르지 않습니다.', errors), 400);
+
+/** 요청 본문의 credential (인증기 응답). 객체가 아니면 null */
+async function credentialFrom(request: Request): Promise<Record<string, unknown> | null> {
+  const body = (await request.json().catch(() => null)) as { credential?: unknown } | null;
+  const credential = body?.credential;
+  return typeof credential === 'object' && credential !== null
+    ? (credential as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * 재확인 토큰(X-Step-Up-Token)을 검사하고 소모한다. 통과하면 null, 아니면 백엔드와 같은 에러 응답.
+ * 헤더 없음(패스키 0개면 PASSKEY403_1, 있으면 PASSKEY403_2) → 형식 → 조회 겸 삭제 → 사용자 · action · targetId · 인증에 쓴 패스키.
+ * 토큰은 조회하는 순간 지우므로 뒤의 검사에서 걸려도 다시 쓸 수 없다.
+ */
+function consumeStepUp(
+  request: Request,
+  user: MockUser,
+  action: string,
+  targetId?: string,
+): Response | null {
+  const token = request.headers.get('X-Step-Up-Token');
+  if (!token?.trim()) {
+    const none = mockDb.passkeysOf(user.userId).length === 0;
+    return passkeyFailure(none ? 'PASSKEY403_1' : 'PASSKEY403_2');
+  }
+  if (!STEP_UP_TOKEN.test(token)) return passkeyFailure('PASSKEY403_3');
+  const grant = mockDb.takeStepUpGrant(token);
+  if (!grant || grant.expiresAt <= Date.now()) return passkeyFailure('PASSKEY403_3');
+  const bound =
+    grant.userId === user.userId && grant.action === action && grant.targetId === targetId;
+  // 인증에 쓴 패스키가 그사이 지워졌으면 그 토큰도 쓸 수 없다
+  if (!bound || !mockDb.findPasskey(grant.passkeyId)) return passkeyFailure('PASSKEY403_3');
+  return null;
 }
 
 const SENTENCE_FIELDS = ['flightSentence', 'staySentence', 'experienceSentence'] as const;
@@ -179,12 +268,20 @@ export function createHandlers({
     http.post(api('/auth/refresh'), async ({ request }) => {
       const body = (await request.json().catch(() => null)) as { refreshToken?: string } | null;
       const token = body?.refreshToken ?? '';
-      const userId = readToken(token, 'refresh');
-      const user = userId === null ? undefined : mockDb.findUser(userId);
-      if (!user || !mockDb.useRefreshToken(token)) {
-        return json(failure('AUTH401_3', 'refresh token이 올바르지 않거나 만료됐습니다.'), 401);
+      const read = readRefreshToken(token);
+      const user = read ? mockDb.findUser(read.userId) : undefined;
+      // 모르는 토큰이거나 이미 쓴(폐기된) 토큰. 백엔드처럼 만료보다 먼저 본다
+      if (!read || !user || mockDb.refreshTokenUsed(token)) {
+        return json(failure('AUTH401_3', 'refresh token이 올바르지 않습니다.'), 401);
       }
-      return json(ok(issueTokens(user)));
+      // 세션 만료: 오래 쓰지 않아 토큰이 만료됐거나, 세션 절대 만료가 지났거나 곧 지난다.
+      // 만료로 거절한 토큰은 쓴 것으로 치지 않는다 (다시 보내도 같은 답이다)
+      const now = Date.now();
+      if (read.expiresAt <= now || read.sessionEndsAt - now < ROTATE_MIN_S * 1000) {
+        return json(failure('AUTH401_4', '세션이 만료되었습니다. 다시 로그인해 주세요.'), 401);
+      }
+      mockDb.useRefreshToken(token);
+      return json(ok(issueTokens(user, read.sessionEndsAt)));
     }),
 
     http.post(api('/auth/logout'), async ({ request }) => {
@@ -196,6 +293,150 @@ export function createHandlers({
     http.get(api('/users/me'), ({ request }) => {
       const user = signedInUser(request);
       return user instanceof Response ? user : json(ok(me(user)));
+    }),
+
+    // ── 패스키 · 재확인(step-up). 코드 · 상태 · 응답 모양은 백엔드 계약과 같다 ──
+    // 서명은 검증하지 않는다(clientDataJSON 의 challenge · type 만 본다). 첫 패스키 등록의 "최근 로그인" 관문은 늘 통과한다.
+    // PASSKEY403_4 · PASSKEY503_1 · PASSKEY503_2 는 테스트에서 server.use(...) 로 덮어써서 낸다.
+    http.get(api('/passkeys'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      return json(ok({ passkeys: mockDb.passkeysOf(user.userId).map(passkeyView) }));
+    }),
+
+    http.post(api('/passkeys/registration/options'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const mine = mockDb.passkeysOf(user.userId);
+      if (mine.length >= PASSKEY_LIMIT) return passkeyFailure('PASSKEY409_2');
+      // 패스키가 이미 있으면 재확인 토큰이 있어야 한다. 0개면 헤더를 보지 않는다
+      if (mine.length > 0) {
+        const denied = consumeStepUp(request, user, 'PASSKEY_REGISTER');
+        if (denied) return denied;
+      }
+      const challenge = randomBase64Url();
+      mockDb.saveChallenge('registration', user.userId, {
+        challenge,
+        expiresAt: Date.now() + CHALLENGE_TTL_S * 1000,
+      });
+      return json(
+        ok({
+          publicKey: registrationOptions(user, challenge, mine),
+          expiresIn: CHALLENGE_TTL_S,
+        }),
+      );
+    }),
+
+    http.post(api('/passkeys/registration/verify'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const credential = await credentialFrom(request);
+      if (!credential) return INVALID_INPUT({ credential: '널이어서는 안됩니다' });
+      // 모양이 틀린 요청은 백엔드처럼 challenge 를 소모하지 않는다 (진행 중인 challenge 가 없어도 PASSKEY400_2 다)
+      if (!credentialShaped(credential)) return passkeyFailure('PASSKEY400_2');
+      // 그 뒤로는 verify 를 한 번 부르면 성공하든 실패하든 그 challenge 는 끝이다
+      const saved = mockDb.takeChallenge('registration', user.userId);
+      if (!saved || saved.expiresAt <= Date.now()) return passkeyFailure('PASSKEY400_1');
+      const read = readCredential(credential);
+      if (!read || read.type !== 'webauthn.create' || read.challenge !== saved.challenge) {
+        return passkeyFailure('PASSKEY400_2');
+      }
+      if (mockDb.findPasskeyByCredential(read.id)) return passkeyFailure('PASSKEY409_1');
+      if (mockDb.passkeysOf(user.userId).length >= PASSKEY_LIMIT) {
+        return passkeyFailure('PASSKEY409_2');
+      }
+      const added = mockDb.addPasskey({
+        userId: user.userId,
+        credentialId: read.id,
+        transports: read.transports,
+        backedUp: read.backedUp,
+      });
+      return json(created(passkeyView(added)), 201);
+    }),
+
+    http.delete(api('/passkeys/:passkeyId'), ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const targetId = String(params.passkeyId);
+      const denied = consumeStepUp(request, user, 'PASSKEY_DELETE', targetId);
+      if (denied) return denied;
+      const target = mockDb.findPasskey(Number(targetId));
+      if (!target || target.userId !== user.userId) return passkeyFailure('PASSKEY404_1');
+      mockDb.deletePasskey(target.passkeyId);
+      return json(ok());
+    }),
+
+    http.post(api('/step-up/options'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const body = (await request.json().catch(() => null)) as {
+        action?: unknown;
+        targetId?: unknown;
+      } | null;
+      if (!body) return json(failure('COMMON400', '잘못된 요청입니다.'), 400);
+      const action = typeof body.action === 'string' ? body.action : '';
+      const needsTarget = STEP_UP_ACTIONS[action];
+      if (needsTarget === undefined) return INVALID_INPUT({ action: '널이어서는 안됩니다' });
+      // targetId 는 대상이 있는 동작(결제수단 삭제 · 패스키 삭제)에만, 십진 표기로 넣는다
+      const targetId = body.targetId ?? undefined;
+      const targetOk = needsTarget
+        ? typeof targetId === 'string' && TARGET_ID.test(targetId)
+        : targetId === undefined;
+      if (!targetOk) return INVALID_INPUT({ targetId: '형식이 올바르지 않습니다' });
+      const target = targetId as string | undefined;
+
+      const mine = mockDb.passkeysOf(user.userId);
+      if (mine.length === 0) return passkeyFailure('PASSKEY403_1');
+      let allow = mine;
+      if (action === 'PASSKEY_DELETE') {
+        const doomed = mine.find((p) => String(p.passkeyId) === target);
+        if (!doomed) return passkeyFailure('PASSKEY404_1');
+        // 그 삭제를 승인할 수 있는 패스키만 고르게 한다 (삭제 대상 자신은 늘 들어간다)
+        allow = mine.filter((p) => canApproveDelete(p, doomed));
+      }
+      const challenge = randomBase64Url();
+      mockDb.saveChallenge('step-up', user.userId, {
+        challenge,
+        expiresAt: Date.now() + CHALLENGE_TTL_S * 1000,
+        action,
+        targetId: target,
+      });
+      return json(
+        ok({ publicKey: assertionOptions(challenge, allow), expiresIn: CHALLENGE_TTL_S }),
+      );
+    }),
+
+    http.post(api('/step-up/verify'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const credential = await credentialFrom(request);
+      if (!credential) return INVALID_INPUT({ credential: '널이어서는 안됩니다' });
+      // 모양이 틀린 요청은 백엔드처럼 challenge 를 소모하지 않는다
+      if (!credentialShaped(credential)) return passkeyFailure('PASSKEY400_2');
+      const saved = mockDb.takeChallenge('step-up', user.userId);
+      if (!saved?.action || saved.expiresAt <= Date.now()) return passkeyFailure('PASSKEY400_1');
+      const read = readCredential(credential);
+      if (!read || read.type !== 'webauthn.get' || read.challenge !== saved.challenge) {
+        return passkeyFailure('PASSKEY400_2');
+      }
+      const used = mockDb.findPasskeyByCredential(read.id);
+      if (!used || used.userId !== user.userId) return passkeyFailure('PASSKEY400_2');
+      // 인증은 됐다. 백엔드처럼 아래의 삭제 승인 검사에서 거절되더라도 쓴 시각은 남긴다
+      mockDb.touchPasskey(used.passkeyId);
+      if (saved.action === 'PASSKEY_DELETE') {
+        const doomed = mockDb.findPasskey(Number(saved.targetId));
+        if (!doomed || doomed.userId !== user.userId) return passkeyFailure('PASSKEY404_1');
+        if (!canApproveDelete(used, doomed)) return passkeyFailure('PASSKEY403_5');
+      }
+      const stepUpToken = randomBase64Url();
+      mockDb.saveStepUpGrant(stepUpToken, {
+        userId: user.userId,
+        action: saved.action,
+        targetId: saved.targetId,
+        passkeyId: used.passkeyId,
+        expiresAt: Date.now() + STEP_UP_TTL_S * 1000,
+      });
+      return json(ok({ stepUpToken, expiresIn: STEP_UP_TTL_S }));
     }),
 
     // ── 검색 (계약: 팀 Notion "엔드포인트" DB, B1 · B2). 진행 상태는 시작한 뒤 흐른 시간으로 정한다 ──

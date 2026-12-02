@@ -18,13 +18,30 @@ export interface Session {
   /** 한 번 쓰면 바뀐다 (POST /auth/refresh) */
   refreshToken: string;
   refreshExpiresAt: number;
+  /** 세션이 끝나는 때(절대 만료). 토큰을 바꿔도 미뤄지지 않는다. 예전 백엔드의 응답과 예전에 저장한 값에는 없다 */
+  sessionExpiresAt?: number;
   user: SessionUser;
 }
 
+/**
+ * 로그인 상태가 끝난 이유.
+ * - expired: 세션 만료 (refresh token 을 오래 쓰지 않았거나 세션 절대 만료가 지났다)
+ * - revoked: 토큰이 폐기됐거나 서버가 모르는 토큰이다
+ * - signed-out: 직접 로그아웃했다 (다른 탭의 로그아웃 포함)
+ */
+export type SessionEnd = 'expired' | 'revoked' | 'signed-out';
+
 // 탭을 닫았다 열어도 로그인이 이어지도록 localStorage 에 둔다. 다른 탭에서 바뀌면 storage 이벤트로 따라간다.
 const KEY = 'tp.auth';
+// 끝난 이유는 따로 적어 둔다. 다른 탭은 로그인 상태가 지워진 것만 보므로(storage 이벤트) 왜 지워졌는지를 여기서 읽는다
+const END_KEY = 'tp.auth.end';
 /** 만료 30초 전부터 만료된 것으로 본다 (시계 차이와 요청이 가는 시간) */
 const SKEW_MS = 30_000;
+/**
+ * 저장해 둔 만료 시각을 이만큼 넘겨야 서버에 묻지 않고 만료로 본다. 그 전에는 서버의 답을 따른다
+ * (기기 시계가 조금 틀리거나 바뀌어도 멀쩡한 세션을 끊지 않게)
+ */
+const END_GRACE_MS = 60_000;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
@@ -51,18 +68,51 @@ function parseSession(v: unknown): Session | null {
     accessExpiresAt: v.accessExpiresAt,
     refreshToken: v.refreshToken,
     refreshExpiresAt: v.refreshExpiresAt,
+    // 예전에 저장한 값에는 없다. 없으면 refresh token 만료만 본다
+    ...(isTime(v.sessionExpiresAt) ? { sessionExpiresAt: v.sessionExpiresAt } : {}),
     user,
   };
 }
 
-function load(): Session | null {
+const isEnd = (v: unknown): v is SessionEnd =>
+  v === 'expired' || v === 'revoked' || v === 'signed-out';
+
+function readEnd(): SessionEnd | null {
+  try {
+    const stored = localStorage.getItem(END_KEY);
+    return isEnd(stored) ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeEnd(reason: SessionEnd | null) {
+  try {
+    if (reason) localStorage.setItem(END_KEY, reason);
+    else localStorage.removeItem(END_KEY);
+  } catch {
+    // 저장소를 쓸 수 없으면 다른 탭에는 이유가 전해지지 않는다 (그 탭은 로그아웃으로 본다)
+  }
+}
+
+/** 저장소에서 읽은 결과. expired: 저장된 값이 만료 시각을 넘겨서 방금 지웠다 */
+interface Loaded {
+  stored: Session | null;
+  expired: boolean;
+}
+
+/** 저장소의 로그인 상태를 읽는다. 형식이 틀린 값과 만료 시각을 넘긴 값은 지우고 없는 것으로 본다 */
+function load(): Loaded {
   try {
     const raw = localStorage.getItem(KEY);
     const stored = raw ? parseSession(JSON.parse(raw)) : null;
-    if (raw && (!stored || stored.refreshExpiresAt <= Date.now())) localStorage.removeItem(KEY);
-    return stored && stored.refreshExpiresAt > Date.now() ? stored : null;
+    if (stored && !sessionOver(stored)) return { stored, expired: false };
+    // 이유를 먼저 적고 지운다: 다른 탭은 지워진 것을 볼 때 이유를 읽는다
+    if (stored) writeEnd('expired');
+    if (raw) localStorage.removeItem(KEY);
+    return { stored: null, expired: stored !== null };
   } catch {
-    return null;
+    return { stored: null, expired: false };
   }
 }
 
@@ -76,26 +126,66 @@ function save(next: Session | null) {
 }
 
 let cache: Session | null | undefined;
+/**
+ * 이 탭에서 로그인 상태가 끝난 이유 가운데 아직 화면에 알리지 않은 것. 메모리에만 둔다:
+ * 새로고침하거나 새로 연 탭은 이미 끝난 세션을 다시 알리지 않는다.
+ */
+let ended: SessionEnd | null = null;
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((fn) => fn());
+
+/** 저장소에서 읽은 값으로 메모리 값을 바꾼다. 로그인 상태였다가 없어졌으면 끝난 이유도 함께 정한다 */
+function adopt({ stored, expired }: Loaded) {
+  const had = cache != null;
+  cache = stored;
+  if (stored) ended = null;
+  else if (expired) ended = 'expired';
+  // 다른 탭이 끝냈다: 그 탭이 적어 둔 이유를 따른다. 적힌 것이 없으면 로그아웃으로 본다 (만료 안내를 띄우지 않는다)
+  else if (had) ended = readEnd() ?? 'signed-out';
+}
 
 export const session = {
   /** 지금 로그인 상태 */
   get(): Session | null {
-    if (cache === undefined) cache = load();
-    return cache;
+    if (cache === undefined) adopt(load());
+    return cache ?? null;
+  },
+  /**
+   * 지금 쓸 수 있는 로그인 상태. 저장해 둔 만료 시각(refresh token 만료 · 세션 절대 만료)을 넘겼으면
+   * 서버에 묻지 않고 만료로 끝낸다.
+   */
+  live(now = Date.now()): Session | null {
+    const current = session.get();
+    if (!current || !sessionOver(current, now)) return current;
+    // 메모리의 값이 낡았을 수 있다: 다른 탭이 그사이 다시 로그인했거나 토큰을 바꿨어도 storage 이벤트는 늦게 온다.
+    // 저장소를 다시 읽어, 거기 있는 것이 여전히 그 만료된 세션일 때만 끝낸다 (다른 탭의 새 로그인을 지우지 않는다)
+    const latest = session.reload();
+    if (latest && !sessionOver(latest, now)) return latest;
+    if (latest) session.end('expired');
+    else if (ended !== 'expired' && readEnd() === null) {
+      // 저장소에 아무것도 없고 끝난 이유도 적혀 있지 않다(저장소를 못 쓰는 환경 등): 이 탭이 본 대로 만료다
+      ended = 'expired';
+      notify();
+    }
+    return null;
   },
   /** 저장소에서 다시 읽는다. 다른 탭이 토큰을 바꿨을 수 있을 때 쓴다 */
   reload(): Session | null {
+    const before = session.get();
     const next = load();
-    if (next?.refreshToken !== cache?.refreshToken || next?.user.userId !== cache?.user.userId) {
-      cache = next;
+    if (
+      next.stored?.refreshToken !== before?.refreshToken ||
+      next.stored?.user.userId !== before?.user.userId
+    ) {
+      adopt(next);
       notify();
     }
     return cache ?? null;
   },
   set(next: Session) {
     cache = next;
+    ended = null;
+    writeEnd(null);
     save(next);
     notify();
   },
@@ -104,8 +194,34 @@ export const session = {
     const current = session.get();
     if (current) session.set({ ...current, user });
   },
+  /**
+   * 로그인 상태를 끝낸다. 이유는 저장소에도 적어 다른 탭이 같은 이유로 따라오게 한다.
+   * 이미 로그인 상태가 아니면 아무것도 하지 않는다 (먼저 정해진 이유를 덮지 않는다).
+   */
+  end(reason: SessionEnd) {
+    if (!session.get()) return;
+    cache = null;
+    ended = reason;
+    writeEnd(reason); // 로그인 상태를 지우기 전에 적는다: 다른 탭은 지워진 것을 볼 때 이유를 읽는다
+    save(null);
+    notify();
+  },
+  /** 끝난 이유 가운데 아직 화면에 알리지 않은 것. 없으면 null */
+  ended(): SessionEnd | null {
+    session.get();
+    return ended;
+  },
+  /** 끝난 이유를 화면에 알렸다. 같은 안내를 다시 띄우지 않는다 */
+  noticed() {
+    if (ended === null) return;
+    ended = null;
+    notify();
+  },
+  /** 끝난 이유를 남기지 않고 처음 상태로 되돌린다 (테스트 정리) */
   clear() {
     cache = null;
+    ended = null;
+    writeEnd(null);
     save(null);
     notify();
   },
@@ -120,7 +236,7 @@ export const session = {
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
     if (e.key !== KEY && e.key !== null) return;
-    cache = load();
+    adopt(load());
     notify();
   });
 }
@@ -130,6 +246,15 @@ export function accessExpired(s: Session, now = Date.now()): boolean {
   return s.accessExpiresAt - SKEW_MS <= now;
 }
 
+/**
+ * 저장해 둔 만료 시각으로 보아 세션이 이미 끝났는가. refresh token 만료와 세션 절대 만료 가운데 이른 쪽을 본다.
+ * 만료 시각은 응답을 받은 때의 기기 시계로 정한 것이라 서버보다 이르지 않다. 그래도 시계가 바뀌었을 수 있어
+ * 여유(END_GRACE_MS)를 넘겼을 때만 그렇다고 본다. 그 전에는 서버에 물어 답(AUTH401_4)을 따른다.
+ */
+export function sessionOver(s: Session, now = Date.now()): boolean {
+  return Math.min(s.refreshExpiresAt, s.sessionExpiresAt ?? Infinity) + END_GRACE_MS <= now;
+}
+
 /** 백엔드가 준 유효 시간(초)으로 만료 시각을 정해 로그인 상태를 만든다 */
 export function sessionFrom(
   tokens: {
@@ -137,6 +262,8 @@ export function sessionFrom(
     accessTokenExpiresIn: number;
     refreshToken: string;
     refreshTokenExpiresIn: number;
+    /** 세션 절대 만료까지 남은 시간(초). 예전 백엔드는 주지 않는다 */
+    sessionExpiresIn?: number;
   },
   user: SessionUser,
   now = Date.now(),
@@ -146,6 +273,9 @@ export function sessionFrom(
     accessExpiresAt: now + tokens.accessTokenExpiresIn * 1000,
     refreshToken: tokens.refreshToken,
     refreshExpiresAt: now + tokens.refreshTokenExpiresIn * 1000,
+    ...(tokens.sessionExpiresIn === undefined
+      ? {}
+      : { sessionExpiresAt: now + tokens.sessionExpiresIn * 1000 }),
     user,
   };
 }
@@ -153,4 +283,9 @@ export function sessionFrom(
 /** 지금 로그인 상태. 로그인 · 로그아웃 · 토큰 교체 때 다시 그린다 */
 export function useSession(): Session | null {
   return useSyncExternalStore(session.subscribe, session.get, () => null);
+}
+
+/** 로그인 상태가 끝난 이유 (아직 화면에 알리지 않은 것). 끝나거나 알리고 나면 다시 그린다 */
+export function useSessionEnd(): SessionEnd | null {
+  return useSyncExternalStore(session.subscribe, session.ended, () => null);
 }

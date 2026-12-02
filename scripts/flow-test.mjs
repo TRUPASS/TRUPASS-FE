@@ -6,6 +6,7 @@
 //
 // Google 로그인과 백엔드(로그인 · 검색 API)는 진짜 대신 이 스크립트가 브라우저 안에서 응답한다 (scripts/flow/).
 // 브라우저가 없으면 먼저 `pnpm exec playwright install chromium` 을 한 번 실행한다.
+import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import * as vite from 'vite';
 import { createFakeBackend } from './flow/fake-backend.mjs';
@@ -22,6 +23,13 @@ const FLOW_ENV = {
 };
 const OUT_DIR = 'dist-flow';
 
+// 배포(vercel.json)가 모든 경로에 붙이는 응답 헤더. 미리보기 서버에도 똑같이 붙여 CSP 를 켠 채로 검사한다
+const DEPLOY_HEADERS = Object.fromEntries(
+  JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'))
+    .headers.filter((rule) => rule.source === '/(.*)')
+    .flatMap((rule) => rule.headers.map((h) => [h.key, h.value])),
+);
+
 // 빌드하고 미리보기 서버로 띄워 주소를 돌려준다
 async function startPreview(port = 4319) {
   Object.assign(process.env, FLOW_ENV);
@@ -30,7 +38,7 @@ async function startPreview(port = 4319) {
     const preview = await vite.preview({
       logLevel: 'error',
       build: { outDir: OUT_DIR },
-      preview: { port, strictPort: true, host: '127.0.0.1' },
+      preview: { port, strictPort: true, host: '127.0.0.1', headers: DEPLOY_HEADERS },
     });
     return { base: `http://127.0.0.1:${port}`, stop: () => preview.close() };
   } catch (error) {
@@ -61,6 +69,11 @@ const open = async (opts) => {
   );
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errs.push('PAGEERR ' + e.message));
+  // CSP 가 막은 것은 브라우저가 콘솔 에러로만 알린다. 하나라도 있으면 실패로 센다
+  page.on('console', (m) => {
+    if (m.type() === 'error' && m.text().includes('Content Security Policy'))
+      errs.push('CSP ' + m.text());
+  });
   return { ctx, page };
 };
 const D = { viewport: { width: 1440, height: 900 } };
@@ -854,7 +867,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   await go(
     page,
     (u) => u.pathname === '/',
-    () => page.click('.me-menu .me-it'),
+    () => page.click('.me-menu .me-it:has-text("로그아웃")'),
     '.lp-top',
   );
   await settle(backend.calls.length, 1);
@@ -867,7 +880,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     menu,
   );
 
-  // 다른 기기에서 폐기됐거나 14일이 지나 refresh token 도 쓸 수 없으면: 로그인이 풀린다
+  // 다른 기기에서 폐기돼 refresh token 도 쓸 수 없으면: 로그인이 풀린다
   await page.goto(url('/login'));
   await page.waitForSelector('.auth-gsi .fake-gsi', { timeout: 4000 }).catch(() => {});
   await go(page, '**/search', () => page.click('.auth-gsi .fake-gsi'), '.ask');

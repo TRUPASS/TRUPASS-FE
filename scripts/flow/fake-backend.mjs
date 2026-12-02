@@ -178,7 +178,8 @@ export function createFakeBackend() {
       accessToken,
       accessTokenExpiresIn: 1800,
       refreshToken,
-      refreshTokenExpiresIn: 1_209_600,
+      refreshTokenExpiresIn: 10_800,
+      sessionExpiresIn: 43_200,
     };
   };
   const me = (u) => ({
@@ -520,7 +521,7 @@ export function createFakeBackend() {
     expireAccessTokens() {
       access.clear();
     },
-    /** 내준 refresh token 을 모두 폐기한다 (14일이 지났거나 다른 기기에서 폐기된 것처럼) */
+    /** 내준 refresh token 을 모두 폐기한다 (다른 기기에서 폐기된 것처럼) */
     revokeAll() {
       for (const t of refresh.values()) t.revoked = true;
     },

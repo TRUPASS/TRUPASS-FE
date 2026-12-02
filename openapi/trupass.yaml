@@ -14,6 +14,7 @@ tags:
   - name: checkouts
   - name: searches
   - name: places
+  - name: passkeys
 paths:
   # 로그인 · 사용자: 백엔드(core)에 구현된 그대로 옮겼다 (AuthController, UserController).
   # 응답은 모두 공통 형식 {isSuccess, code, message, result} 이다. 백엔드처럼 응답 필드는 필수로 표시하지 않는다.
@@ -50,7 +51,7 @@ paths:
       tags: [auth]
       operationId: refresh
       summary: 토큰 재발급
-      description: refresh token 은 한 번만 쓸 수 있고, 새 토큰 쌍을 돌려준다. 이미 쓴 것을 다시 보내면 그 사용자의 refresh token 이 모두 폐기된다.
+      description: refresh token 은 한 번만 쓸 수 있고, 새 토큰 쌍을 돌려준다. 이미 쓴 것을 다시 보내면 그 사용자의 refresh token 이 모두 폐기된다. 세션이 만료됐으면(오래 쓰지 않았거나 세션 절대 만료가 지났거나 1분 안에 지난다) AUTH401_4 로 거절하고, 다시 로그인해야 한다.
       security: []
       requestBody:
         required: true
@@ -66,7 +67,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiResponseTokens'
         default:
-          description: AUTH401_3(refresh token 이 틀렸거나 만료됨)
+          description: 'AUTH401_3(모르는 · 폐기된 · 이미 쓴 refresh token) · AUTH401_4(세션 만료: 다시 로그인해야 한다)'
           content:
             application/json:
               schema:
@@ -106,6 +107,166 @@ paths:
                 $ref: '#/components/schemas/ApiResponseMe'
         default:
           description: COMMON401(토큰 없음) · COMMON401_1(토큰이 틀렸거나 만료됨) · USER404_1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  # 패스키 · 재확인(step-up): 민감한 요청(회원 탈퇴 · 결제수단 등록/삭제 · 패스키 추가/삭제) 전에 패스키로 본인을 다시 확인한다.
+  # 여섯 경로 모두 로그인이 필요하다. 재확인 · 패스키 에러는 401 을 쓰지 않는다 (401 이면 FE 가 토큰을 바꿔 같은 요청을 헤더째 다시 보낸다).
+  # 에러 코드(13개): PASSKEY400_1(challenge 없음 · 만료 · 이미 씀) · PASSKEY400_2(패스키 검증 실패) · PASSKEY403_1(등록된 패스키 없음)
+  #  · PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 유효하지 않음) · PASSKEY403_4(첫 패스키 등록에는 10분 이내의 검증된 로그인이 필요)
+  #  · PASSKEY403_5(등록 72시간이 안 된 패스키로는 먼저 등록된 패스키의 삭제를 승인할 수 없음)
+  #  · PASSKEY403_6(패스키가 없는 사용자의 탈퇴에는 10분 이내의 검증된 로그인이 필요. DELETE /users/me 에서만 나온다)
+  #  · PASSKEY404_1(패스키 없음) · PASSKEY409_1(이미 등록된 credential) · PASSKEY409_2(한도 10개)
+  #  · PASSKEY503_1(본인 확인 저장소를 쓸 수 없음) · PASSKEY503_2(서버에 패스키 설정이 없음)
+  /passkeys:
+    get:
+      tags: [passkeys]
+      operationId: listPasskeys
+      summary: 내 패스키 목록
+      description: >-
+        등록 순(passkeyId 오름차순)이다. 없으면 빈 배열이다.
+        낯선 패스키를 알아볼 수 있게 FE 가 등록 시각과 마지막 사용 시각을 날짜 · 시각까지 보여 준다.
+        서버에 패스키 설정이 없어도(PASSKEY503_2 상태) 이 조회는 동작한다.
+      responses:
+        '200':
+          description: 내 패스키들
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponsePasskeyList'
+        default:
+          description: 'COMMON401(토큰 없음) · COMMON401_1(토큰이 틀렸거나 만료됨) · USER404_1'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /passkeys/registration/options:
+    post:
+      tags: [passkeys]
+      operationId: requestPasskeyRegistrationOptions
+      summary: 패스키 등록 시작 — 브라우저에 넘길 생성 옵션
+      description: >-
+        본문은 없다. 패스키가 이미 있으면 재확인 토큰 헤더가 필요하다(action PASSKEY_REGISTER. 여기서 소모된다).
+        패스키가 0개면 헤더를 보지 않고, 지금 세션이 검증된 최근 로그인(10분 이내)인지 본다(아니면 PASSKEY403_4).
+        result.publicKey 를 고치지 않고 startRegistration({ optionsJSON }) 에 넘긴다. challenge 는 300초 동안 한 번만 쓸 수 있다.
+      parameters:
+        - $ref: '#/components/parameters/StepUpTokenOptional'
+      responses:
+        '200':
+          description: 생성 옵션
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponsePasskeyRegistrationOptions'
+        default:
+          description: 'PASSKEY409_2(한도 10개) · PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 유효하지 않음) · PASSKEY403_4(다시 로그인해야 첫 패스키를 등록할 수 있다) · PASSKEY503_1 · PASSKEY503_2 · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /passkeys/registration/verify:
+    post:
+      tags: [passkeys]
+      operationId: verifyPasskeyRegistration
+      summary: 패스키 등록 완료
+      description: >-
+        startRegistration() 이 돌려준 값을 가공하지 않고 credential 에 담아 보낸다. 재확인 헤더는 필요 없다(관문은 options 에서 통과했다).
+        verify 를 한 번 부르면 성공하든 실패하든 그 challenge 는 끝이다. 실패하면 options 부터 다시 한다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyCredentialBody'
+      responses:
+        '201':
+          description: 등록한 패스키 (목록 항목과 같은 모양)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponsePasskey'
+        default:
+          description: 'PASSKEY400_1(challenge 없음 · 만료 · 이미 씀) · PASSKEY400_2(패스키 검증 실패 · 필드 누락) · PASSKEY409_1(이미 등록된 패스키) · PASSKEY409_2(한도 10개) · PASSKEY503_1 · PASSKEY503_2 · COMMON400_1(credential 없음) · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /passkeys/{passkeyId}:
+    delete:
+      tags: [passkeys]
+      operationId: deletePasskey
+      summary: 패스키 삭제
+      description: >-
+        재확인 토큰 헤더가 필요하다(action PASSKEY_DELETE, targetId 는 passkeyId 의 십진 표기). 마지막 패스키도 지울 수 있다.
+        삭제된 패스키로 받아 둔 재확인 토큰은 그 순간부터 쓸 수 없다(PASSKEY403_3).
+      parameters:
+        - $ref: '#/components/parameters/PasskeyId'
+        - $ref: '#/components/parameters/StepUpToken'
+      responses:
+        '200':
+          description: 삭제했다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseVoid'
+        default:
+          description: 'PASSKEY403_1(등록된 패스키 없음) · PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 유효하지 않음) · PASSKEY404_1(없거나 내 패스키가 아님) · PASSKEY503_1 · PASSKEY503_2 · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /step-up/options:
+    post:
+      tags: [passkeys]
+      operationId: requestStepUpOptions
+      summary: 재확인 시작 — 브라우저에 넘길 인증 옵션
+      description: >-
+        result.publicKey 를 고치지 않고 startAuthentication({ optionsJSON }) 에 넘긴다.
+        allowCredentials 는 이 사용자의 패스키 전부다. action 이 PASSKEY_DELETE 면 그 삭제를 승인할 수 있는 패스키만 담는다
+        (삭제 대상 자신 · 대상보다 먼저 등록된 패스키 · 등록한 지 72시간이 지난 패스키).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StepUpOptionsBody'
+      responses:
+        '200':
+          description: 인증 옵션
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseStepUpOptions'
+        default:
+          description: 'PASSKEY403_1(등록된 패스키 없음) · PASSKEY404_1(삭제할 패스키가 없거나 내 것이 아님) · PASSKEY503_1 · PASSKEY503_2 · COMMON400 · COMMON400_1(action 누락 · 모르는 값 · targetId 규칙 위반) · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /step-up/verify:
+    post:
+      tags: [passkeys]
+      operationId: verifyStepUp
+      summary: 재확인 완료 — 재확인 토큰 발급
+      description: >-
+        startAuthentication() 이 돌려준 값을 가공하지 않고 credential 에 담아 보낸다.
+        받은 stepUpToken 을 민감한 요청의 X-Step-Up-Token 헤더에 붙인다. 수명은 300초이고 한 번만 쓸 수 있다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyCredentialBody'
+      responses:
+        '200':
+          description: 재확인 토큰
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseStepUpToken'
+        default:
+          description: 'PASSKEY400_1(challenge 없음 · 만료 · 이미 씀) · PASSKEY400_2(패스키 검증 실패 · 필드 누락) · PASSKEY403_5(이 패스키로는 그 삭제를 승인할 수 없다) · PASSKEY404_1(그사이 삭제할 패스키가 사라짐) · PASSKEY503_1 · PASSKEY503_2 · COMMON400_1 · 401'
           content:
             application/json:
               schema:
@@ -511,6 +672,34 @@ components:
       schema:
         type: integer
         format: int32
+    PasskeyId:
+      name: passkeyId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    StepUpToken:
+      name: X-Step-Up-Token
+      in: header
+      required: true
+      description: >-
+        재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다).
+        사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다.
+        민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId})도 같은 헤더를 요구하고
+        PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다.
+        DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{43}$'
+    StepUpTokenOptional:
+      name: X-Step-Up-Token
+      in: header
+      required: false
+      description: 재확인 토큰. 패스키가 이미 1개 이상일 때만 필요하다(StepUpToken 과 같은 값).
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{43}$'
   schemas:
     GoogleLogin:
       type: object
@@ -543,13 +732,17 @@ components:
         accessTokenExpiresIn:
           type: integer
           format: int64
-          description: access token 유효 시간(초)
+          description: access token 이 만료될 때까지 남은 시간(초). 세션 끝을 넘지 않는다(최소 1)
         refreshToken:
           type: string
         refreshTokenExpiresIn:
           type: integer
           format: int64
-          description: refresh token 유효 시간(초)
+          description: refresh token 이 만료될 때까지 남은 시간(초). 쓰지 않고 둘 수 있는 한도와 세션 남은 시간 가운데 짧은 쪽
+        sessionExpiresIn:
+          type: integer
+          format: int64
+          description: 세션 절대 만료까지 남은 시간(초). 토큰을 바꿔도 늘지 않고, 지나면 다시 로그인해야 한다
     Me:
       type: object
       properties:
@@ -633,6 +826,161 @@ components:
         result:
           type: object
           additionalProperties: true
+    Passkey:
+      type: object
+      required: [passkeyId, createdAt, lastUsedAt, transports, backedUp]
+      properties:
+        passkeyId:
+          type: integer
+          format: int64
+          example: 12
+        createdAt:
+          type: string
+          format: date-time
+          description: 등록 시각
+          example: '2026-12-02T03:04:05Z'
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 마지막으로 재확인에 쓴 시각. 아직 쓰지 않았으면 null (키는 항상 있다)
+        transports:
+          type: array
+          description: usb · nfc · ble · smart-card · hybrid · internal 의 부분집합. 모르면 빈 배열이다
+          items:
+            type: string
+          example: [internal, hybrid]
+        backedUp:
+          type: boolean
+          description: 다른 기기와 동기화되는 패스키인가
+    PasskeyList:
+      type: object
+      required: [passkeys]
+      properties:
+        passkeys:
+          type: array
+          items:
+            $ref: '#/components/schemas/Passkey'
+    PasskeyRegistrationOptions:
+      type: object
+      required: [publicKey, expiresIn]
+      properties:
+        publicKey:
+          type: object
+          description: PublicKeyCredentialCreationOptionsJSON. 값이 없는 선택 필드는 키가 빠진다(null 을 내지 않는다). FE 는 고치지 않고 브라우저에 넘긴다
+          additionalProperties: true
+        expiresIn:
+          type: integer
+          format: int32
+          description: challenge 가 만료될 때까지 남은 시간(초)
+          example: 300
+    PasskeyCredentialBody:
+      type: object
+      required: [credential]
+      properties:
+        credential:
+          type: object
+          description: startRegistration() · startAuthentication() 이 돌려준 값 그대로 (이진 값은 패딩 없는 base64url 문자열)
+          additionalProperties: true
+    StepUpAction:
+      type: string
+      description: >-
+        재확인이 보호하는 동작. USER_WITHDRAW(회원 탈퇴) · PAYMENT_METHOD_REGISTER(결제수단 등록) · PAYMENT_METHOD_DELETE(결제수단 삭제)
+        · PASSKEY_REGISTER(패스키 추가) · PASSKEY_DELETE(패스키 삭제)
+      enum:
+        [USER_WITHDRAW, PAYMENT_METHOD_REGISTER, PAYMENT_METHOD_DELETE, PASSKEY_REGISTER, PASSKEY_DELETE]
+    StepUpOptionsBody:
+      type: object
+      required: [action]
+      properties:
+        action:
+          $ref: '#/components/schemas/StepUpAction'
+        targetId:
+          type: string
+          nullable: true
+          pattern: '^[1-9][0-9]{0,18}$'
+          description: 대상의 id(십진 표기). PAYMENT_METHOD_DELETE · PASSKEY_DELETE 에만 넣는다. 그 밖의 action 에 넣거나, 이 둘에 빼면 400 이다
+          example: '42'
+    StepUpOptions:
+      type: object
+      required: [publicKey, expiresIn]
+      properties:
+        publicKey:
+          type: object
+          description: PublicKeyCredentialRequestOptionsJSON. FE 는 고치지 않고 브라우저에 넘긴다
+          additionalProperties: true
+        expiresIn:
+          type: integer
+          format: int32
+          description: challenge 가 만료될 때까지 남은 시간(초)
+          example: 300
+    StepUpToken:
+      type: object
+      required: [stepUpToken, expiresIn]
+      properties:
+        stepUpToken:
+          type: string
+          description: X-Step-Up-Token 헤더에 붙일 값(43자). FE 는 불투명 문자열로 다루고 저장하지 않는다
+        expiresIn:
+          type: integer
+          format: int32
+          description: 토큰이 만료될 때까지 남은 시간(초)
+          example: 300
+    ApiResponsePasskeyList:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/PasskeyList'
+    ApiResponsePasskey:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/Passkey'
+    ApiResponsePasskeyRegistrationOptions:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/PasskeyRegistrationOptions'
+    ApiResponseStepUpOptions:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/StepUpOptions'
+    ApiResponseStepUpToken:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/StepUpToken'
     CreateSearchBody:
       type: object
       required: [flightSentence, staySentence, experienceSentence]
@@ -1797,6 +2145,14 @@ components:
           type: string
           nullable: true
           description: 사진이 실린 문서 주소(http · https). 없으면 null
+        photoSource:
+          type: string
+          nullable: true
+          description: 사진 출처. IMAGE_SEARCH(카카오 이미지 검색) · GOOGLE_MAPS(Google 지도의 장소 사진). GOOGLE_MAPS 면 photoUrl 은 Google 사진 주소(잠깐만 유효), photoThumbnailUrl 은 null, photoPageUrl 은 Google 지도의 그 사진 주소이고, 화면은 사진 옆에 "Google Maps" 출처를 표시해야 한다. 사진이 없으면 null
+        photoAuthor:
+          type: string
+          nullable: true
+          description: Google 지도 사진을 올린 사람 이름. 없거나 다른 출처의 사진이면 null
         reviews:
           type: array
           description: 웹 검색으로 찾은 후기(표시 전용). 없으면 빈 배열

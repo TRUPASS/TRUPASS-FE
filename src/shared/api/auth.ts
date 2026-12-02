@@ -34,7 +34,7 @@ export async function fetchMe(): Promise<SessionUser> {
  */
 export async function logout(): Promise<void> {
   const current = session.get();
-  session.clear();
+  session.end('signed-out'); // 직접 끝냈다: 이 탭에도 다른 탭에도 만료 안내를 띄우지 않는다
   if (!current) return;
   try {
     await apiClient.POST('/auth/logout', { body: { refreshToken: current.refreshToken } });

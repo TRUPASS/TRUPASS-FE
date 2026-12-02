@@ -8,6 +8,8 @@ export interface Tokens {
   accessTokenExpiresIn: number;
   refreshToken: string;
   refreshTokenExpiresIn: number;
+  /** 세션 절대 만료까지 남은 시간(초). 예전 백엔드는 주지 않는다 */
+  sessionExpiresIn?: number;
 }
 
 export interface Login {
@@ -26,7 +28,10 @@ export function parseTokens(v: unknown): Tokens | null {
   const { accessToken, accessTokenExpiresIn, refreshToken, refreshTokenExpiresIn } = v;
   if (!isText(accessToken) || !isText(refreshToken)) return null;
   if (!isSeconds(accessTokenExpiresIn) || !isSeconds(refreshTokenExpiresIn)) return null;
-  return { accessToken, accessTokenExpiresIn, refreshToken, refreshTokenExpiresIn };
+  const tokens: Tokens = { accessToken, accessTokenExpiresIn, refreshToken, refreshTokenExpiresIn };
+  // 없거나 읽을 수 없으면 뺀다. 그때는 refresh token 만료만으로 세션 끝을 안다
+  if (isSeconds(v.sessionExpiresIn)) tokens.sessionExpiresIn = v.sessionExpiresIn;
+  return tokens;
 }
 
 export function parseLogin(v: unknown): Login | null {

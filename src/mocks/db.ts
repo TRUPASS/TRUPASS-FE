@@ -70,6 +70,102 @@ function saveSearches(list: MockSearch[]) {
 
 const allSearches = () => (searches ??= loadSearches());
 
+/** 등록한 패스키. 공개키는 두지 않는다 (Mock 은 서명을 검증하지 않는다) */
+export interface MockPasskey {
+  passkeyId: number;
+  userId: number;
+  /** 인증기가 준 credential id (패딩 없는 base64url) */
+  credentialId: string;
+  transports: string[];
+  createdAt: string;
+  lastUsedAt: string | null;
+  backedUp: boolean;
+}
+
+/** 진행 중인 challenge 의 종류. 사용자당 종류별로 하나만 둔다 */
+export type MockChallengeKind = 'registration' | 'step-up';
+
+/** 진행 중인 challenge. 재확인이면 무엇을 하려는지(action · targetId)도 함께 둔다 */
+export interface MockChallenge {
+  challenge: string;
+  /** 만료 시각 (ms) */
+  expiresAt: number;
+  action?: string;
+  targetId?: string;
+}
+
+/** 재확인 토큰이 묶인 것. 한 번만 쓸 수 있다 */
+export interface MockStepUpGrant {
+  userId: number;
+  action: string;
+  targetId?: string;
+  /** 인증에 쓴 패스키 */
+  passkeyId: number;
+  /** 만료 시각 (ms) */
+  expiresAt: number;
+}
+
+// 패스키도 가입한 사람처럼 새로고침해도 남도록 localStorage 에 둔다
+const PASSKEYS_KEY = 'tp.mock.passkeys';
+let passkeys: MockPasskey[] | null = null;
+
+function loadPasskeys(): MockPasskey[] {
+  try {
+    const raw = localStorage.getItem(PASSKEYS_KEY);
+    return raw ? (JSON.parse(raw) as MockPasskey[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function savePasskeys(list: MockPasskey[]) {
+  try {
+    localStorage.setItem(PASSKEYS_KEY, JSON.stringify(list));
+  } catch {
+    // 저장소를 쓸 수 없으면 이 탭에서만 기억한다
+  }
+}
+
+const allPasskeys = () => (passkeys ??= loadPasskeys());
+
+// 패스키 번호는 지운 뒤에도 다시 쓰지 않는다 (백엔드의 IDENTITY 와 같다). 마지막으로 붙인 번호를 목록과 따로 둔다:
+// 지운 패스키로 받아 둔 재확인 토큰이나 그 번호를 지우겠다고 받은 토큰이, 나중에 등록한 패스키에 통하면 안 된다
+const PASSKEY_SEQ_KEY = 'tp.mock.passkeys.seq';
+let passkeySeq: number | null = null;
+
+function loadPasskeySeq(): number {
+  try {
+    const saved = Number(localStorage.getItem(PASSKEY_SEQ_KEY));
+    return Number.isSafeInteger(saved) && saved > 0 ? saved : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function savePasskeySeq(seq: number) {
+  try {
+    localStorage.setItem(PASSKEY_SEQ_KEY, String(seq));
+  } catch {
+    // 저장소를 쓸 수 없으면 이 탭에서만 기억한다
+  }
+}
+
+/** 다음 패스키 번호. 지금까지 붙인 가장 큰 번호(저장된 값과 남아 있는 목록 가운데 큰 쪽)의 다음이다 */
+function nextPasskeyId(list: MockPasskey[]): number {
+  const last = list.reduce(
+    (max, p) => Math.max(max, p.passkeyId),
+    (passkeySeq ??= loadPasskeySeq()),
+  );
+  passkeySeq = last + 1;
+  savePasskeySeq(passkeySeq);
+  return passkeySeq;
+}
+
+// 진행 중인 challenge("종류.userId")와 재확인 토큰은 탭 메모리에만 둔다 (둘 다 5분짜리다)
+const challenges = new Map<string, MockChallenge>();
+const challengeKey = (kind: MockChallengeKind, userId: number) => `${kind}.${userId}`;
+const stepUpGrants = new Map<string, MockStepUpGrant>();
+
 // 장소 추천: 검색 한 버전("searchId.versionNo")마다 가장 최근 추천 하나. 탭 메모리에만 둔다
 const places = new Map<string, MockPlaces>();
 const placesKey = (searchId: number, versionNo: number) => `${searchId}.${versionNo}`;
@@ -183,6 +279,77 @@ export const mockDb = {
     places.set(placesKey(searchId, versionNo), saved);
     return saved;
   },
+  /** 한 사람의 패스키들 (등록 순) */
+  passkeysOf(userId: number): MockPasskey[] {
+    return allPasskeys()
+      .filter((p) => p.userId === userId)
+      .sort((a, b) => a.passkeyId - b.passkeyId);
+  },
+  findPasskey(passkeyId: number) {
+    return allPasskeys().find((p) => p.passkeyId === passkeyId);
+  },
+  /** credential id 로 찾는다 (누구의 것이든) */
+  findPasskeyByCredential(credentialId: string) {
+    return allPasskeys().find((p) => p.credentialId === credentialId);
+  },
+  /** 패스키를 등록한다. 번호는 1부터 차례로 붙고, 지운 패스키의 번호는 다시 쓰지 않는다 */
+  addPasskey(
+    passkey: Pick<MockPasskey, 'userId' | 'credentialId' | 'transports' | 'backedUp'>,
+  ): MockPasskey {
+    const list = allPasskeys();
+    const created: MockPasskey = {
+      passkeyId: nextPasskeyId(list),
+      createdAt: new Date().toISOString(),
+      lastUsedAt: null,
+      ...passkey,
+    };
+    list.push(created);
+    savePasskeys(list);
+    return created;
+  },
+  /** 재확인에 쓴 시각을 남긴다 */
+  touchPasskey(passkeyId: number) {
+    const list = allPasskeys();
+    const found = list.find((p) => p.passkeyId === passkeyId);
+    if (!found) return;
+    found.lastUsedAt = new Date().toISOString();
+    savePasskeys(list);
+  },
+  /** 패스키를 지운다. 그 사람이 진행 중이던 challenge 도 버린다 */
+  deletePasskey(passkeyId: number) {
+    const list = allPasskeys();
+    const i = list.findIndex((p) => p.passkeyId === passkeyId);
+    if (i < 0) return;
+    const [removed] = list.splice(i, 1);
+    savePasskeys(list);
+    if (!removed) return;
+    challenges.delete(challengeKey('registration', removed.userId));
+    challenges.delete(challengeKey('step-up', removed.userId));
+  },
+  /** challenge 를 새로 둔다. 같은 종류의 이전 것은 무효가 된다 */
+  saveChallenge(kind: MockChallengeKind, userId: number, challenge: MockChallenge) {
+    challenges.set(challengeKey(kind, userId), challenge);
+  },
+  /** challenge 를 꺼내며 지운다 (한 번만 쓸 수 있다) */
+  takeChallenge(kind: MockChallengeKind, userId: number): MockChallenge | undefined {
+    const key = challengeKey(kind, userId);
+    const found = challenges.get(key);
+    challenges.delete(key);
+    return found;
+  },
+  saveStepUpGrant(token: string, grant: MockStepUpGrant) {
+    stepUpGrants.set(token, grant);
+  },
+  /** 재확인 토큰을 꺼내며 지운다 (한 번만 쓸 수 있다) */
+  takeStepUpGrant(token: string): MockStepUpGrant | undefined {
+    const found = stepUpGrants.get(token);
+    stepUpGrants.delete(token);
+    return found;
+  },
+  /** 이미 쓴(폐기된) refresh token 인가 */
+  refreshTokenUsed(token: string): boolean {
+    return usedRefreshTokens.has(token);
+  },
   /** refresh token 을 한 번 쓴다. 이미 쓴 것이면 false */
   useRefreshToken(token: string): boolean {
     if (usedRefreshTokens.has(token)) return false;
@@ -198,8 +365,14 @@ export function resetMockDb() {
   users = null;
   searches = null;
   places.clear();
+  passkeys = null;
+  passkeySeq = null;
+  challenges.clear();
+  stepUpGrants.clear();
   try {
     localStorage.removeItem(USERS_KEY);
+    localStorage.removeItem(PASSKEYS_KEY);
+    localStorage.removeItem(PASSKEY_SEQ_KEY);
     sessionStorage.removeItem(SEARCHES_KEY);
   } catch {
     // 저장소가 없는 환경
