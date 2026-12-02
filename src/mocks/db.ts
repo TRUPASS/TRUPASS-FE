@@ -183,6 +183,10 @@ export const mockDb = {
     places.set(placesKey(searchId, versionNo), saved);
     return saved;
   },
+  /** 이미 쓴(폐기된) refresh token 인가 */
+  refreshTokenUsed(token: string): boolean {
+    return usedRefreshTokens.has(token);
+  },
   /** refresh token 을 한 번 쓴다. 이미 쓴 것이면 false */
   useRefreshToken(token: string): boolean {
     if (usedRefreshTokens.has(token)) return false;

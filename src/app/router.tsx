@@ -1,4 +1,5 @@
-import { createBrowserRouter } from 'react-router';
+import { createBrowserRouter, type RouteObject } from 'react-router';
+import { SessionEndGate } from '@/features/auth/SessionEndGate';
 import { ApprovalPage } from '@/pages/ApprovalPage';
 import { ChatPage } from '@/pages/ChatPage';
 import { CheckoutPage } from '@/pages/CheckoutPage';
@@ -26,11 +27,16 @@ import { routes } from './routes';
 
 forgetScrollOnFreshVisit();
 
+// 세션이 끝났을 때 로그인 화면으로 보내는 일은 바깥 틀(둘 중 하나) 안쪽에서 한다: 틀은 그대로 두고 화면만 바꾼다
+const gated = (children: RouteObject[]): RouteObject[] => [
+  { element: <SessionEndGate />, children },
+];
+
 export const router = createBrowserRouter([
   // 디자인된 화면: 랜딩부터 결제 완료 · 내 여행까지. 지금은 예시 데이터(shared/sample)로 채워져 있다.
   {
     element: <DesignLayout />,
-    children: [
+    children: gated([
       { path: routes.landing, element: <LandingPage /> },
       { path: routes.login, element: <LoginPage /> },
       { path: routes.signup, element: <SignupPage /> },
@@ -44,12 +50,12 @@ export const router = createBrowserRouter([
       { path: routes.complete, element: <CompletePage /> },
       { path: routes.trips, element: <TripsPage /> },
       { path: routes.styleguide, element: <StyleGuidePage /> },
-    ],
+    ]),
   },
   // API 연동 뼈대: Mock API 로 요청 → 패키지 → 승인 → 진행 상태가 이어진다. 위 화면에 API 를 붙이면서 하나씩 합친다.
   {
     element: <RootLayout />,
-    children: [
+    children: gated([
       { path: routes.chat, element: <ChatPage /> },
       { path: routes.packages, element: <PackagesPage /> },
       { path: routes.approval, element: <ApprovalPage /> },
@@ -57,6 +63,6 @@ export const router = createBrowserRouter([
       { path: routes.paymentSuccess, element: <PaymentSuccessPage /> },
       { path: routes.paymentFail, element: <PaymentFailPage /> },
       { path: '*', element: <NotFoundPage /> },
-    ],
+    ]),
   },
 ]);

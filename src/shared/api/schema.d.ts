@@ -35,7 +35,7 @@ export interface paths {
         put?: never;
         /**
          * 토큰 재발급
-         * @description refresh token 은 한 번만 쓸 수 있고, 새 토큰 쌍을 돌려준다. 이미 쓴 것을 다시 보내면 그 사용자의 refresh token 이 모두 폐기된다.
+         * @description refresh token 은 한 번만 쓸 수 있고, 새 토큰 쌍을 돌려준다. 이미 쓴 것을 다시 보내면 그 사용자의 refresh token 이 모두 폐기된다. 세션이 만료됐으면(오래 쓰지 않았거나 세션 절대 만료가 지났거나 1분 안에 지난다) AUTH401_4 로 거절하고, 다시 로그인해야 한다.
          */
         post: operations["refresh"];
         delete?: never;
@@ -359,15 +359,20 @@ export interface components {
             accessToken?: string;
             /**
              * Format: int64
-             * @description access token 유효 시간(초)
+             * @description access token 이 만료될 때까지 남은 시간(초). 세션 끝을 넘지 않는다(최소 1)
              */
             accessTokenExpiresIn?: number;
             refreshToken?: string;
             /**
              * Format: int64
-             * @description refresh token 유효 시간(초)
+             * @description refresh token 이 만료될 때까지 남은 시간(초). 쓰지 않고 둘 수 있는 한도와 세션 남은 시간 가운데 짧은 쪽
              */
             refreshTokenExpiresIn?: number;
+            /**
+             * Format: int64
+             * @description 세션 절대 만료까지 남은 시간(초). 토큰을 바꿔도 늘지 않고, 지나면 다시 로그인해야 한다
+             */
+            sessionExpiresIn?: number;
         };
         Me: {
             /** Format: int64 */
@@ -1369,7 +1374,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponseTokens"];
                 };
             };
-            /** @description AUTH401_3(refresh token 이 틀렸거나 만료됨) */
+            /** @description AUTH401_3(모르는 · 폐기된 · 이미 쓴 refresh token) · AUTH401_4(세션 만료: 다시 로그인해야 한다) */
             default: {
                 headers: {
                     [name: string]: unknown;

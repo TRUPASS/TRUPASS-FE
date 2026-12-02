@@ -2,7 +2,15 @@ import { delay, http, HttpResponse, type JsonBodyType } from 'msw';
 import type { Schemas } from '@/shared/api/client';
 import { MOCK_SCENARIO_PARAM } from '@/shared/api/client';
 import { mockDb, type MockUser } from './db';
-import { ACCESS_TTL_S, REFRESH_TTL_S, accountFromIdToken, failure, ok } from './fixtures/auth';
+import {
+  ACCESS_TTL_S,
+  REFRESH_TTL_S,
+  ROTATE_MIN_S,
+  SESSION_TTL_S,
+  accountFromIdToken,
+  failure,
+  ok,
+} from './fixtures/auth';
 import { buildCheckoutSnapshot, parseMockScenario, type MockScenario } from './fixtures/checkout';
 import { packageOptionsFixture } from './fixtures/packages';
 import { selectionError, type MockSelection } from './fixtures/offers';
@@ -27,18 +35,37 @@ function scenarioFrom(request: Request): MockScenario | undefined {
   return parseMockScenario(new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM));
 }
 
-// Mock 토큰은 사용자와 만료 시각을 그대로 담는다 (서버 쪽 저장 없이 검사할 수 있게)
+// Mock 토큰은 사용자와 만료 시각을 그대로 담는다 (서버 쪽 저장 없이 검사할 수 있게).
+// refresh token 에는 세션이 끝나는 시각도 담는다: 토큰을 바꿔도 세션 끝은 미뤄지지 않는다
 let tokenSeq = 0;
-function issueTokens(user: MockUser) {
+function issueTokens(user: MockUser, sessionEndsAt = Date.now() + SESSION_TTL_S * 1000) {
   const now = Date.now();
   tokenSeq += 1;
+  // 백엔드처럼 남은 시간은 세션 끝을 넘지 않는다 (access token 은 최소 1초)
+  const sessionExpiresIn = Math.max(0, Math.floor((sessionEndsAt - now) / 1000));
+  const accessTokenExpiresIn = Math.max(1, Math.min(ACCESS_TTL_S, sessionExpiresIn));
+  const refreshTokenExpiresIn = Math.min(REFRESH_TTL_S, sessionExpiresIn);
   return {
     tokenType: 'Bearer',
-    accessToken: `mock-access.${user.userId}.${now + ACCESS_TTL_S * 1000}.${tokenSeq}`,
-    accessTokenExpiresIn: ACCESS_TTL_S,
-    refreshToken: `mock-refresh.${user.userId}.${now + REFRESH_TTL_S * 1000}.${tokenSeq}`,
-    refreshTokenExpiresIn: REFRESH_TTL_S,
+    accessToken: `mock-access.${user.userId}.${now + accessTokenExpiresIn * 1000}.${tokenSeq}`,
+    accessTokenExpiresIn,
+    refreshToken: `mock-refresh.${user.userId}.${now + refreshTokenExpiresIn * 1000}.${tokenSeq}.${sessionEndsAt}`,
+    refreshTokenExpiresIn,
+    sessionExpiresIn,
   };
+}
+
+/**
+ * 'mock-refresh.<userId>.<만료>.<번호>.<세션 끝>' 을 읽는다. 형식이 틀렸으면 null. 만료됐는지는 부르는 쪽이 본다
+ * (만료와 폐기는 에러 코드가 다르다). 세션 끝이 없는 토큰은 토큰 만료를 세션 끝으로 본다.
+ */
+function readRefreshToken(token: string) {
+  const [prefix, userId, expiresAt, , sessionEndsAt] = token.split('.');
+  const id = Number(userId);
+  const until = Number(expiresAt);
+  if (prefix !== 'mock-refresh' || !Number.isInteger(id) || !Number.isFinite(until)) return null;
+  const ends = Number(sessionEndsAt ?? expiresAt);
+  return { userId: id, expiresAt: until, sessionEndsAt: Number.isFinite(ends) ? ends : until };
 }
 
 /** 'mock-access.<userId>.<만료>.<번호>' 을 읽는다. 형식이 틀렸거나 만료됐으면 null */
@@ -179,12 +206,20 @@ export function createHandlers({
     http.post(api('/auth/refresh'), async ({ request }) => {
       const body = (await request.json().catch(() => null)) as { refreshToken?: string } | null;
       const token = body?.refreshToken ?? '';
-      const userId = readToken(token, 'refresh');
-      const user = userId === null ? undefined : mockDb.findUser(userId);
-      if (!user || !mockDb.useRefreshToken(token)) {
-        return json(failure('AUTH401_3', 'refresh token이 올바르지 않거나 만료됐습니다.'), 401);
+      const read = readRefreshToken(token);
+      const user = read ? mockDb.findUser(read.userId) : undefined;
+      // 모르는 토큰이거나 이미 쓴(폐기된) 토큰. 백엔드처럼 만료보다 먼저 본다
+      if (!read || !user || mockDb.refreshTokenUsed(token)) {
+        return json(failure('AUTH401_3', 'refresh token이 올바르지 않습니다.'), 401);
       }
-      return json(ok(issueTokens(user)));
+      // 세션 만료: 오래 쓰지 않아 토큰이 만료됐거나, 세션 절대 만료가 지났거나 곧 지난다.
+      // 만료로 거절한 토큰은 쓴 것으로 치지 않는다 (다시 보내도 같은 답이다)
+      const now = Date.now();
+      if (read.expiresAt <= now || read.sessionEndsAt - now < ROTATE_MIN_S * 1000) {
+        return json(failure('AUTH401_4', '세션이 만료되었습니다. 다시 로그인해 주세요.'), 401);
+      }
+      mockDb.useRefreshToken(token);
+      return json(ok(issueTokens(user, read.sessionEndsAt)));
     }),
 
     http.post(api('/auth/logout'), async ({ request }) => {

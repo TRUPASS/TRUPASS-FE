@@ -187,12 +187,13 @@ Mock 시나리오는 URL 쿼리로 바꿀 수 있습니다.
 - 상단 · 푸터의 로그인 버튼은 `/login` 으로 이동합니다. 이전 조건이 남아 있어도 일반 안내를 보여 주고, 로그인 후 새 검색 입력 화면으로 갑니다.
 - 랜딩의 질문 작성을 마치면 `/login?from=search` 로 이동합니다. 입력한 조건을 보여 주고, 로그인 후 바로 검색합니다. 신규 가입은 회원 정보 입력 화면에도 이 경로를 전달합니다.
 - 검색 경로로 들어와도 저장된 조건이 없으면 일반 로그인 흐름을 사용합니다.
+- 세션이 끝나 로그인 화면으로 왔으면(`/login?returnTo=…`) 이유를 한 줄로 알리고, 로그인 후 보던 화면으로 돌아갑니다(아래 [토큰과 로그인 상태](#토큰과-로그인-상태)).
 
 ```
 로그인 화면 ── Google 로그인 버튼(Google Identity Services) ──▶ ID 토큰
-            ── POST /auth/google {idToken} ──▶ access token(30분) + refresh token(14일) + user + newUser
+            ── POST /auth/google {idToken} ──▶ access token(30분) + refresh token(쓰지 않으면 3시간) + 세션 끝(로그인한 때부터 12시간) + user + newUser
 newUser = true  → 회원 정보 입력(/signup) → 검색
-newUser = false → 랜딩에서 적어 둔 문장이 있으면 그 문장으로 검색 시작(/search?start=1), 없으면 새 검색(/search)
+newUser = false → 돌아갈 경로(returnTo)가 있으면 그 화면, 랜딩에서 적어 둔 문장이 있으면 그 문장으로 검색 시작(/search?start=1), 없으면 새 검색(/search)
 ```
 
 ### 로그인 방식 (환경 변수로 정해진다)
@@ -237,9 +238,20 @@ TRUPASS 용 OAuth 2.0 클라이언트(웹 애플리케이션)는 발급되어 �
 - API 호출(`apiClient`)은 `Authorization: Bearer {accessToken}` 을 자동으로 붙입니다 (`src/shared/auth/authFetch.ts`).
   access token 이 만료되면(또는 401 을 받으면) `POST /auth/refresh` 로 새 쌍을 받아 같은 요청을 한 번 더 보냅니다.
   refresh token 은 한 번만 쓸 수 있어서(다시 쓰면 백엔드가 그 사람의 토큰을 모두 폐기한다) 동시에 여러 요청이 만료돼도 한 번만 바꾸고, 다른 탭과는 Web Locks 로 차례를 맞춥니다.
-- refresh token 까지 거절되면 로그인 상태를 지웁니다. 앱을 열 때 `GET /users/me` 로 로그인이 유효한지 확인하고 이름 · 사진을 최신으로 맞춥니다 (`src/app/SessionSync.tsx`).
+- 세션에는 끝이 있습니다. 토큰을 쓰지 않은 채 refresh token 수명이 지나거나, 토큰을 바꿔 왔어도 로그인한 때부터 정해진 시간(`sessionExpiresIn`, 세션 끝까지 남은 초)이 지나면 다시 로그인해야 합니다.
+  `sessionExpiresIn` 은 로그인 · 토큰 재발급 응답에서 받아 끝나는 시각으로 저장합니다. 이 값을 주지 않는 백엔드나 예전에 저장한 값에는 없을 수 있고, 그때는 refresh token 만료 시각만 봅니다.
+- 로그인 상태가 끝난 이유를 구분합니다 (`SessionEnd`).
+  - `expired` — `POST /auth/refresh` 가 401 `AUTH401_4` 로 답했거나, 저장해 둔 끝 시각이 1분 넘게 지났을 때(요청을 보내지 않고 끝낸다. 1분 안쪽은 시계 오차일 수 있어 서버에 묻는다).
+  - `revoked` — 그 밖의 401 (`AUTH401_3`: 모르는 · 폐기된 · 이미 쓴 refresh token).
+  - `signed-out` — 직접 로그아웃했거나 다른 탭에서 로그아웃했을 때.
+  - 네트워크 오류나 5xx 로 토큰을 바꾸지 못한 것은 끝난 것이 아니라서 로그인 상태를 그대로 둡니다.
+- 이유는 `tp.auth` 를 지우기 전에 `localStorage` 의 `tp.auth.end` 에 적어 두어 다른 탭도 같은 이유로 끝납니다.
+- `expired` · `revoked` 로 끝났고 보던 화면이 로그인해야 내용이 나오는 화면(주소에 검색 번호가 있는 검색 중 · 결과 · 장소)이면 `/login?returnTo=<보던 경로>` 로 보냅니다 (`src/features/auth/SessionEndGate.tsx`, 두 레이아웃 안쪽에 둔다).
+  로그인 화면은 이유를 한 줄로 한 번만 알리고(새로고침하거나 다시 열면 뜨지 않는다), 로그인하면 보던 경로로 돌아갑니다. 랜딩처럼 로그인 없이 보는 화면에서는 내보내지 않고, 다음에 로그인 화면을 열 때 알립니다. 로그아웃(`signed-out`)에는 안내가 없습니다.
+  `returnTo` 는 앱 안의 경로만 받습니다(`/` 로 시작, `//` · `/\` · 스킴 · 로그인 · 회원 정보 입력 화면 제외. `src/features/auth/next.ts` 의 `safeReturnTo`). 처음 가입하는 계정은 지금처럼 회원 정보 입력을 거칩니다.
+- 앱을 열 때 `GET /users/me` 로 로그인이 유효한지 확인하고 이름 · 사진을 최신으로 맞춥니다 (`src/app/SessionSync.tsx`).
 - 로그아웃은 상단 바의 계정 메뉴(모바일은 메뉴 단추), 회원 정보 입력 화면의 [로그아웃], 랜딩 푸터(로그인한 상태면 [로그인] 자리가 같은 모양의 [로그아웃]이 됩니다)에 있습니다. `POST /auth/logout` 으로 refresh token 을 폐기합니다.
-- 로그인해야 볼 수 있는 화면은 지금 회원 정보 입력 하나입니다(`RequireSession`). 검색은 화면을 막지 않고, 로그인 전에 검색을 시작하면 적은 문장을 남겨 둔 채 로그인으로 보냅니다(아래 [검색 (API)](#검색-api)). 결제 화면은 아직 예시 데이터라 막지 않았습니다.
+- 로그인하지 않고 열면 막는 화면은 지금 회원 정보 입력 하나입니다(`RequireSession`). 검색은 화면을 막지 않고, 로그인 전에 검색을 시작하면 적은 문장을 남겨 둔 채 로그인으로 보냅니다(아래 [검색 (API)](#검색-api)). 결제 화면은 아직 예시 데이터라 막지 않았습니다.
 
 ### 백엔드에 아직 없는 것
 
