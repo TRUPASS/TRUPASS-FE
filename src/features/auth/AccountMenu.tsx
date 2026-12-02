@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type MouseEvent } from 'react';
+import { useNavigate } from 'react-router';
 import { routes } from '@/app/routes';
 import { displayName } from '@/shared/auth/member';
 import { authMode } from '@/shared/auth/mode';
@@ -40,13 +41,14 @@ function Avatar({ user, name }: { user: SessionUser; name: string }) {
   );
 }
 
-/** 로그인한 사람의 계정 단추와 메뉴(이름 · 이메일 · 로그아웃). 데스크톱은 계정 단추, 모바일은 메뉴 단추로 연다 */
+/** 로그인한 사람의 계정 단추와 메뉴(이름 · 이메일 · 패스키 관리 · 로그아웃). 데스크톱은 계정 단추, 모바일은 메뉴 단추로 연다 */
 function SignedIn({ user }: { user: SessionUser }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const panelId = useId();
   const logout = useLogout();
+  const navigate = useNavigate();
   const name = displayName(user);
 
   // 메뉴 밖을 누르거나 Esc 를 누르면 닫는다 (Esc 는 연 단추로 초점을 돌려준다)
@@ -101,6 +103,17 @@ function SignedIn({ user }: { user: SessionUser }) {
           <span className="t-md w6">{name}</span>
           <span className="t-xs c3">{user.email}</span>
         </div>
+        <button
+          type="button"
+          className="me-it"
+          onClick={() => {
+            setOpen(false);
+            void navigate(routes.passkeys);
+          }}
+        >
+          <Icon name="fingerprint-recognition" size={16} className="c2" />
+          패스키 관리
+        </button>
         <button
           type="button"
           className="me-it"

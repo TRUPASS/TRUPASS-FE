@@ -82,6 +82,28 @@ describe('authFetch (API 클라이언트)', () => {
     expect(session.get()).toMatchObject({ accessToken: 'access-2', refreshToken: 'refresh-2' });
   });
 
+  it('401 뒤에 다시 보낼 때 재확인 토큰(X-Step-Up-Token) 헤더를 그대로 싣는다', async () => {
+    const { calls, valid } = backend({ valid: new Set() }); // 서버가 access-1 을 더는 받지 않는다
+    const seen: (string | null)[] = [];
+    server.use(
+      http.delete('*/passkeys/:passkeyId', ({ request }) => {
+        const token = request.headers.get('Authorization')?.replace('Bearer ', '') ?? '';
+        calls.push(`delete ${token}`);
+        seen.push(request.headers.get('X-Step-Up-Token'));
+        return valid.has(token) ? ok(undefined) : fail(401, 'COMMON401_1');
+      }),
+    );
+    signIn();
+
+    const res = await apiClient.DELETE('/passkeys/{passkeyId}', {
+      params: { path: { passkeyId: 3 }, header: { 'X-Step-Up-Token': 'step-up-1' } },
+    });
+
+    expect(res.response.status).toBe(200);
+    expect(calls).toEqual(['delete access-1', 'refresh refresh-1', 'delete access-2']);
+    expect(seen).toEqual(['step-up-1', 'step-up-1']);
+  });
+
   it('만료 시각이 지났으면 보내기 전에 먼저 바꾼다', async () => {
     const { calls } = backend();
     signIn({ accessExpiresAt: Date.now() - 1000 });

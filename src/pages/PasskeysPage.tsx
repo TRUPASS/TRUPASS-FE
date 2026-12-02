@@ -1,0 +1,406 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router';
+import type { PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser';
+import { AppFooter } from '@/app/layout/AppFooter';
+import { AppHeader } from '@/app/layout/AppHeader';
+import { routes } from '@/app/routes';
+import { forgetGoogleSelection } from '@/features/auth/gis';
+import { loginPathFrom } from '@/features/auth/next';
+import {
+  RELOGIN_MESSAGE,
+  UNSUPPORTED_MESSAGE,
+  passkeyFailureMessage,
+} from '@/features/passkey/messages';
+import {
+  PasskeyRegisterError,
+  completeRegistration,
+  prepareRegistration,
+} from '@/features/passkey/register';
+import { logout } from '@/shared/api/auth';
+import { ApiError } from '@/shared/api/client';
+import { deletePasskey, type Passkey } from '@/shared/api/passkey';
+import { usePasskeys, useRefreshPasskeys } from '@/shared/api/queries/passkeys';
+import { authMode } from '@/shared/auth/mode';
+import { StepUpError, withStepUp } from '@/shared/auth/stepUp';
+import { cx } from '@/shared/lib/cx';
+import { isPasskeySupported } from '@/shared/lib/passkey';
+import { Button } from '@/shared/ui/Button';
+import { Icon } from '@/shared/ui/Icon';
+import { Note, Spinner, Tag } from '@/shared/ui/Status';
+
+/** 한 사람이 등록할 수 있는 패스키 수 (백엔드와 같다) */
+const PASSKEY_LIMIT = 10;
+
+/** 화면 위쪽에 띄우는 알림. ok(마쳤다) · info(취소 등 에러가 아닌 것) · warn(하지 못했다) */
+interface Notice {
+  tone: 'ok' | 'info' | 'warn';
+  text: string;
+}
+
+const two = (n: number) => String(n).padStart(2, '0');
+
+/** 시각을 "2026.12.02 12:04" 로 적는다 (이 기기의 시간대). 낯선 패스키를 알아볼 수 있게 시각까지 보여 준다 */
+function stamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const day = `${d.getFullYear()}.${two(d.getMonth() + 1)}.${two(d.getDate())}`;
+  return `${day} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/** 패스키가 어디에 있는지 (인증기가 알려 준 연결 방식으로 짐작한다) */
+function kindOf(transports: string[]): string {
+  if (transports.includes('internal')) return '이 기기 또는 동기화된 패스키';
+  if (transports.some((t) => t === 'usb' || t === 'nfc' || t === 'ble')) return '보안 키';
+  if (transports.includes('hybrid')) return '휴대전화';
+  return '패스키';
+}
+
+/**
+ * 헤더 없이 보낸 첫 등록을 서버가 "본인 확인이 필요합니다"(PASSKEY403_2)로 거절했는가.
+ * 화면의 목록은 비어 있지만 서버에는 이미 패스키가 있다는 뜻이다 (다른 탭 · 기기에서 등록했다).
+ */
+const firstNeedsStepUp = (error: unknown) =>
+  error instanceof PasskeyRegisterError &&
+  error.cause instanceof ApiError &&
+  error.cause.code === 'PASSKEY403_2';
+
+interface PasskeyRowProps {
+  passkey: Passkey;
+  /** 목록의 첫 줄: 위쪽 선을 긋지 않는다 */
+  first: boolean;
+  /** [삭제]를 눌러 한 번 더 묻는 중 */
+  confirming: boolean;
+  /** 이 패스키를 지우는 중 */
+  deleting: boolean;
+  /** 버튼을 누를 수 없다 (다른 일을 하는 중이거나 패스키를 쓸 수 없는 브라우저) */
+  disabled: boolean;
+  onAsk: () => void;
+  onCancel: () => void;
+  onDelete: () => void;
+}
+
+/** 패스키 한 줄: 종류, 등록 · 마지막 사용 시각, [삭제] */
+function PasskeyRow({
+  passkey,
+  first,
+  confirming,
+  deleting,
+  disabled,
+  onAsk,
+  onCancel,
+  onDelete,
+}: PasskeyRowProps) {
+  const used = passkey.lastUsedAt ? `마지막 사용 ${stamp(passkey.lastUsedAt)}` : '사용 전';
+  return (
+    <div className={cx('doc', first && 'first')}>
+      <Icon name="fingerprint-recognition" size={20} className="c2" />
+      <div className="g2 grow">
+        <div className="row g8 wrap">
+          <span className="t-md w5">{kindOf(passkey.transports)}</span>
+          {passkey.backedUp && <Tag tone="b">동기화됨</Tag>}
+        </div>
+        <span className="t-md num">{`등록 ${stamp(passkey.createdAt)} · ${used}`}</span>
+      </div>
+      {confirming ? (
+        <div className="acts">
+          <Button kind="pri" size="sm" disabled={disabled} onClick={onDelete}>
+            {deleting ? '삭제하는 중' : '삭제 확인'}
+          </Button>
+          <Button kind="txt n" size="sm" disabled={disabled} onClick={onCancel}>
+            취소
+          </Button>
+        </div>
+      ) : (
+        <Button kind="txt n" size="sm" icon="trash-can" disabled={disabled} onClick={onAsk}>
+          삭제
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 패스키 관리. 계정 메뉴의 [패스키 관리]를 누르면 온다.
+ * 등록한 패스키를 보여 주고, 새로 등록하거나 삭제한다. 패스키는 결제수단 변경 · 회원 탈퇴 같은 민감한 동작 전에 본인 확인에 쓴다.
+ * - 첫 패스키: [패스키 등록] 한 번에 만든다 (방금 로그인한 상태여야 한다. 아니면 다시 로그인하도록 안내한다).
+ * - 추가: [패스키 추가]로 기존 패스키로 본인을 확인한 뒤, [새 패스키 만들기]로 만든다.
+ *   한 번의 클릭에는 패스키 창을 하나만 띄운다 (Safari 는 두 번째 창을 막는다).
+ * - 삭제: 한 번 더 묻고, 패스키로 본인을 확인한 뒤 지운다.
+ */
+export function PasskeysPage() {
+  const navigate = useNavigate();
+  const supported = isPasskeySupported();
+  // 로그인 없이 화면만 볼 때(off)는 조회하지 않고 빈 상태를 보여 준다
+  const signedIn = authMode !== 'off';
+  const query = usePasskeys({ enabled: signedIn });
+  const refresh = useRefreshPasskeys();
+
+  const [busy, setBusy] = useState<'register' | 'delete' | 'relogin' | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [relogin, setRelogin] = useState(false);
+  /** 본인 확인을 마치고 받은 생성 옵션 (추가 등록의 둘째 단계를 기다린다) */
+  const [prepared, setPrepared] = useState<PublicKeyCredentialCreationOptionsJSON | null>(null);
+  /** [삭제]를 눌러 한 번 더 묻는 패스키 */
+  const [asking, setAsking] = useState<number | null>(null);
+
+  const passkeys = signedIn ? (query.data ?? []) : [];
+  const loading = signedIn && query.isPending;
+  // 받아 둔 목록이 있으면 다시 불러오다 실패해도 그 목록을 그대로 보여 준다
+  const loadFailed = signedIn && query.isError && query.data === undefined;
+  const full = passkeys.length >= PASSKEY_LIMIT;
+  const blocked = !supported || !signedIn || busy !== null;
+
+  /** 실패를 화면에 알린다. 돌려준 값은 실패한 이유(있으면)다 */
+  const report = (error: unknown) => {
+    const reason =
+      error instanceof PasskeyRegisterError || error instanceof StepUpError ? error.reason : null;
+    if (reason === 'relogin') {
+      setNotice(null);
+      setRelogin(true);
+      return reason;
+    }
+    // 그사이 목록이 바뀌었다 (패스키가 모두 지워졌거나 지우려던 패스키가 이미 없다)
+    const stale =
+      reason === 'no-passkey' || (error instanceof ApiError && error.code === 'PASSKEY404_1');
+    if (stale) void refresh();
+    setNotice({
+      tone: reason === 'cancelled' ? 'info' : 'warn',
+      text: passkeyFailureMessage(error),
+    });
+    return reason;
+  };
+
+  const start = (kind: 'register' | 'delete') => {
+    setBusy(kind);
+    setNotice(null);
+    setRelogin(false);
+  };
+
+  /** 첫 패스키: 클릭 한 번에 옵션을 받고 생성 창을 띄운다 */
+  const registerFirst = async () => {
+    start('register');
+    try {
+      await completeRegistration(await prepareRegistration(false));
+      await refresh();
+      setNotice({ tone: 'ok', text: '패스키를 등록했습니다.' });
+    } catch (error) {
+      report(error);
+      // 낡은 빈 목록이었다. 다시 불러오면 화면이 [패스키 추가](본인 확인 → 만들기) 흐름으로 바뀐다
+      if (firstNeedsStepUp(error)) await refresh();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** 추가 1단계: 기존 패스키로 본인을 확인하고 생성 옵션을 받아 둔다 */
+  const confirmForAdd = async () => {
+    start('register');
+    try {
+      setPrepared(await prepareRegistration(true));
+    } catch (error) {
+      report(error);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** 추가 2단계: 받아 둔 옵션으로 생성 창을 띄운다 */
+  const createPrepared = async () => {
+    if (!prepared) return;
+    start('register');
+    try {
+      await completeRegistration(prepared);
+      setPrepared(null);
+      await refresh();
+      setNotice({ tone: 'ok', text: '패스키를 등록했습니다.' });
+    } catch (error) {
+      // 창만 닫았으면 받아 둔 옵션이 아직 유효하다. 그 밖에는 본인 확인부터 다시 한다
+      if (report(error) !== 'cancelled') setPrepared(null);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async (passkeyId: number) => {
+    start('delete');
+    try {
+      await withStepUp('PASSKEY_DELETE', passkeyId, (stepUpToken) =>
+        deletePasskey(passkeyId, stepUpToken),
+      );
+      setAsking(null);
+      // 패스키를 지우면 서버가 진행 중이던 등록도 버린다
+      setPrepared(null);
+      await refresh();
+      setNotice({ tone: 'ok', text: '패스키를 삭제했습니다.' });
+    } catch (error) {
+      setAsking(null);
+      report(error);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /**
+   * 다시 로그인하러 간다. 로그인 상태를 지우는 순간 이 화면(RequireSession)이 로그인 화면으로 보내므로,
+   * 그 뒤에 돌아올 경로(returnTo)를 붙인 주소로 덮어쓴다. 로그인을 마치면 이 화면으로 돌아온다.
+   */
+  const signInAgain = async () => {
+    setBusy('relogin');
+    forgetGoogleSelection();
+    await logout();
+    await navigate(loginPathFrom(routes.passkeys), { replace: true });
+  };
+
+  return (
+    <>
+      <title>패스키 | Trupass</title>
+      <AppHeader />
+      <main className="main">
+        <div className="cx w680 g24">
+          <div className="g10">
+            <div className="pt">
+              <h1 className="t-h1">패스키</h1>
+            </div>
+            <p className="t-md c2 mw720">
+              결제수단 변경 · 회원 탈퇴 같은 민감한 동작 전에 본인 확인에 씁니다.
+            </p>
+          </div>
+
+          {!supported && (
+            <Note tone="y" icon="warning--alt">
+              {UNSUPPORTED_MESSAGE}
+            </Note>
+          )}
+          {relogin && (
+            <div className="g12" role="alert">
+              <Note tone="y" icon="warning--alt">
+                {RELOGIN_MESSAGE}
+              </Note>
+              <div className="row">
+                <Button kind="pri" disabled={busy !== null} onClick={() => void signInAgain()}>
+                  다시 로그인
+                </Button>
+              </div>
+            </div>
+          )}
+          {notice && (
+            <div role={notice.tone === 'warn' ? 'alert' : 'status'}>
+              <Note
+                tone={notice.tone === 'ok' ? 'g' : notice.tone === 'warn' ? 'y' : ''}
+                icon={
+                  notice.tone === 'ok'
+                    ? 'checkmark--outline'
+                    : notice.tone === 'warn'
+                      ? 'warning--alt'
+                      : 'information'
+                }
+              >
+                {notice.text}
+              </Note>
+            </div>
+          )}
+
+          <section className="pnl">
+            <div className="pnl-h jb">
+              <div className="row g10">
+                <Icon name="fingerprint-recognition" size={20} />
+                <h2 className="t-h3">등록된 패스키</h2>
+              </div>
+              {!loading && !loadFailed && (
+                <span className="t-sm c3 num">{`${passkeys.length} / ${PASSKEY_LIMIT}개`}</span>
+              )}
+            </div>
+
+            {loading && (
+              <div className="pnl-b">
+                <div className="row g8">
+                  <Spinner />
+                  <span className="t-md c2">패스키를 불러오는 중입니다</span>
+                </div>
+              </div>
+            )}
+
+            {loadFailed && (
+              <div className="pnl-b">
+                <p className="t-md">패스키 목록을 불러오지 못했습니다.</p>
+                <div className="row">
+                  <Button icon="renew" onClick={() => void query.refetch()}>
+                    다시 시도
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {!loading && !loadFailed && passkeys.length === 0 && (
+              <div className="pnl-b">
+                <p className="t-md">등록된 패스키가 없습니다</p>
+                <div className="row">
+                  <Button
+                    kind="pri"
+                    icon="add"
+                    disabled={blocked}
+                    onClick={() => void registerFirst()}
+                  >
+                    {busy === 'register' ? '등록하는 중' : '패스키 등록'}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {passkeys.map((passkey, i) => (
+              <PasskeyRow
+                key={passkey.passkeyId}
+                passkey={passkey}
+                first={i === 0}
+                confirming={asking === passkey.passkeyId}
+                deleting={busy === 'delete' && asking === passkey.passkeyId}
+                disabled={blocked}
+                onAsk={() => setAsking(passkey.passkeyId)}
+                onCancel={() => setAsking(null)}
+                onDelete={() => void remove(passkey.passkeyId)}
+              />
+            ))}
+
+            {passkeys.length > 0 &&
+              (prepared ? (
+                <div className="pnl-f">
+                  <span className="t-md">본인 확인을 마쳤습니다. 새 패스키를 만들어 주세요.</span>
+                  <div className="acts">
+                    <Button
+                      kind="pri"
+                      icon="add"
+                      disabled={blocked}
+                      onClick={() => void createPrepared()}
+                    >
+                      {busy === 'register' ? '만드는 중' : '새 패스키 만들기'}
+                    </Button>
+                    <Button kind="txt n" disabled={blocked} onClick={() => setPrepared(null)}>
+                      취소
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="pnl-f">
+                  <span className="t-sm c2">
+                    {full
+                      ? `패스키는 ${PASSKEY_LIMIT}개까지 등록할 수 있습니다.`
+                      : '추가하려면 등록한 패스키로 먼저 본인을 확인합니다.'}
+                  </span>
+                  <Button
+                    icon="add"
+                    disabled={blocked || full}
+                    onClick={() => void confirmForAdd()}
+                  >
+                    {busy === 'register' ? '확인하는 중' : '패스키 추가'}
+                  </Button>
+                </div>
+              ))}
+          </section>
+
+          <Note>직접 등록하지 않은 패스키가 보이면 바로 삭제해 주세요.</Note>
+        </div>
+      </main>
+      <AppFooter />
+    </>
+  );
+}
