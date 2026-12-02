@@ -117,6 +117,155 @@ describe('authFetch (API 클라이언트)', () => {
     expect(session.get()).toBeNull();
   });
 
+  describe('토큰을 바꾸지 못했을 때 로그인 상태가 끝난 이유', () => {
+    /** 재발급 요청에 정해 둔 응답을 준다. 돌려주는 값으로 몇 번 불렸는지 본다 */
+    function refreshAnswers(answer: () => Response) {
+      const seen = { count: 0 };
+      server.use(
+        http.post('*/auth/refresh', () => {
+          seen.count += 1;
+          return answer();
+        }),
+      );
+      return seen;
+    }
+
+    it('AUTH401_4(세션 만료)면 만료로 끝낸다', async () => {
+      backend({ valid: new Set() });
+      refreshAnswers(() => fail(401, 'AUTH401_4'));
+      signIn();
+
+      const res = await apiClient.GET('/users/me');
+
+      expect(res.response.status).toBe(401);
+      expect(session.get()).toBeNull();
+      expect(session.ended()).toBe('expired');
+    });
+
+    it('AUTH401_3(모르는 · 폐기된 토큰)이면 폐기로 끝낸다', async () => {
+      backend({ valid: new Set() });
+      signIn({ refreshToken: 'stolen' });
+
+      await apiClient.GET('/users/me');
+
+      expect(session.get()).toBeNull();
+      expect(session.ended()).toBe('revoked');
+    });
+
+    it('에러 코드를 읽을 수 없는 401 도 폐기로 끝낸다 (만료 안내를 잘못 띄우지 않는다)', async () => {
+      backend({ valid: new Set() });
+      refreshAnswers(() => new HttpResponse(null, { status: 401 }));
+      signIn();
+
+      await apiClient.GET('/users/me');
+
+      expect(session.get()).toBeNull();
+      expect(session.ended()).toBe('revoked');
+    });
+
+    it('서버 오류(5xx)면 로그인 상태를 그대로 둔다', async () => {
+      backend({ valid: new Set() });
+      refreshAnswers(() => fail(503, 'COMMON503'));
+      signIn();
+
+      const res = await apiClient.GET('/users/me');
+
+      expect(res.response.status).toBe(401);
+      expect(session.get()?.refreshToken).toBe('refresh-1');
+      expect(session.ended()).toBeNull();
+    });
+
+    it('서버에 닿지 못했으면 로그인 상태를 그대로 둔다', async () => {
+      backend({ valid: new Set() });
+      refreshAnswers(() => HttpResponse.error());
+      signIn();
+
+      await apiClient.GET('/users/me');
+
+      expect(session.get()?.refreshToken).toBe('refresh-1');
+      expect(session.ended()).toBeNull();
+    });
+
+    it('저장해 둔 세션 끝을 이미 넘겼으면 토큰을 바꾸러 가지 않고 만료로 끝낸다', async () => {
+      const { calls } = backend();
+      signIn({ sessionExpiresAt: Date.now() - 5 * 60_000 });
+
+      const res = await apiClient.GET('/users/me');
+
+      expect(res.response.status).toBe(401);
+      expect(calls).toEqual(['me (없음)']);
+      expect(session.get()).toBeNull();
+      expect(session.ended()).toBe('expired');
+    });
+
+    it('refresh token 만료 시각을 이미 넘겼을 때도 같다 (세션 끝이 없는 예전 저장값)', async () => {
+      const { calls } = backend();
+      signIn({
+        accessExpiresAt: Date.now() - 20 * 60_000,
+        refreshExpiresAt: Date.now() - 5 * 60_000,
+      });
+
+      await apiClient.GET('/users/me');
+
+      expect(calls).toEqual(['me (없음)']);
+      expect(session.ended()).toBe('expired');
+    });
+
+    it('만료 시각을 막 지났으면 서버에 묻고, 서버가 받아 주면 로그인이 이어진다', async () => {
+      const { calls } = backend();
+      signIn({ accessExpiresAt: Date.now() - 2000, sessionExpiresAt: Date.now() - 1000 });
+
+      const res = await apiClient.GET('/users/me');
+
+      expect(res.response.status).toBe(200);
+      expect(calls).toEqual(['refresh refresh-1', 'me access-2']);
+      expect(session.ended()).toBeNull();
+    });
+  });
+
+  describe('세션 끝 시각 (sessionExpiresIn)', () => {
+    const renewed = (extra: object) =>
+      server.use(
+        http.post('*/auth/refresh', () =>
+          ok({
+            tokenType: 'Bearer',
+            accessToken: 'access-1',
+            accessTokenExpiresIn: 1800,
+            refreshToken: 'refresh-2',
+            refreshTokenExpiresIn: 3600,
+            ...extra,
+          }),
+        ),
+      );
+
+    it('재발급 응답의 세션 끝 시각을 저장한다', async () => {
+      backend();
+      renewed({ sessionExpiresIn: 3600 });
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+      const before = Date.now();
+
+      await apiClient.GET('/users/me');
+
+      const end = session.get()?.sessionExpiresAt ?? 0;
+      expect(end).toBeGreaterThanOrEqual(before + 3_600_000);
+      expect(end).toBeLessThanOrEqual(Date.now() + 3_600_000);
+      expect(JSON.parse(localStorage.getItem('tp.auth')!).sessionExpiresAt).toBe(end);
+    });
+
+    it('응답에 없으면(예전 백엔드) 세션 끝 없이 저장하고 로그인은 이어진다', async () => {
+      backend();
+      renewed({});
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+
+      const res = await apiClient.GET('/users/me');
+
+      expect(res.response.status).toBe(200);
+      const now = session.get();
+      expect(now?.refreshToken).toBe('refresh-2');
+      expect(now && 'sessionExpiresAt' in now).toBe(false);
+    });
+  });
+
   it('다른 탭이 먼저 바꿔 두었으면 그 토큰을 쓰고 다시 바꾸지 않는다', async () => {
     const { calls, valid } = backend({ valid: new Set() });
     signIn();
@@ -171,8 +320,8 @@ describe('authFetch (API 클라이언트)', () => {
 
   describe('토큰을 바꾸는 응답을 기다리는 사이 세션이 바뀌면', () => {
     const OTHER = { ...USER, userId: 8, email: 'other@example.com' };
-    /** refresh 응답을 붙잡아 두었다가 open() 을 부르면 보낸다 (이전 refresh token 이 폐기됐으면 401) */
-    function heldRefresh({ revoked = false } = {}) {
+    /** refresh 응답을 붙잡아 두었다가 open() 을 부르면 보낸다 (revoked 면 401. code 는 그때의 에러 코드) */
+    function heldRefresh({ revoked = false, code = 'AUTH401_3' } = {}) {
       let open!: () => void;
       const gate = new Promise<void>((r) => (open = r));
       let asked!: () => void;
@@ -181,7 +330,7 @@ describe('authFetch (API 클라이언트)', () => {
         http.post('*/auth/refresh', async () => {
           asked();
           await gate;
-          if (revoked) return fail(401, 'AUTH401_3');
+          if (revoked) return fail(401, code);
           return ok({
             tokenType: 'Bearer',
             accessToken: 'access-late',
@@ -254,6 +403,21 @@ describe('authFetch (API 클라이언트)', () => {
 
       expect(session.get()).toMatchObject({ refreshToken: 'refresh-other', user: { userId: 8 } });
       expect(calls).toEqual(['me (없음)']);
+    });
+
+    it('직접 로그아웃한 뒤 늦게 온 세션 만료 응답이 이유를 만료로 바꾸지 않는다', async () => {
+      backend();
+      const held = heldRefresh({ revoked: true, code: 'AUTH401_4' });
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+
+      const pending = apiClient.GET('/users/me');
+      await held.started;
+      session.end('signed-out');
+      held.open();
+      await pending;
+
+      expect(session.get()).toBeNull();
+      expect(session.ended()).toBe('signed-out');
     });
 
     it('로그아웃으로 폐기된 refresh token 이 401 을 받아도 그사이 로그인한 다른 계정은 지우지 않는다', async () => {

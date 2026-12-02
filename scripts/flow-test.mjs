@@ -867,7 +867,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     menu,
   );
 
-  // 다른 기기에서 폐기됐거나 14일이 지나 refresh token 도 쓸 수 없으면: 로그인이 풀린다
+  // 다른 기기에서 폐기돼 refresh token 도 쓸 수 없으면: 로그인이 풀린다
   await page.goto(url('/login'));
   await page.waitForSelector('.auth-gsi .fake-gsi', { timeout: 4000 }).catch(() => {});
   await go(page, '**/search', () => page.click('.auth-gsi .fake-gsi'), '.ask');

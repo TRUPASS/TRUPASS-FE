@@ -1,9 +1,11 @@
 import { env } from '@/shared/lib/env';
-import { parseTokens } from './payload';
-import { accessExpired, session, sessionFrom, type Session } from './session';
+import { parseTokens, readFailure } from './payload';
+import { accessExpired, session, sessionFrom, type Session, type SessionEnd } from './session';
 
 // 토큰 없이 부르는 경로 (백엔드 SecurityConfig 의 열린 경로 가운데 FE 가 부르는 것)
 const OPEN_PATH = /\/auth\/(google|refresh|logout)$/;
+/** POST /auth/refresh 가 세션 만료(미사용 만료 · 절대 만료)를 알리는 에러 코드. 다시 로그인해야 한다 */
+const SESSION_EXPIRED = 'AUTH401_4';
 
 function apiOrigin(): string {
   try {
@@ -35,11 +37,12 @@ function withToken(request: Request, accessToken: string | undefined): Request {
  * - 보내기 전: 만료 시각이 지났으면 먼저 바꾼다 (401 을 한 번 덜 받는다)
  * - 401 을 받으면: 토큰을 바꾼 뒤 같은 요청을 한 번 더 보낸다. 바꾸지 못하면(다시 로그인해야 함) 401 응답을 그대로 돌려준다
  * - 바꾼 토큰이 다른 사람의 것이면 바꾸지 못한 것으로 본다 (앞 사람의 요청을 다음 사람 이름으로 보내지 않는다)
+ * - 저장해 둔 만료 시각을 이미 넘겼으면 토큰을 바꾸러 가지 않고 만료로 끝낸다 (요청은 로그인하지 않은 것으로 나간다)
  */
 export async function authFetch(request: Request): Promise<Response> {
   // 호출하는 때의 fetch 를 써야 테스트의 MSW 가 가로챌 수 있다
   const send = (r: Request) => globalThis.fetch(r);
-  let current = needsToken(request.url) ? session.get() : null;
+  let current = needsToken(request.url) ? session.live() : null;
   if (!current) return send(request);
 
   const again = request.clone(); // 401 이면 다시 보낼 사본 (본문은 한 번만 읽을 수 있다)
@@ -63,6 +66,8 @@ let inflight: Promise<Session | null> | null = null;
  * - 같은 탭에서 동시에 부르면 한 번만 바꾸고 결과를 나눠 쓴다
  * - 다른 탭과는 Web Locks 로 차례를 맞추고, 차례가 오면 저장소를 다시 읽어 이미 바뀌었으면 그 토큰을 쓴다
  * - 응답을 기다리는 사이 로그아웃하거나 다시 로그인했으면 받은 결과로 세션을 저장하거나 지우지 않는다
+ * - 401 이면 로그인 상태를 끝내고 이유를 남긴다: AUTH401_4 는 만료(expired), 그 밖의 401 은 폐기(revoked).
+ *   서버에 닿지 못했거나 5xx 면 로그인 상태는 그대로 두고 이번 요청만 실패시킨다
  */
 export function refreshSession(used: string): Promise<Session | null> {
   inflight ??= inTurn(() => rotate(used)).finally(() => {
@@ -94,10 +99,11 @@ async function rotate(used: string): Promise<Session | null> {
   } catch {
     return null; // 서버에 닿지 못했다. 로그인 상태는 그대로 두고 이번 요청만 실패시킨다
   }
+  const end = response.status === 401 ? await endReason(response) : null;
   // 응답을 기다리는 사이 로그아웃했거나 다시 로그인했으면(다른 계정 포함) 지금 세션을 덮거나 지우지 않는다
   if (replacedSince(current)) return sameUserNow(current);
-  if (response.status === 401) {
-    session.clear(); // refresh token 이 만료됐거나 폐기됐다: 다시 로그인해야 한다
+  if (end) {
+    session.end(end); // refresh token 이 만료됐거나 폐기됐다: 다시 로그인해야 한다
     return null;
   }
   if (!response.ok) return null;
@@ -109,6 +115,12 @@ async function rotate(used: string): Promise<Session | null> {
   const next = sessionFrom(tokens, current.user);
   session.set(next);
   return next;
+}
+
+/** 거절(401)의 에러 코드로 로그인 상태가 끝난 이유를 가른다. 코드를 읽지 못해도 401 이면 폐기로 본다 */
+async function endReason(response: Response): Promise<SessionEnd> {
+  const { code } = readFailure(await response.json().catch(() => null));
+  return code === SESSION_EXPIRED ? 'expired' : 'revoked';
 }
 
 // 아래 두 확인은 메모리 값이 아니라 저장소를 다시 읽어서 한다. 다른 탭이 저장소를 바꾼 뒤 storage 이벤트가 오기 전일 수 있다
