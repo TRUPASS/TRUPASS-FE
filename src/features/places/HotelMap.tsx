@@ -9,10 +9,11 @@ import {
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
+import { reduceMotion } from '@/shared/lib/capture';
 import { mapsEnv } from '@/shared/lib/env';
 import { Icon } from '@/shared/ui/Icon';
 import { OutLink } from './OutLink';
-import { hotelMapUrl, mapsSearchUrl } from './placeView';
+import { hotelMapUrl, mapsSearchUrl, placeRowId } from './placeView';
 
 interface LatLng {
   lat: number;
@@ -97,6 +98,65 @@ function boundsOf(points: LatLng[]): Bounds {
   };
 }
 
+/** 이름표를 보이는 번호 마커의 순서. 다른 번호 마커와 숙소 마커(1000)보다 위에 둔다 */
+const RAISED_Z = 1001;
+
+/** 목록에서 같은 번호의 장소 줄로 옮기고 초점을 둔다. 그 번호의 줄이 없으면 아무 일도 하지 않는다 */
+function toPlaceRow(no: number) {
+  const row = document.getElementById(placeRowId(no));
+  if (!row) return;
+  // 화면 가운데에 두어 아래에 붙어 있는 수정 요청 독에 가리지 않게 한다. 움직임을 줄이도록 설정했으면 바로 옮긴다
+  row.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'center' });
+  // 줄은 평소에 초점을 받지 않는다(그냥 눌러서는 테두리가 생기지 않는다). 옮겨 올 때만 받게 하고, 초점이 떠나면 되돌린다
+  row.tabIndex = -1;
+  row.addEventListener('blur', () => row.removeAttribute('tabindex'), { once: true });
+  row.focus({ preventScroll: true });
+}
+
+/**
+ * 번호 마커 한 개. 마우스를 올리거나 키보드 초점이 오면 장소 이름표를 보이고 다른 마커 위로 올린다.
+ * 누르면(키보드로 누를 때 포함) 목록의 같은 번호 줄로 간다
+ */
+function Spot({ place: p }: { place: HotelMapProps['places'][number] }) {
+  const [marker, setMarker] = useState<HTMLElement | null>(null);
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  // AdvancedMarker 는 초점 이벤트를 props 로 받지 않는다. 마커 요소에 직접 건다
+  useEffect(() => {
+    if (!marker) return;
+    const on = () => setFocus(true);
+    const off = () => setFocus(false);
+    marker.addEventListener('focusin', on);
+    marker.addEventListener('focusout', off);
+    return () => {
+      marker.removeEventListener('focusin', on);
+      marker.removeEventListener('focusout', off);
+    };
+  }, [marker]);
+  const open = hover || focus;
+  return (
+    <AdvancedMarker
+      ref={setMarker}
+      position={{ lat: p.lat, lng: p.lng }}
+      title={`${p.no}. ${p.name}`}
+      anchorPoint={AdvancedMarkerAnchorPoint.CENTER}
+      zIndex={open ? RAISED_Z : undefined}
+      onClick={() => {
+        // 터치에서는 누른 뒤에도 올려 둔 상태가 남는다. 이름표를 거두고 목록으로 간다
+        setHover(false);
+        toPlaceRow(p.no);
+      }}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+    >
+      <span className="pin am">
+        {p.no}
+        {open && <span className="pin-l up">{p.name}</span>}
+      </span>
+    </AdvancedMarker>
+  );
+}
+
 /** 지도: 숙소(아이콘과 이름표)와 추천 장소(번호) */
 function Spots({
   at,
@@ -122,14 +182,7 @@ function Spots({
         clickableIcons={false}
       >
         {places.map((p) => (
-          <AdvancedMarker
-            key={p.no}
-            position={{ lat: p.lat, lng: p.lng }}
-            title={`${p.no}. ${p.name}`}
-            anchorPoint={AdvancedMarkerAnchorPoint.CENTER}
-          >
-            <span className="pin am">{p.no}</span>
-          </AdvancedMarker>
+          <Spot key={p.no} place={p} />
         ))}
         <AdvancedMarker
           position={at}
