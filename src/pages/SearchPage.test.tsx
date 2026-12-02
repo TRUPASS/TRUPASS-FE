@@ -8,6 +8,7 @@ import { createHandlers } from '@/mocks/handlers';
 import { session, sessionFrom } from '@/shared/auth/session';
 import { prompts } from '@/shared/lib/prompts';
 import { PROMPTS } from '@/shared/sample/data';
+import { EXAMPLES, examplePrompts } from '@/shared/sample/examples';
 import { signInMock } from '@/test/mockSession';
 import { renderSearchApp, where } from '@/test/searchApp';
 import { server } from '@/test/server';
@@ -18,6 +19,10 @@ vi.mock('@/features/search/SearchGlobe', () => ({
   Globe: () => null,
   LiveSearchGlobe: () => null,
 }));
+
+// 이 파일에서 보여 줄 예시 벌을 미리 정해 둔다 (무작위에 흔들리지 않게). 다섯째 벌 = 방콕
+const BANGKOK = EXAMPLES[4]!;
+examplePrompts(() => 0.45, { getItem: () => null, setItem: () => {} });
 
 afterEach(() => {
   for (const k of ['flight', 'stay', 'exp'] as const) prompts.put(k, '');
@@ -46,7 +51,23 @@ describe('새 검색 (API)', () => {
     expect(input(1)).toHaveValue('');
     expect(input(2)).toHaveValue('');
     // 예시는 빈 칸에 연하게만 보인다
-    expect(input(1)).toHaveAttribute('placeholder', PROMPTS[1]!.ph);
+    expect(input(1)).toHaveAttribute('placeholder', BANGKOK.stay.ph);
+  });
+
+  it('고른 예시 한 벌을 세 입력칸과 "예시" 칩에 보여 주고, 칩을 누르면 체험 칸에 채운다', async () => {
+    renderSearchApp('/search');
+
+    expect(input(0)).toHaveAttribute('placeholder', BANGKOK.flight.ph);
+    expect(input(1)).toHaveAttribute('placeholder', BANGKOK.stay.ph);
+    expect(input(2)).toHaveAttribute('placeholder', BANGKOK.exp.ph);
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(
+      expect.arrayContaining(BANGKOK.exp.egs),
+    );
+    // 다른 벌(도쿄)의 칩은 없다
+    expect(screen.queryByRole('button', { name: PROMPTS[2]!.egs[0] })).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: BANGKOK.exp.egs[1] }));
+    expect(input(2)).toHaveValue(BANGKOK.exp.egs[1]);
   });
 
   it('마지막 칸에서 엔터를 누르면 문장 세 개로 POST /searches 를 보내고 검색 중 화면으로 간다', async () => {
