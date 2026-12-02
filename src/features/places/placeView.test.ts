@@ -5,6 +5,7 @@ import type { PlaceRecommendation, RecommendedPlace } from '@/shared/api/queries
 import {
   actsViewOf,
   isGoogleMapsUrl,
+  photoCreditOf,
   placePhotosOf,
   placesViewOf,
   safeUrl,
@@ -303,5 +304,124 @@ describe('장소 사진 후보 (placePhotosOf)', () => {
   it('시안 자료는 장소와 활동마다 사진 한 장을 둔다', () => {
     for (const p of samplePlaces().groups.flatMap((g) => g.items)) expect(p.photo).toHaveLength(1);
     for (const a of sampleActs()) expect(a.photo).toHaveLength(1);
+  });
+});
+
+describe('Google 지도 사진 출처 (photoCreditOf)', () => {
+  const GPHOTO = 'https://photos.example/place-photo.jpg';
+  const GPAGE = 'https://www.google.com/maps/place//data=!3m4!1e2';
+  const REVIEW = 'https://blog.example/rv.jpg';
+
+  /** 첫 장소의 사진 값을 받은 값으로 바꾼다 (목이 채운 사진 값은 지운다) */
+  function withPhoto(
+    photo: Partial<
+      Pick<
+        RecommendedPlace,
+        'photoUrl' | 'photoThumbnailUrl' | 'photoPageUrl' | 'photoSource' | 'photoAuthor'
+      >
+    >,
+  ) {
+    const r = recommendation();
+    const [first] = r.groups;
+    const place = first!.places[0]!;
+    const review = place.reviews[0]!;
+    const base: RecommendedPlace = { ...place };
+    delete base.photoUrl;
+    delete base.photoThumbnailUrl;
+    delete base.photoPageUrl;
+    delete base.photoSource;
+    delete base.photoAuthor;
+    first!.places[0] = {
+      ...base,
+      fit: place.fit ?? '요청과 맞는 곳',
+      ...photo,
+      reviews: [{ ...review, thumbnailUrl: REVIEW }],
+    };
+    return { r, place: first!.places[0] };
+  }
+
+  it('Google 지도 사진이고 사진 주소와 여는 주소가 모두 있으면 출처를 만든다. 사진 후보 순서는 그대로다', () => {
+    const { r, place } = withPhoto({
+      photoUrl: GPHOTO,
+      photoThumbnailUrl: null,
+      photoPageUrl: GPAGE,
+      photoSource: 'GOOGLE_MAPS',
+      photoAuthor: ' 김여행 ',
+    });
+    const credit = { src: GPHOTO, href: GPAGE, author: '김여행' };
+    expect(photoCreditOf(place)).toEqual(credit);
+
+    const row = placesViewOf(r).groups[0]!.items[0]!;
+    expect(row.photoCredit).toEqual(credit);
+    expect(row.photo).toEqual([GPHOTO, REVIEW]);
+    const act = actsViewOf(r).find((a) => a.key === String(place.no))!;
+    expect(act.photoCredit).toEqual(credit);
+    expect(act.photo).toEqual([GPHOTO, REVIEW]);
+  });
+
+  it('올린 사람이 없거나 비어 있으면 이름 없이 만든다', () => {
+    for (const photoAuthor of [null, undefined, '', '   ']) {
+      const { place } = withPhoto({
+        photoUrl: GPHOTO,
+        photoPageUrl: GPAGE,
+        photoSource: 'GOOGLE_MAPS',
+        photoAuthor,
+      });
+      expect(photoCreditOf(place)).toEqual({ src: GPHOTO, href: GPAGE });
+    }
+  });
+
+  it('이미지 검색 사진이거나 출처 값이 없으면(옛 응답) 만들지 않는다', () => {
+    for (const photoSource of ['IMAGE_SEARCH', 'google_maps', '', null, undefined]) {
+      const { r, place } = withPhoto({ photoUrl: GPHOTO, photoPageUrl: GPAGE, photoSource });
+      expect(photoCreditOf(place)).toBeUndefined();
+      expect(placesViewOf(r).groups[0]!.items[0]!.photoCredit).toBeUndefined();
+      expect(actsViewOf(r).find((a) => a.key === String(place.no))!.photoCredit).toBeUndefined();
+    }
+  });
+
+  it('사진 주소나 여는 주소가 없거나 http · https 가 아니면 만들지 않는다', () => {
+    for (const [photoUrl, photoPageUrl] of [
+      [GPHOTO, null],
+      [GPHOTO, undefined],
+      [GPHOTO, BAD],
+      [GPHOTO, 'not a url'],
+      [null, GPAGE],
+      [undefined, GPAGE],
+      [BAD, GPAGE],
+      ['data:image/png;base64,AA', GPAGE],
+    ] as const) {
+      const { place } = withPhoto({ photoUrl, photoPageUrl, photoSource: 'GOOGLE_MAPS' });
+      expect(photoCreditOf(place)).toBeUndefined();
+    }
+  });
+
+  it('목 추천은 Google 지도 사진 한 곳에만 출처가 있고, 나머지 사진은 이미지 검색이다', () => {
+    const r = recommendation();
+    const places = r.groups.flatMap((g) => g.places);
+    const google = places.filter((p) => p.photoSource === 'GOOGLE_MAPS');
+    expect(google).toHaveLength(1);
+    expect(google[0]).toMatchObject({ photoThumbnailUrl: null, photoPageUrl: google[0]!.mapUrl });
+    for (const p of places) {
+      if (p.photoSource === 'GOOGLE_MAPS') continue;
+      expect(p.photoSource).toBe(p.photoUrl ? 'IMAGE_SEARCH' : null);
+      expect(p.photoAuthor).toBeNull();
+    }
+
+    const rows = placesViewOf(r).groups.flatMap((g) => g.items);
+    const credited = rows.filter((row) => row.photoCredit);
+    expect(credited).toHaveLength(1);
+    expect(credited[0]!.photoCredit).toEqual({
+      src: credited[0]!.photo[0],
+      href: google[0]!.mapUrl,
+      author: google[0]!.photoAuthor,
+    });
+  });
+
+  it('시안 자료에는 출처를 붙이지 않는다', () => {
+    for (const p of samplePlaces().groups.flatMap((g) => g.items)) {
+      expect(p.photoCredit).toBeUndefined();
+    }
+    for (const a of sampleActs()) expect(a.photoCredit).toBeUndefined();
   });
 });

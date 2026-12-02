@@ -54,7 +54,7 @@ function Reviews({ list }: { list: ReviewView[] }) {
 function PlaceRow({ place: p }: { place: PlaceRowView }) {
   return (
     <div className="pc">
-      <Thumb className="pc-ph" srcs={p.photo} width={112} height={84} />
+      <Thumb className="pc-ph" srcs={p.photo} width={112} height={84} credit={p.photoCredit} />
       <div className="pc-i">
         <div className="row g8 wrap">
           <span className="pno">{p.no}</span>

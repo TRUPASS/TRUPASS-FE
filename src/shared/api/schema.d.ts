@@ -1189,6 +1189,10 @@ export interface components {
             photoThumbnailUrl?: string | null;
             /** @description 사진이 실린 문서 주소(http · https). 없으면 null */
             photoPageUrl?: string | null;
+            /** @description 사진 출처. IMAGE_SEARCH(카카오 이미지 검색) · GOOGLE_MAPS(Google 지도의 장소 사진). GOOGLE_MAPS 면 photoUrl 은 Google 사진 주소(잠깐만 유효), photoThumbnailUrl 은 null, photoPageUrl 은 Google 지도의 그 사진 주소이고, 화면은 사진 옆에 "Google Maps" 출처를 표시해야 한다. 사진이 없으면 null */
+            photoSource?: string | null;
+            /** @description Google 지도 사진을 올린 사람 이름. 없거나 다른 출처의 사진이면 null */
+            photoAuthor?: string | null;
             /** @description 웹 검색으로 찾은 후기(표시 전용). 없으면 빈 배열 */
             reviews: components["schemas"]["PlaceReview"][];
         };

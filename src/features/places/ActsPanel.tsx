@@ -10,7 +10,14 @@ import { Thumb } from './Thumb';
 function ActRow({ act: a, first }: { act: ActView; first: boolean }) {
   return (
     <div className={cx('pc', first && 'first')}>
-      <Thumb className="pc-ph" srcs={a.photo} width={112} height={84} icon="pedestrian" />
+      <Thumb
+        className="pc-ph"
+        srcs={a.photo}
+        width={112}
+        height={84}
+        icon="pedestrian"
+        credit={a.photoCredit}
+      />
       <div className="pc-i">
         <div className="row g8 wrap">
           <span className="t-md w6">{a.title}</span>

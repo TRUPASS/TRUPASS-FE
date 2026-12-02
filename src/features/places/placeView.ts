@@ -26,6 +26,16 @@ export interface ReviewView {
   href?: string;
 }
 
+/** 사진 위에 적는 출처 (Google 지도의 장소 사진). 약관에 따라 그 사진 옆에 "Google Maps" 를 표시한다 */
+export interface PhotoCreditView {
+  /** 출처를 적을 사진 주소. 사진 후보 가운데 이 주소를 보여 줄 때만 출처를 붙인다 */
+  src: string;
+  /** Google 지도에서 그 사진을 여는 주소 */
+  href: string;
+  /** 사진을 올린 사람 */
+  author?: string;
+}
+
 /** 장소 한 줄 */
 export interface PlaceRowView {
   no: number;
@@ -39,6 +49,8 @@ export interface PlaceRowView {
   dist: string;
   /** 사진 후보. 앞에서부터 불러 보고, 없거나 모두 실패하면 같은 크기의 빈 상자 */
   photo: string[];
+  /** 대표 사진이 Google 지도 사진일 때의 출처 */
+  photoCredit?: PhotoCreditView;
   rate?: string;
   cnt?: string;
   links: OutLinkView[];
@@ -70,6 +82,8 @@ export interface ActView {
   time: string;
   /** 사진 후보. 앞에서부터 불러 보고, 없거나 모두 실패하면 같은 크기의 빈 상자 */
   photo: string[];
+  /** 대표 사진이 Google 지도 사진일 때의 출처 */
+  photoCredit?: PhotoCreditView;
   links: OutLinkView[];
 }
 
@@ -263,6 +277,22 @@ export function placePhotosOf(p: RecommendedPlace): string[] {
   return [...new Set(list.filter((u): u is string => !!u))];
 }
 
+/** 대표 사진의 출처 값 가운데 Google 지도 사진 */
+const GOOGLE_MAPS_PHOTO = 'GOOGLE_MAPS';
+
+/**
+ * Google 지도 사진의 출처. 대표 사진이 Google 지도 사진이고 사진 주소와 여는 주소를 모두 쓸 수 있을 때만 만든다.
+ * 다른 출처(이미지 검색)이거나 출처 값이 없으면(옛 응답) undefined 이고, 화면은 사진만 그린다
+ */
+export function photoCreditOf(p: RecommendedPlace): PhotoCreditView | undefined {
+  if (p.photoSource !== GOOGLE_MAPS_PHOTO) return undefined;
+  const src = safeUrl(p.photoUrl);
+  const href = safeUrl(p.photoPageUrl);
+  if (!src || !href) return undefined;
+  const author = p.photoAuthor?.trim();
+  return author ? { src, href, author } : { src, href };
+}
+
 function placeRowOf(p: RecommendedPlace): PlaceRowView {
   const links: OutLinkView[] = [];
   const mapUrl = safeUrl(p.mapUrl);
@@ -279,6 +309,7 @@ function placeRowOf(p: RecommendedPlace): PlaceRowView {
     walk: p.walk,
     dist: p.distance,
     photo: placePhotosOf(p),
+    photoCredit: photoCreditOf(p),
     links,
     reviews: p.reviews.map((r, i) => {
       // 링크가 있으면 그 호스트로만 고른다. 받은 사이트 이름은 링크가 없을 때만 본다 (이름과 실제로 가는 곳이 다를 수 있다)
@@ -331,6 +362,7 @@ export function actsViewOf(r: PlaceRecommendation): ActView[] {
         d: p.why ?? '',
         time: p.walk,
         photo: placePhotosOf(p),
+        photoCredit: photoCreditOf(p),
         links,
       };
     });
