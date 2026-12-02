@@ -44,6 +44,10 @@ interface Seed {
   website: string | null;
   /** 대표 사진 (src/assets/photos 아래 시안 사진). 없으면 사진 없음 */
   photo?: string;
+  /** 사진 출처. 적지 않으면 이미지 검색(IMAGE_SEARCH). GOOGLE_MAPS 면 화면이 사진 위에 출처를 적는다 */
+  photoSource?: 'GOOGLE_MAPS';
+  /** Google 지도 사진을 올린 사람 */
+  photoAuthor?: string;
   reviews: Review[];
 }
 
@@ -114,6 +118,10 @@ const SEEDS: Seed[] = [
     lat: 35.7122,
     lng: 139.771,
     website: null,
+    // 이미지 검색에 사진이 없어 Google 지도 사진으로 채운 곳의 예시. 사진은 다른 곳과 같이 앱에 든 시안 사진이다
+    photo: 'shinobazu.jpg',
+    photoSource: 'GOOGLE_MAPS',
+    photoAuthor: 'Guilhem Vellut',
     reviews: [
       ['naver', '연잎이 덮인 여름 연못 산책'],
       ['tripadvisor', '연못 너머로 보이는 시내 풍경'],
@@ -255,6 +263,8 @@ export function placeRecommendationFor(
       const m = meters(lat, lng, p.lat, p.lng);
       const walkMinutes = Math.max(1, Math.round((m * 1.25) / 80));
       const query = `${p.localName ?? p.name} 후기`;
+      const mapUrl = `https://www.google.com/maps/search/?api=1&query=${p.lat}%2C${p.lng}`;
+      const google = p.photoSource === 'GOOGLE_MAPS';
       const reviews = p.reviews.map(([site, title]) => ({
         url: SITE[site].url(query),
         title,
@@ -289,13 +299,16 @@ export function placeRecommendationFor(
         walkMinutes,
         walk: `도보 ${walkMinutes}분`,
         website: p.website,
-        mapUrl: `https://www.google.com/maps/search/?api=1&query=${p.lat}%2C${p.lng}`,
+        mapUrl,
         address: null,
         evidenceNos,
         // 사진이 있는 곳은 대표 사진 · 썸네일 · 사진이 실린 문서를 채우고, 없는 곳은 null
         photoUrl: p.photo ? photoUrlOf(p.photo) : null,
-        photoThumbnailUrl: p.photo ? photoUrlOf(p.photo) : null,
-        photoPageUrl: p.photo ? p.website : null,
+        // Google 지도 사진은 썸네일이 없고, 사진이 실린 곳은 Google 지도다
+        photoThumbnailUrl: p.photo && !google ? photoUrlOf(p.photo) : null,
+        photoPageUrl: p.photo ? (google ? mapUrl : p.website) : null,
+        photoSource: p.photo ? (p.photoSource ?? 'IMAGE_SEARCH') : null,
+        photoAuthor: (p.photo && p.photoAuthor) || null,
         reviews,
       };
     }),

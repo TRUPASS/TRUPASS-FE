@@ -2382,6 +2382,37 @@ body[data-stage='done'] .dots.live {
   color: var(--tx-3);
   box-shadow: inset 0 0 0 1px var(--line);
 }
+/* Google 지도 사진의 출처: 사진과 같은 크기의 틀(.pc-ph 의 크기 · 모서리를 그대로 받는다) 오른쪽 아래에 "Google Maps" 를 겹친다.
+   밝은 사진 위에서도 읽히게 짙은 면에 흰 글자로 두고, 틀의 둥근 모서리 밖으로 나가는 부분은 자른다 */
+.ph-cr {
+  position: relative;
+  display: flex;
+  flex: none;
+  overflow: hidden;
+}
+.ph-cr-a {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  max-width: 100%;
+  padding: 2px 5px;
+  border-top-left-radius: 8px;
+  background: color-mix(in srgb, var(--n-900) 72%, transparent);
+  color: var(--on-photo);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  --focus: var(--n-0);
+  --focus-gap: var(--n-900);
+}
+.ph-cr-a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* 틀이 바깥을 자르므로 키보드 초점 테두리는 링크 안쪽에 둔다 */
+:root .ph-cr-a:focus-visible {
+  --ring-off: -2px;
+}
 .rv-a:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
