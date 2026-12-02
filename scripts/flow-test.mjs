@@ -854,7 +854,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   await go(
     page,
     (u) => u.pathname === '/',
-    () => page.click('.me-menu .me-it'),
+    () => page.click('.me-menu .me-it:has-text("로그아웃")'),
     '.lp-top',
   );
   await settle(backend.calls.length, 1);

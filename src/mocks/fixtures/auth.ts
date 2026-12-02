@@ -38,6 +38,14 @@ export const ok = <T>(result?: T) =>
     ? { isSuccess: true, code: 'COMMON200', message: '성공했습니다.' }
     : { isSuccess: true, code: 'COMMON200', message: '성공했습니다.', result };
 
+/** 새로 만든 것을 돌려주는 응답(201)의 형식. 백엔드 GeneralSuccessCode.CREATED 와 같다 */
+export const created = <T>(result: T) => ({
+  isSuccess: true,
+  code: 'COMMON201',
+  message: '생성했습니다.',
+  result,
+});
+
 export const failure = (code: string, message: string, result?: Record<string, string>) =>
   result === undefined
     ? { isSuccess: false, code, message }

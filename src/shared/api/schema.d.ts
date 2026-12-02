@@ -84,6 +84,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 패스키 목록
+         * @description 등록 순(passkeyId 오름차순)이다. 없으면 빈 배열이다. 낯선 패스키를 알아볼 수 있게 FE 가 등록 시각과 마지막 사용 시각을 날짜 · 시각까지 보여 준다. 서버에 패스키 설정이 없어도(PASSKEY503_2 상태) 이 조회는 동작한다.
+         */
+        get: operations["listPasskeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/passkeys/registration/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 패스키 등록 시작 — 브라우저에 넘길 생성 옵션
+         * @description 본문은 없다. 패스키가 이미 있으면 재확인 토큰 헤더가 필요하다(action PASSKEY_REGISTER. 여기서 소모된다). 패스키가 0개면 헤더를 보지 않고, 지금 세션이 검증된 최근 로그인(10분 이내)인지 본다(아니면 PASSKEY403_4). result.publicKey 를 고치지 않고 startRegistration({ optionsJSON }) 에 넘긴다. challenge 는 300초 동안 한 번만 쓸 수 있다.
+         */
+        post: operations["requestPasskeyRegistrationOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/passkeys/registration/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 패스키 등록 완료
+         * @description startRegistration() 이 돌려준 값을 가공하지 않고 credential 에 담아 보낸다. 재확인 헤더는 필요 없다(관문은 options 에서 통과했다). verify 를 한 번 부르면 성공하든 실패하든 그 challenge 는 끝이다. 실패하면 options 부터 다시 한다.
+         */
+        post: operations["verifyPasskeyRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/passkeys/{passkeyId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 패스키 삭제
+         * @description 재확인 토큰 헤더가 필요하다(action PASSKEY_DELETE, targetId 는 passkeyId 의 십진 표기). 마지막 패스키도 지울 수 있다. 삭제된 패스키로 받아 둔 재확인 토큰은 그 순간부터 쓸 수 없다(PASSKEY403_3).
+         */
+        delete: operations["deletePasskey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/step-up/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 재확인 시작 — 브라우저에 넘길 인증 옵션
+         * @description result.publicKey 를 고치지 않고 startAuthentication({ optionsJSON }) 에 넘긴다. allowCredentials 는 이 사용자의 패스키 전부다. action 이 PASSKEY_DELETE 면 그 삭제를 승인할 수 있는 패스키만 담는다 (삭제 대상 자신 · 대상보다 먼저 등록된 패스키 · 등록한 지 72시간이 지난 패스키).
+         */
+        post: operations["requestStepUpOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/step-up/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 재확인 완료 — 재확인 토큰 발급
+         * @description startAuthentication() 이 돌려준 값을 가공하지 않고 credential 에 담아 보낸다. 받은 stepUpToken 을 민감한 요청의 X-Step-Up-Token 헤더에 붙인다. 수명은 300초이고 한 번만 쓸 수 있다.
+         */
+        post: operations["verifyStepUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/searches": {
         parameters: {
             query?: never;
@@ -423,6 +543,120 @@ export interface components {
             result?: {
                 [key: string]: unknown;
             };
+        };
+        Passkey: {
+            /**
+             * Format: int64
+             * @example 12
+             */
+            passkeyId: number;
+            /**
+             * Format: date-time
+             * @description 등록 시각
+             * @example 2026-12-02T03:04:05Z
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description 마지막으로 재확인에 쓴 시각. 아직 쓰지 않았으면 null (키는 항상 있다)
+             */
+            lastUsedAt: string | null;
+            /**
+             * @description usb · nfc · ble · smart-card · hybrid · internal 의 부분집합. 모르면 빈 배열이다
+             * @example [
+             *       "internal",
+             *       "hybrid"
+             *     ]
+             */
+            transports: string[];
+            /** @description 다른 기기와 동기화되는 패스키인가 */
+            backedUp: boolean;
+        };
+        PasskeyList: {
+            passkeys: components["schemas"]["Passkey"][];
+        };
+        PasskeyRegistrationOptions: {
+            /** @description PublicKeyCredentialCreationOptionsJSON. 값이 없는 선택 필드는 키가 빠진다(null 을 내지 않는다). FE 는 고치지 않고 브라우저에 넘긴다 */
+            publicKey: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: int32
+             * @description challenge 가 만료될 때까지 남은 시간(초)
+             * @example 300
+             */
+            expiresIn: number;
+        };
+        PasskeyCredentialBody: {
+            /** @description startRegistration() · startAuthentication() 이 돌려준 값 그대로 (이진 값은 패딩 없는 base64url 문자열) */
+            credential: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * @description 재확인이 보호하는 동작. USER_WITHDRAW(회원 탈퇴) · PAYMENT_METHOD_REGISTER(결제수단 등록) · PAYMENT_METHOD_DELETE(결제수단 삭제) · PASSKEY_REGISTER(패스키 추가) · PASSKEY_DELETE(패스키 삭제)
+         * @enum {string}
+         */
+        StepUpAction: "USER_WITHDRAW" | "PAYMENT_METHOD_REGISTER" | "PAYMENT_METHOD_DELETE" | "PASSKEY_REGISTER" | "PASSKEY_DELETE";
+        StepUpOptionsBody: {
+            action: components["schemas"]["StepUpAction"];
+            /**
+             * @description 대상의 id(십진 표기). PAYMENT_METHOD_DELETE · PASSKEY_DELETE 에만 넣는다. 그 밖의 action 에 넣거나, 이 둘에 빼면 400 이다
+             * @example 42
+             */
+            targetId?: string | null;
+        };
+        StepUpOptions: {
+            /** @description PublicKeyCredentialRequestOptionsJSON. FE 는 고치지 않고 브라우저에 넘긴다 */
+            publicKey: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: int32
+             * @description challenge 가 만료될 때까지 남은 시간(초)
+             * @example 300
+             */
+            expiresIn: number;
+        };
+        StepUpToken: {
+            /** @description X-Step-Up-Token 헤더에 붙일 값(43자). FE 는 불투명 문자열로 다루고 저장하지 않는다 */
+            stepUpToken: string;
+            /**
+             * Format: int32
+             * @description 토큰이 만료될 때까지 남은 시간(초)
+             * @example 300
+             */
+            expiresIn: number;
+        };
+        ApiResponsePasskeyList: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["PasskeyList"];
+        };
+        ApiResponsePasskey: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["Passkey"];
+        };
+        ApiResponsePasskeyRegistrationOptions: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["PasskeyRegistrationOptions"];
+        };
+        ApiResponseStepUpOptions: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["StepUpOptions"];
+        };
+        ApiResponseStepUpToken: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["StepUpToken"];
         };
         CreateSearchBody: {
             /**
@@ -1312,6 +1546,11 @@ export interface components {
         CheckoutId: string;
         SearchId: number;
         VersionNo: number;
+        PasskeyId: number;
+        /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId})도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
+        StepUpToken: string;
+        /** @description 재확인 토큰. 패스키가 이미 1개 이상일 때만 필요하다(StepUpToken 과 같은 값). */
+        StepUpTokenOptional: string;
     };
     requestBodies: never;
     headers: never;
@@ -1428,6 +1667,200 @@ export interface operations {
                 };
             };
             /** @description COMMON401(토큰 없음) · COMMON401_1(토큰이 틀렸거나 만료됨) · USER404_1 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listPasskeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 내 패스키들 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePasskeyList"];
+                };
+            };
+            /** @description COMMON401(토큰 없음) · COMMON401_1(토큰이 틀렸거나 만료됨) · USER404_1 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    requestPasskeyRegistrationOptions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 재확인 토큰. 패스키가 이미 1개 이상일 때만 필요하다(StepUpToken 과 같은 값). */
+                "X-Step-Up-Token"?: components["parameters"]["StepUpTokenOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 생성 옵션 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePasskeyRegistrationOptions"];
+                };
+            };
+            /** @description PASSKEY409_2(한도 10개) · PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 유효하지 않음) · PASSKEY403_4(다시 로그인해야 첫 패스키를 등록할 수 있다) · PASSKEY503_1 · PASSKEY503_2 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    verifyPasskeyRegistration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyCredentialBody"];
+            };
+        };
+        responses: {
+            /** @description 등록한 패스키 (목록 항목과 같은 모양) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePasskey"];
+                };
+            };
+            /** @description PASSKEY400_1(challenge 없음 · 만료 · 이미 씀) · PASSKEY400_2(패스키 검증 실패 · 필드 누락) · PASSKEY409_1(이미 등록된 패스키) · PASSKEY409_2(한도 10개) · PASSKEY503_1 · PASSKEY503_2 · COMMON400_1(credential 없음) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deletePasskey: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId})도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
+                "X-Step-Up-Token": components["parameters"]["StepUpToken"];
+            };
+            path: {
+                passkeyId: components["parameters"]["PasskeyId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 삭제했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+            /** @description PASSKEY403_1(등록된 패스키 없음) · PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 유효하지 않음) · PASSKEY404_1(없거나 내 패스키가 아님) · PASSKEY503_1 · PASSKEY503_2 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    requestStepUpOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepUpOptionsBody"];
+            };
+        };
+        responses: {
+            /** @description 인증 옵션 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseStepUpOptions"];
+                };
+            };
+            /** @description PASSKEY403_1(등록된 패스키 없음) · PASSKEY404_1(삭제할 패스키가 없거나 내 것이 아님) · PASSKEY503_1 · PASSKEY503_2 · COMMON400 · COMMON400_1(action 누락 · 모르는 값 · targetId 규칙 위반) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    verifyStepUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyCredentialBody"];
+            };
+        };
+        responses: {
+            /** @description 재확인 토큰 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseStepUpToken"];
+                };
+            };
+            /** @description PASSKEY400_1(challenge 없음 · 만료 · 이미 씀) · PASSKEY400_2(패스키 검증 실패 · 필드 누락) · PASSKEY403_5(이 패스키로는 그 삭제를 승인할 수 없다) · PASSKEY404_1(그사이 삭제할 패스키가 사라짐) · PASSKEY503_1 · PASSKEY503_2 · COMMON400_1 · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;

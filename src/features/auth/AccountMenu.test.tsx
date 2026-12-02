@@ -32,6 +32,7 @@ function renderAt(path: string) {
       { path: routes.login, element: <p>로그인 화면</p> },
       { path: routes.search, element: <AppHeader on="새 검색" /> },
       { path: routes.signup, element: <SignupPage /> },
+      { path: routes.passkeys, element: <p>패스키 화면</p> },
     ],
     { initialEntries: [path] },
   );
@@ -65,6 +66,17 @@ describe('계정 메뉴 · 로그인이 필요한 화면', () => {
     expect(await screen.findByText('랜딩')).toBeInTheDocument();
     await waitFor(() => expect(revoked).toBe('refresh-3'));
     expect(session.get()).toBeNull();
+  });
+
+  it('메뉴의 [패스키 관리]는 패스키 관리 화면으로 간다 (로그인은 그대로다)', async () => {
+    signIn();
+    renderAt(routes.search);
+
+    await userEvent.click(screen.getByRole('button', { name: '김하림님 계정 메뉴' }));
+    await userEvent.click(screen.getByRole('button', { name: '패스키 관리' }));
+
+    expect(await screen.findByText('패스키 화면')).toBeInTheDocument();
+    expect(session.get()?.user.userId).toBe(3);
   });
 
   it('메뉴는 Esc 로 닫히고 초점이 계정 단추로 돌아온다', async () => {
