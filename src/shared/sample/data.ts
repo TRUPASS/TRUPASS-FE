@@ -38,6 +38,7 @@ export interface Prompt {
 }
 
 // 검색 입력 (랜딩 · 새 검색): 항공 · 숙소 · 체험을 문장 세 개로 받는다.
+// 랜딩 · 새 검색의 예시(ph · egs)는 examples.ts 가 고른 벌로 바뀐다. 여기 적힌 것은 시안 화면이 쓰는 도쿄 예시다.
 export const PROMPTS: Prompt[] = [
   {
     k: 'flight',

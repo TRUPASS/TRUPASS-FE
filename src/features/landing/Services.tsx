@@ -4,6 +4,7 @@ import { SENTENCE_MAX } from '@/features/search/useStartSearch';
 import { asset } from '@/shared/lib/assets';
 import { reduceMotion } from '@/shared/lib/capture';
 import { PROMPTS } from '@/shared/sample/data';
+import { examplePrompts } from '@/shared/sample/examples';
 import { Ask, Chips, type AskHandle } from '@/shared/ui/Ask';
 import { Icon } from '@/shared/ui/Icon';
 
@@ -60,7 +61,8 @@ export function Services({ onSubmit }: ServicesProps) {
           ))}
           <div className="svc-ui">
             <div className="svc-c">
-              {PROMPTS.map((p, i) => (
+              {/* 예시 문구와 칩은 이번에 고른 벌을 쓴다 */}
+              {examplePrompts().map((p, i) => (
                 <div key={p.k} className="svc-pane" data-i={i} data-stage-ui={i}>
                   <h2 className="svc-q">{p.q}</h2>
                   <Ask
