@@ -3,6 +3,7 @@ import {
   DESTINATION,
   parseSearchScenario,
   progressOf,
+  recentSearchesOf,
   SEARCH_TIMELINE as T,
   searchPhase,
   versionOf,
@@ -195,5 +196,75 @@ describe('검색 목: 조건과 조합', () => {
     expect(parseSearchScenario('RATELIMITED')).toBe('rateLimited');
     expect(parseSearchScenario('SOLD_OUT')).toBeUndefined();
     expect(parseSearchScenario(null)).toBeUndefined();
+  });
+});
+
+describe('검색 목: 최근 검색', () => {
+  const START = 1_800_000_000_000;
+  const NOW = START + 10 * 60 * 1000;
+  const keys = (list: MockSearch[], now = NOW, limit = 5) =>
+    recentSearchesOf(list, now, limit).map((r) => `${r.searchId}-${r.versionNo}:${r.status}`);
+
+  it('검색마다 한 줄이고, 다시 열 버전은 COMPLETED · IN_PROGRESS 인 버전 중 가장 최신이다', () => {
+    const list = [
+      // 검색 1: v1 완료, v2 취소 → v1
+      search(undefined, { searchId: 1, versionNo: 1, startedAt: START }),
+      search(undefined, { searchId: 1, versionNo: 2, startedAt: START + 60_000, canceledAt: NOW }),
+      // 검색 2: v1 완료, v2 진행 중 → v2
+      search(undefined, { searchId: 2, versionNo: 1, startedAt: START + 1000 }),
+      search(undefined, { searchId: 2, versionNo: 2, startedAt: NOW - 100 }),
+      // 검색 3: v1 완료, v2 실패 → v1
+      search(undefined, { searchId: 3, versionNo: 1, startedAt: START + 2000 }),
+      search('searchFailed', { searchId: 3, versionNo: 2, startedAt: START + 90_000 }),
+    ];
+    expect(keys(list)).toEqual(['2-2:IN_PROGRESS', '3-1:COMPLETED', '1-1:COMPLETED']);
+  });
+
+  it('실패 · 취소한 버전만 있는 검색은 빼고, 그만큼 다음 검색으로 limit 을 채운다', () => {
+    const list = [
+      search('searchFailed', { searchId: 4, startedAt: START + 4000 }),
+      search(undefined, { searchId: 3, startedAt: START + 3000, canceledAt: START + 3500 }),
+      search(undefined, { searchId: 2, startedAt: START + 2000 }),
+      search(undefined, { searchId: 1, startedAt: START + 1000 }),
+    ];
+    expect(keys(list, NOW, 2)).toEqual(['2-1:COMPLETED', '1-1:COMPLETED']);
+    expect(keys(list, NOW, 1)).toEqual(['2-1:COMPLETED']);
+  });
+
+  it('최근에 시작한 것부터, 시작한 때가 같으면 searchId 가 큰 것부터다', () => {
+    const list = [
+      search(undefined, { searchId: 1, startedAt: START }),
+      search(undefined, { searchId: 2, startedAt: START }),
+      search(undefined, { searchId: 3, startedAt: START - 1000 }),
+    ];
+    expect(keys(list)).toEqual(['2-1:COMPLETED', '1-1:COMPLETED', '3-1:COMPLETED']);
+  });
+
+  it('문장과 검색한 때를 그대로 주고, 목적지 · 일정 · 인원은 문장 해석 뒤에 생긴다', () => {
+    const s = search();
+    expect(recentSearchesOf([s], s.startedAt + 100, 5)).toEqual([
+      {
+        searchId: 3,
+        versionNo: 1,
+        status: 'IN_PROGRESS',
+        flightSentence: '12월 18일 인천에서 도쿄',
+        staySentence: '미술관 근처 호텔 3박',
+        experienceSentence: '미술관 위주',
+        destinationText: null,
+        departureDate: null,
+        returnDate: null,
+        nights: null,
+        adultCount: null,
+        searchedAt: '2027-01-15T08:00:00Z',
+      },
+    ]);
+    expect(recentSearchesOf([s], s.startedAt + T.done, 5)[0]).toMatchObject({
+      status: 'COMPLETED',
+      destinationText: '도쿄',
+      departureDate: '2026-12-18',
+      returnDate: '2026-12-21',
+      nights: 3,
+      adultCount: 2,
+    });
   });
 });

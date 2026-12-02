@@ -1462,6 +1462,33 @@
   border-radius: var(--r-md);
   background: var(--surface);
 }
+/* 최근 검색 줄: 목적지 한 줄, 그 아래 일정 · 인원 · 검색한 날 한 줄. 길면 한 줄에서 줄인다 */
+.hb-ls {
+  gap: 8px;
+}
+.hb-it,
+.hb-hd {
+  display: flex;
+  min-width: 0;
+}
+.hb-it {
+  flex-direction: column;
+}
+.hb-hd {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.hb-tx {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hb-it:hover .hb-hd .hb-tx {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 
 /* ───────── 06 검색 중: 지구본 ───────── */
 body.pg-srch {

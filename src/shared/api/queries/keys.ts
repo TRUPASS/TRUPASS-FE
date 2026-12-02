@@ -15,6 +15,8 @@ export const queryKeys = {
     ['searches', searchId, 'versions', versionNo, 'places'] as const,
   // 검색 기록(버전 목록). 버전들의 앞부분이 되지 않게 'versions' 대신 'history' 로 둔다
   searchHistory: (searchId: number) => ['searches', searchId, 'history'] as const,
+  // 새 검색 화면의 최근 검색. 검색 한 건에 딸린 키들('searches', …)의 앞부분이 되지 않게 이름을 따로 둔다
+  recentSearches: ['recent-searches'] as const,
   // 내 패스키 목록
   passkeys: ['passkeys'] as const,
 };

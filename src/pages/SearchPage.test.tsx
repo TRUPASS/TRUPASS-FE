@@ -1,9 +1,10 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { withNotice } from '@/features/search/notice';
 import { mockDb } from '@/mocks/db';
 import { failure } from '@/mocks/fixtures/auth';
+import type { MockSearch } from '@/mocks/fixtures/search';
 import { createHandlers } from '@/mocks/handlers';
 import { session, sessionFrom } from '@/shared/auth/session';
 import { prompts } from '@/shared/lib/prompts';
@@ -20,7 +21,9 @@ vi.mock('@/features/search/SearchGlobe', () => ({
 }));
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const k of ['flight', 'stay', 'exp'] as const) prompts.put(k, '');
+  server.events.removeAllListeners();
 });
 
 const input = (i: number) => screen.getByRole('textbox', { name: PROMPTS[i]!.q });
@@ -233,5 +236,160 @@ describe('새 검색 (API)', () => {
       state: withNotice({ tone: 'fail', text: '아직 지원하지 않는 도시입니다.' }),
     });
     expect(await screen.findByRole('alert')).toHaveTextContent('아직 지원하지 않는 도시입니다.');
+  });
+});
+
+describe('새 검색: 최근 검색', () => {
+  // 한국 시각으로는 다음 날(2026.12.03 01:30)이다
+  const NOW = Date.parse('2026-12-02T16:30:00Z');
+  const EMPTY = '아직 검색 내역이 없습니다. 검색한 조건은 여기에 남아 다시 불러올 수 있습니다.';
+  const MINUTE = 60_000;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] }); // 시각만 고정한다. 타이머는 그대로 둔다
+    vi.setSystemTime(NOW);
+  });
+
+  /** 내 검색 하나를 만든다. ago 는 시작한 지 지난 시간(ms): 10초가 넘으면 끝난 검색이다 */
+  function searched(userId: number, ago: number, change: Partial<MockSearch> = {}) {
+    return mockDb.createSearch({
+      userId,
+      flightSentence: FLIGHT,
+      staySentence: STAY,
+      experienceSentence: EXP,
+      startedAt: Date.now() - ago,
+      ...change,
+    });
+  }
+  /** [최근 검색] 칸 */
+  const box = () => screen.getByRole('heading', { name: '최근 검색' }).parentElement!;
+  const rows = () => within(box()).queryAllByRole('link');
+  const hrefs = () => rows().map((a) => a.getAttribute('href'));
+  /** 최근 검색(GET /searches) 요청의 주소를 모은다 */
+  function spyRecent() {
+    const asked: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      const url = new URL(request.url);
+      if (request.method === 'GET' && url.pathname.endsWith('/searches')) asked.push(url.search);
+    });
+    return asked;
+  }
+
+  it('끝난 검색은 목적지와 일정 · 인원 · 검색한 날을 보이고, 누르면 그 결과 화면을 다시 연다', async () => {
+    const user = signInMock();
+    searched(user.userId, MINUTE);
+    const router = renderSearchApp('/search');
+
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    const [row] = rows();
+    expect(row).toHaveAttribute('href', '/results?searchId=1&versionNo=1');
+    expect(within(row!).getByText('도쿄')).toBeInTheDocument();
+    expect(
+      within(row!).getByText('12.18 (금) ~ 12.21 (월) · 3박 · 성인 2명 · 2026.12.03 검색'),
+    ).toBeInTheDocument();
+    expect(within(row!).queryByText('검색 중')).not.toBeInTheDocument();
+    expect(within(box()).queryByText(EMPTY)).not.toBeInTheDocument();
+
+    await userEvent.click(row!);
+    expect(await screen.findByRole('region', { name: '선택한 조합' })).toBeInTheDocument();
+    expect(where(router)).toBe('/results?searchId=1&versionNo=1');
+  });
+
+  it('검색마다 한 줄이고 최근에 한 검색이 위다. 다시 검색한 버전이 있으면 그 버전으로 연다', async () => {
+    const user = signInMock();
+    const first = searched(user.userId, 30 * MINUTE);
+    searched(user.userId, 20 * MINUTE);
+    mockDb.reviseSearch(first.searchId, {
+      revisionRequest: '숙소를 우에노역에서 걸어서 5분 안쪽으로',
+      startedAt: Date.now() - MINUTE,
+    });
+    // 취소한 버전은 다시 열지 않는다 (검색 2 는 버전 1 로 연다)
+    mockDb.reviseSearch(2, { revisionRequest: '더 싼 숙소로', startedAt: Date.now() - 5 * MINUTE });
+    mockDb.updateSearch(2, 2, { canceledAt: Date.now() - 4 * MINUTE });
+    renderSearchApp('/search');
+
+    await waitFor(() =>
+      expect(hrefs()).toEqual([
+        '/results?searchId=1&versionNo=2',
+        '/results?searchId=2&versionNo=1',
+      ]),
+    );
+  });
+
+  it('진행 중인 검색은 "검색 중"을 붙이고 검색 중 화면으로 연다. 문장 해석 전이면 항공 문장을 보인다', async () => {
+    const user = signInMock();
+    searched(user.userId, 0);
+    renderSearchApp('/search');
+
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    const [row] = rows();
+    expect(row).toHaveAttribute('href', '/search/progress?searchId=1&versionNo=1');
+    expect(within(row!).getByText(FLIGHT)).toBeInTheDocument();
+    expect(within(row!).getByText('검색 중')).toBeInTheDocument();
+    // 아직 모르는 일정 · 인원은 빼고 검색한 날만 적는다
+    expect(within(row!).getByText('2026.12.03 검색')).toBeInTheDocument();
+  });
+
+  it('다섯 건까지만 보인다 (limit=5 로 묻는다)', async () => {
+    const user = signInMock();
+    for (let i = 6; i >= 1; i -= 1) searched(user.userId, i * MINUTE);
+    const asked = spyRecent();
+    renderSearchApp('/search');
+
+    await waitFor(() =>
+      expect(hrefs()).toEqual([6, 5, 4, 3, 2].map((id) => `/results?searchId=${id}&versionNo=1`)),
+    );
+    expect(asked).toEqual(['?limit=5']);
+  });
+
+  it('검색이 없거나 실패 · 취소한 검색뿐이면 안내 문구를 그대로 둔다. 남의 검색은 보이지 않는다', async () => {
+    const user = signInMock();
+    searched(user.userId, MINUTE, { canceledAt: Date.now() - MINUTE / 2 });
+    searched(user.userId, MINUTE, { scenario: 'searchFailed' });
+    searched(user.userId + 1, MINUTE);
+    const asked = spyRecent();
+    renderSearchApp('/search');
+
+    expect(await within(box()).findByText(EMPTY)).toBeInTheDocument();
+    expect(asked).toHaveLength(1);
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('로그인 전이면 묻지 않고 안내 문구를 둔다', async () => {
+    const asked = spyRecent();
+    renderSearchApp('/search');
+
+    expect(within(box()).getByText(EMPTY)).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(asked).toEqual([]);
+  });
+
+  it('불러오지 못하면 그렇게 알린다', async () => {
+    signInMock();
+    server.use(
+      http.get('*/searches', () =>
+        HttpResponse.json(failure('COMMON400', '잘못된 요청입니다.'), { status: 400 }),
+      ),
+    );
+    renderSearchApp('/search');
+
+    expect(
+      await within(box()).findByText('최근 검색을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.'),
+    ).toBeInTheDocument();
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('다른 화면에 다녀오면 받아 둔 목록을 그대로 두지 않고 다시 받는다', async () => {
+    const user = signInMock();
+    // 앱처럼 받은 값을 30초 동안 다시 묻지 않는 설정
+    const router = renderSearchApp('/search', { staleTime: 30_000 });
+    expect(await within(box()).findByText(EMPTY)).toBeInTheDocument();
+
+    await router.navigate('/pay/mandate');
+    expect(await screen.findByText('결제 권한 화면')).toBeInTheDocument();
+    searched(user.userId, MINUTE);
+    await router.navigate('/search');
+
+    await waitFor(() => expect(hrefs()).toEqual(['/results?searchId=1&versionNo=1']));
   });
 });
