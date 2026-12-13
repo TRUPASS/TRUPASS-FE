@@ -42,6 +42,11 @@ export function registerBodyErrors(body: unknown): Record<string, string> | null
 /** 결제수단 에러의 상태와 문구 (백엔드 PaymentErrorCode 와 같다) */
 export const PAYMENT_ERRORS = {
   PAYMENT400_1: { status: 400, message: '고객 키가 올바르지 않습니다.' },
+  PAYMENT404_2: { status: 404, message: '결제수단을 찾을 수 없습니다.' },
+  PAYMENT409_1: {
+    status: 409,
+    message: '결제 권한에 연결된 결제수단은 삭제할 수 없습니다. 결제 권한을 먼저 폐기해 주세요.',
+  },
   PAYMENT422_3: { status: 422, message: '카드 등록이 승인되지 않았습니다.' },
   PAYMENT502_1: { status: 502, message: '결제사 서버에 오류가 발생했습니다.' },
   PAYMENT504_1: { status: 504, message: '결제사 응답 시간이 초과됐습니다.' },

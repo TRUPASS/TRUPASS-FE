@@ -228,6 +228,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payment-methods/{paymentMethodId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 결제수단(카드) 삭제
+         * @description 재확인 토큰 헤더가 필요하다(action PAYMENT_METHOD_DELETE, targetId 는 paymentMethodId 의 십진 표기). PG 결제 토큰(billing key)을 폐기한 뒤 카드를 DELETED 로 바꾸고, 목록에서 빠진다. PG 오류(PAYMENT502_1 · PAYMENT504_1)면 카드는 그대로 남아 다시 시도할 수 있다. 유효한 결제 권한에 묶인 카드(linkedToMandate = true)는 PAYMENT409_1 이고 PG 는 부르지 않는다. 결제 권한을 먼저 폐기하거나 다른 카드로 새 권한을 등록하면 삭제할 수 있다.
+         */
+        delete: operations["deletePaymentMethod"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/searches": {
         parameters: {
             query?: never;
@@ -1702,6 +1722,7 @@ export interface components {
         SearchId: number;
         VersionNo: number;
         PasskeyId: number;
+        PaymentMethodId: number;
         /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId})도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
         StepUpToken: string;
         /** @description 재확인 토큰. 패스키가 이미 1개 이상일 때만 필요하다(StepUpToken 과 같은 값). */
@@ -2081,6 +2102,40 @@ export interface operations {
                 };
             };
             /** @description COMMON400_1(입력값 오류) · PAYMENT400_1(내 고객 키가 아님) · PAYMENT422_3(카드 등록 거절 · 이미 쓴 authKey) · PAYMENT502_1(PG 서버 오류) · PAYMENT504_1(PG 응답 시간 초과) · PASSKEY403_1(등록된 패스키 없음) · PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 유효하지 않음) · PASSKEY503_1 · PASSKEY503_2 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deletePaymentMethod: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId})도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
+                "X-Step-Up-Token": components["parameters"]["StepUpToken"];
+            };
+            path: {
+                paymentMethodId: components["parameters"]["PaymentMethodId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 삭제했다. result 는 없다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+            /** @description PAYMENT404_2(없거나 내 카드가 아니거나 이미 삭제함) · PAYMENT409_1(결제 권한에 묶인 카드) · PAYMENT502_1(PG 서버 오류) · PAYMENT504_1(PG 응답 시간 초과) · PASSKEY403_1(등록된 패스키 없음) · PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 유효하지 않음) · PASSKEY503_1 · PASSKEY503_2 · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;
