@@ -2,6 +2,7 @@ import { delay, http, HttpResponse, type JsonBodyType } from 'msw';
 import type { Schemas } from '@/shared/api/client';
 import { MOCK_SCENARIO_PARAM } from '@/shared/api/client';
 import { env } from '@/shared/lib/env';
+import { seoulDate } from '@/shared/lib/seoulDate';
 import { mockDb, type MockUser } from './db';
 import {
   ACCESS_TTL_S,
@@ -18,7 +19,9 @@ import {
   challengeOf,
   documentOf,
   MANDATE_ERRORS,
+  mandateView,
   newSigningRequestId,
+  registerMandateBodyErrors,
   signedPayloadOf,
   SIGNING_TTL_S,
   signingBodyErrors,
@@ -487,7 +490,10 @@ export function createHandlers({
       return json(
         ok({
           customerKey: customerKeyOf(user.userId),
-          paymentMethods: mockDb.paymentMethodsOf(user.userId).map(paymentMethodView),
+          paymentMethods: mockDb.paymentMethodsOf(user.userId).map((card) => ({
+            ...paymentMethodView(card),
+            linkedToMandate: mockDb.cardLinked(card, Date.now()),
+          })),
         }),
       );
     }),
@@ -523,7 +529,7 @@ export function createHandlers({
         .paymentMethodsOf(user.userId)
         .find((m) => m.paymentMethodId === Number(targetId));
       if (!target) return paymentFailure('PAYMENT404_2');
-      if (target.linkedToMandate) return paymentFailure('PAYMENT409_1');
+      if (mockDb.cardLinked(target, Date.now())) return paymentFailure('PAYMENT409_1');
       mockDb.deletePaymentMethod(target.paymentMethodId);
       return json(ok());
     }),
@@ -579,6 +585,44 @@ export function createHandlers({
           expiresAt: new Date(expiresAt).toISOString(),
         }),
       );
+    }),
+
+    // 결제 권한 등록. 백엔드처럼 본문 → credential 모양 → 서명 요청 → 유효기간 → 서명 → 카드 순서로 검사한다.
+    // 서명 요청은 꺼내는 순간 지우므로 뒤의 검사에서 걸려도 다시 쓸 수 없다. 서명 준비와 같은 로그인 세션인지는 보지 않는다.
+    // MANDATE500_1 · MANDATE503_1 은 테스트에서 server.use(...) 로 덮어써서 낸다.
+    http.post(api('/mandates'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const raw: unknown = await request.json().catch(() => null);
+      if (raw === null) return json(failure('COMMON400', '잘못된 요청입니다.'), 400);
+      const errors = registerMandateBodyErrors(raw);
+      if (errors) return INVALID_INPUT(errors);
+      const { signingRequestId, credential } = raw as Schemas['RegisterMandateBody'];
+      if (!credentialShaped(credential)) return mandateFailure('MANDATE400_2');
+      await delay();
+
+      const now = Date.now();
+      const signing = mockDb.takeSigningRequest(user.userId);
+      if (!signing || signing.signingRequestId !== signingRequestId || signing.expiresAt <= now) {
+        return mandateFailure('MANDATE410_1');
+      }
+      // 서명 준비 뒤에 자정이 지났을 수 있다
+      if (signing.document.validUntil < seoulDate(now)) return mandateFailure('MANDATE400_1');
+      const read = readCredential(credential);
+      const signer = read && mockDb.findPasskeyByCredential(read.id);
+      const signed = read?.type === 'webauthn.get' && read.challenge === signing.challenge;
+      if (!signed || signer?.userId !== user.userId) return mandateFailure('MANDATE400_2');
+      mockDb.touchPasskey(signer.passkeyId);
+      const { paymentMethodId, termType, document, signedPayload } = signing;
+      const cards = mockDb.paymentMethodsOf(user.userId);
+      if (!cards.some((m) => m.paymentMethodId === paymentMethodId)) {
+        return paymentFailure('PAYMENT404_2');
+      }
+      const added = mockDb.addMandate(
+        { userId: user.userId, paymentMethodId, termType, document, signedPayload },
+        now,
+      );
+      return json(created(mandateView(added, now)), 201);
     }),
 
     // ── 검색 (계약: 팀 Notion "엔드포인트" DB, B1 · B2). 진행 상태는 시작한 뒤 흐른 시간으로 정한다 ──

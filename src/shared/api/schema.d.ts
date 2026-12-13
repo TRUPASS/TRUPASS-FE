@@ -248,6 +248,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mandates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 결제 권한 등록 — 패스키 서명 결과 제출
+         * @description 서명 준비(POST /mandates/signing-options)가 준 signingRequestId 와, 그 publicKey 로 startAuthentication() 이 돌려준 값을 그대로 보낸다. 서버가 서명을 검증하고 원본을 보관한 뒤 결제 권한을 저장한다. 이미 유효한 결제 권한이 있으면 그 권한은 REVOKED 가 되고, 카드 연결(linkedToMandate)도 새 권한의 카드로 바뀐다. 서명 요청은 서명 준비와 같은 로그인 세션에서 5분 안에 한 번만 쓸 수 있다. 실패해도 다시 쓸 수 없으니 서명 준비부터 다시 한다.
+         */
+        post: operations["registerMandate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mandates/signing-options": {
         parameters: {
             query?: never;
@@ -900,6 +920,100 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["MandateSigning"];
+        };
+        RegisterMandateBody: {
+            /**
+             * @description 서명 준비가 준 값
+             * @example msr_AAAAAAAAAAAAAAAAAAAAAA
+             */
+            signingRequestId: string;
+            /** @description startAuthentication() 이 돌려준 AuthenticationResponseJSON 그대로 */
+            credential: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * @description 결제 권한의 상태. ACTIVE(유효) · EXPIRED(유효기간이 지남) · REVOKED(폐기함)
+         * @enum {string}
+         */
+        MandateStatus: "ACTIVE" | "EXPIRED" | "REVOKED";
+        /** @description 결제 권한에 묶인 카드. 서명할 때의 값이다 */
+        MandatePaymentMethod: {
+            /**
+             * Format: int64
+             * @example 7
+             */
+            paymentMethodId: number;
+            /** @example 목업카드 */
+            cardCompany: string;
+            /**
+             * @description 카드 번호 끝 4자리. PG 가 가린 자리는 * 로 온다
+             * @example 1234
+             */
+            cardLast4: string;
+        };
+        /** @description 결제 권한 */
+        Mandate: {
+            /**
+             * Format: int64
+             * @example 2
+             */
+            mandateId: number;
+            /**
+             * @description 화면에 보여 줄 권한 번호. TP-M-{서명한 날 yyMMdd}{id, 두 자리 이상}
+             * @example TP-M-26121402
+             */
+            mandateNo: string;
+            /** @example 여행자 */
+            holderName: string;
+            paymentMethod: components["schemas"]["MandatePaymentMethod"];
+            /**
+             * Format: int64
+             * @description 1회 한도(원)
+             */
+            perPaymentLimit: number;
+            /**
+             * Format: int64
+             * @description 월 누적 한도(원)
+             */
+            monthlyLimit: number;
+            allowFlight: boolean;
+            allowStay: boolean;
+            allowExperience: boolean;
+            termType: components["schemas"]["MandateTermType"];
+            /**
+             * Format: date
+             * @description 유효기간 시작(한국 날짜)
+             * @example 2026-12-14
+             */
+            validFrom: string;
+            /**
+             * Format: date
+             * @description 유효기간 끝(그날 포함, 한국 날짜)
+             * @example 2027-12-13
+             */
+            validUntil: string;
+            approvalMode: components["schemas"]["MandateApprovalMode"];
+            status: components["schemas"]["MandateStatus"];
+            /** Format: date-time */
+            signedAt: string;
+            /**
+             * Format: date-time
+             * @description 폐기 시각. 폐기하지 않았으면 null
+             */
+            revokedAt?: string | null;
+            /**
+             * Format: int64
+             * @description 이번 달(한국 날짜) 이 권한으로 결제한 누적 금액(원). 결제 기능 전까지는 0
+             * @example 0
+             */
+            monthlyUsedAmount: number;
+        };
+        ApiResponseMandate: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["Mandate"];
         };
         CreateSearchBody: {
             /**
@@ -2257,6 +2371,39 @@ export interface operations {
                 };
             };
             /** @description PAYMENT404_2(없거나 내 카드가 아니거나 이미 삭제함) · PAYMENT409_1(결제 권한에 묶인 카드) · PAYMENT502_1(PG 서버 오류) · PAYMENT504_1(PG 응답 시간 초과) · PASSKEY403_1(등록된 패스키 없음) · PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 유효하지 않음) · PASSKEY503_1 · PASSKEY503_2 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    registerMandate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterMandateBody"];
+            };
+        };
+        responses: {
+            /** @description 등록한 결제 권한 (code = COMMON201) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMandate"];
+                };
+            };
+            /** @description COMMON400_1(필수 값 누락) · MANDATE400_1(서명 준비 뒤 날짜가 바뀌어 유효기간이 이미 지남) · MANDATE400_2(credential 형식이 틀렸거나 서명을 확인하지 못함) · MANDATE410_1(서명 요청이 만료됐거나 이미 썼거나 새 요청으로 바뀌었거나 다른 로그인 세션임) · PAYMENT404_2(서명 준비 뒤에 카드를 삭제함) · MANDATE500_1(서명 원본 보관 실패) · MANDATE503_1(서명 요청 저장소 장애) · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;
