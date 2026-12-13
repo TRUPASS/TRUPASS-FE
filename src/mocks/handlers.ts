@@ -32,6 +32,7 @@ import {
   registrationOptions,
   type PasskeyErrorCode,
 } from './fixtures/passkey';
+import { customerKeyOf, paymentMethodView } from './fixtures/payment';
 import { PLACE_SCENARIO_ERRORS, placeRecommendationFor } from './fixtures/places';
 import {
   combinationOf,
@@ -437,6 +438,18 @@ export function createHandlers({
         expiresAt: Date.now() + STEP_UP_TTL_S * 1000,
       });
       return json(ok({ stepUpToken, expiresIn: STEP_UP_TTL_S }));
+    }),
+
+    // ── 결제수단. 카드는 등록 API 로만 생기므로 처음에는 빈 목록이다 ──
+    http.get(api('/payment-methods'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      return json(
+        ok({
+          customerKey: customerKeyOf(user.userId),
+          paymentMethods: mockDb.paymentMethodsOf(user.userId).map(paymentMethodView),
+        }),
+      );
     }),
 
     // ── 검색 (계약: 팀 Notion "엔드포인트" DB, B1 · B2). 진행 상태는 시작한 뒤 흐른 시간으로 정한다 ──

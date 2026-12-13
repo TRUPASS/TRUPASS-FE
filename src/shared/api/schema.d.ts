@@ -204,6 +204,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payment-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 결제수단(카드) 목록
+         * @description 최근 등록 순이고 삭제한 카드는 빠진다. 카드가 없으면 paymentMethods 가 빈 배열이다. customerKey 는 PG 카드 등록창을 열 때 넘기는 고객 키다. 처음 조회할 때 만들어지고 이후에는 같은 값이다. 카드 번호는 끝 4자리만 주고 결제 토큰(billing key)은 주지 않는다.
+         */
+        get: operations["listPaymentMethods"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/searches": {
         parameters: {
             query?: never;
@@ -657,6 +677,65 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["StepUpToken"];
+        };
+        /** @description 등록한 카드 한 건 */
+        PaymentMethod: {
+            /**
+             * Format: int64
+             * @example 7
+             */
+            paymentMethodId: number;
+            /**
+             * @description 카드사
+             * @example 목업카드
+             */
+            cardCompany: string;
+            /**
+             * @description CREDIT(신용) · CHECK(체크)
+             * @enum {string}
+             */
+            cardType: "CREDIT" | "CHECK";
+            /**
+             * @description 카드 번호 끝 4자리. PG 가 가린 자리는 * 로 온다
+             * @example 1234
+             */
+            cardLast4: string;
+            /**
+             * Format: int32
+             * @description 유효기간 월. PG 가 주지 않으면 null (키는 항상 있다)
+             * @example 12
+             */
+            expiryMonth: number | null;
+            /**
+             * Format: int32
+             * @description 유효기간 연(4자리). PG 가 주지 않으면 null (키는 항상 있다)
+             * @example 2029
+             */
+            expiryYear: number | null;
+            /** @enum {string} */
+            status: "ACTIVE" | "DELETED";
+            /** @description 유효한 결제 권한에 묶여 있는가. 유효기간이 지난 권한은 묶이지 않은 것으로 본다. 묶인 카드는 삭제할 수 없다 */
+            linkedToMandate: boolean;
+            /**
+             * Format: date-time
+             * @description 등록 시각
+             * @example 2026-12-13T03:04:05Z
+             */
+            createdAt: string;
+        };
+        PaymentMethodList: {
+            /**
+             * @description PG 카드 등록창에 넘기는 고객 키
+             * @example tp_cus_3f2b8c
+             */
+            customerKey: string;
+            paymentMethods: components["schemas"]["PaymentMethod"][];
+        };
+        ApiResponsePaymentMethodList: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["PaymentMethodList"];
         };
         CreateSearchBody: {
             /**
@@ -1865,6 +1944,35 @@ export interface operations {
                 };
             };
             /** @description PASSKEY400_1(challenge 없음 · 만료 · 이미 씀) · PASSKEY400_2(패스키 검증 실패 · 필드 누락) · PASSKEY403_5(이 패스키로는 그 삭제를 승인할 수 없다) · PASSKEY404_1(그사이 삭제할 패스키가 사라짐) · PASSKEY503_1 · PASSKEY503_2 · COMMON400_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listPaymentMethods: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 고객 키와 내 카드들 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePaymentMethodList"];
+                };
+            };
+            /** @description COMMON401(토큰 없음) · COMMON401_1(토큰이 틀렸거나 만료됨) */
             default: {
                 headers: {
                     [name: string]: unknown;
