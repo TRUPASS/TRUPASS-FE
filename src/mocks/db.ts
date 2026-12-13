@@ -1,3 +1,4 @@
+import type { Schemas } from '@/shared/api/client';
 import type { MockScenario } from './fixtures/checkout';
 import type { MockPlaces } from './fixtures/places';
 import type { MockSearch } from './fixtures/search';
@@ -105,6 +106,19 @@ export interface MockStepUpGrant {
   expiresAt: number;
 }
 
+/** 결제 권한 서명 요청. 사용자마다 하나만 두고, 결제 권한을 등록할 때 한 번 꺼내 쓴다 */
+export interface MockSigningRequest {
+  signingRequestId: string;
+  paymentMethodId: number;
+  termType: Schemas['MandateTermType'];
+  document: Schemas['MandateDocument'];
+  signedPayload: string;
+  /** 서명할 값 (서명 원문의 SHA-256) */
+  challenge: string;
+  /** 만료 시각 (ms) */
+  expiresAt: number;
+}
+
 // 패스키도 가입한 사람처럼 새로고침해도 남도록 localStorage 에 둔다
 const PASSKEYS_KEY = 'tp.mock.passkeys';
 let passkeys: MockPasskey[] | null = null;
@@ -205,6 +219,8 @@ const allPaymentMethods = () => (paymentMethods ??= loadPaymentMethods());
 const challenges = new Map<string, MockChallenge>();
 const challengeKey = (kind: MockChallengeKind, userId: number) => `${kind}.${userId}`;
 const stepUpGrants = new Map<string, MockStepUpGrant>();
+// 결제 권한 서명 요청(5분짜리)도 탭 메모리에만 둔다. 열쇠는 userId
+const signingRequests = new Map<number, MockSigningRequest>();
 
 // 장소 추천: 검색 한 버전("searchId.versionNo")마다 가장 최근 추천 하나. 탭 메모리에만 둔다
 const places = new Map<string, MockPlaces>();
@@ -428,6 +444,16 @@ export const mockDb = {
     stepUpGrants.delete(token);
     return found;
   },
+  /** 결제 권한 서명 요청을 새로 둔다. 이전 요청은 쓸 수 없게 된다 */
+  saveSigningRequest(userId: number, request: MockSigningRequest) {
+    signingRequests.set(userId, request);
+  },
+  /** 서명 요청을 꺼내며 지운다 (한 번만 쓸 수 있다) */
+  takeSigningRequest(userId: number): MockSigningRequest | undefined {
+    const found = signingRequests.get(userId);
+    signingRequests.delete(userId);
+    return found;
+  },
   /** 이미 쓴(폐기된) refresh token 인가 */
   refreshTokenUsed(token: string): boolean {
     return usedRefreshTokens.has(token);
@@ -452,6 +478,7 @@ export function resetMockDb() {
   paymentMethods = null;
   challenges.clear();
   stepUpGrants.clear();
+  signingRequests.clear();
   try {
     localStorage.removeItem(USERS_KEY);
     localStorage.removeItem(PASSKEYS_KEY);

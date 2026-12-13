@@ -248,6 +248,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mandates/signing-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 결제 권한 서명 준비 — 권한 증명서와 패스키 서명 옵션
+         * @description 고른 카드 · 한도 · 허용 항목 · 유효기간 · 승인 방식으로 권한 증명서(document)와 서명 원문(signedPayload)을 만든다. result.publicKey 를 고치지 않고 startAuthentication({ optionsJSON }) 에 넘긴다. challenge 는 서명 원문(UTF-8)의 SHA-256 이다. 서명 결과는 signingRequestId 와 함께 POST /mandates 로 보낸다. 이 요청만으로는 결제 권한이 저장되지 않는다. 서명 요청은 지금 로그인 세션에 묶여 5분(expiresAt) 동안 남고, 다시 부르면 이전 요청은 쓸 수 없게 된다. 유효기간은 오늘(한국 날짜)부터 시작한다.
+         */
+        post: operations["prepareMandateSigning"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/searches": {
         parameters: {
             query?: never;
@@ -779,6 +799,107 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["PaymentMethod"];
+        };
+        /**
+         * @description 유효기간 종류. SIX_MONTHS(6개월) · ONE_YEAR(1년) · CUSTOM(끝 날짜를 직접 정함)
+         * @enum {string}
+         */
+        MandateTermType: "SIX_MONTHS" | "ONE_YEAR" | "CUSTOM";
+        /**
+         * @description 결제할 때의 승인 방식. PASSKEY_EVERY_PAYMENT(결제마다 패스키로 확인) · AUTO_WITHIN_LIMIT(한도 안이면 확인 없이 진행)
+         * @enum {string}
+         */
+        MandateApprovalMode: "PASSKEY_EVERY_PAYMENT" | "AUTO_WITHIN_LIMIT";
+        MandateSigningBody: {
+            /**
+             * Format: int64
+             * @description 결제 권한에 묶을 카드
+             * @example 7
+             */
+            paymentMethodId: number;
+            /**
+             * Format: int64
+             * @description 1회 한도(원)
+             * @example 2000000
+             */
+            perPaymentLimit: number;
+            /**
+             * Format: int64
+             * @description 월 누적 한도(원). 1회 한도 이상이어야 한다
+             * @example 5000000
+             */
+            monthlyLimit: number;
+            /** @description 항공권 결제를 허용하는가. 세 항목 중 하나는 true 여야 한다 */
+            allowFlight: boolean;
+            allowStay: boolean;
+            allowExperience: boolean;
+            termType: components["schemas"]["MandateTermType"];
+            /**
+             * Format: date
+             * @description 유효기간 끝(그날 포함). termType 이 CUSTOM 일 때만 보낸다. 오늘부터 1년 이내
+             * @example 2027-06-30
+             */
+            validUntil?: string;
+            approvalMode: components["schemas"]["MandateApprovalMode"];
+        };
+        /** @description 권한 증명서. 서명하기 전에 화면에 보여 준다 */
+        MandateDocument: {
+            /**
+             * @description 발급 대상 이름(Google 계정 이름. 없으면 닉네임, 그것도 없으면 이메일)
+             * @example 여행자
+             */
+            holderName: string;
+            email: string;
+            /** @example 목업카드 */
+            cardCompany: string;
+            /**
+             * @description 카드 번호 끝 4자리. PG 가 가린 자리는 * 로 온다
+             * @example 1234
+             */
+            cardLast4: string;
+            /** Format: int64 */
+            perPaymentLimit: number;
+            /** Format: int64 */
+            monthlyLimit: number;
+            allowedItems: ("FLIGHT" | "STAY" | "EXPERIENCE")[];
+            /**
+             * Format: date
+             * @description 유효기간 시작(오늘, 한국 날짜)
+             * @example 2026-12-14
+             */
+            validFrom: string;
+            /**
+             * Format: date
+             * @description 유효기간 끝(그날 포함, 한국 날짜)
+             * @example 2027-12-13
+             */
+            validUntil: string;
+            approvalMode: components["schemas"]["MandateApprovalMode"];
+        };
+        MandateSigning: {
+            /**
+             * @description 결제 권한 등록(POST /mandates)에 그대로 보낸다
+             * @example msr_AAAAAAAAAAAAAAAAAAAAAA
+             */
+            signingRequestId: string;
+            document: components["schemas"]["MandateDocument"];
+            /** @description 서명 원문(키를 알파벳 순으로 적은 JSON) */
+            signedPayload: string;
+            /** @description PublicKeyCredentialRequestOptionsJSON. FE 는 고치지 않고 브라우저에 넘긴다 */
+            publicKey: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: date-time
+             * @description 이 서명 요청이 만료되는 시각. 지나면 서명 준비부터 다시 한다
+             */
+            expiresAt: string;
+        };
+        ApiResponseMandateSigning: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["MandateSigning"];
         };
         CreateSearchBody: {
             /**
@@ -2136,6 +2257,39 @@ export interface operations {
                 };
             };
             /** @description PAYMENT404_2(없거나 내 카드가 아니거나 이미 삭제함) · PAYMENT409_1(결제 권한에 묶인 카드) · PAYMENT502_1(PG 서버 오류) · PAYMENT504_1(PG 응답 시간 초과) · PASSKEY403_1(등록된 패스키 없음) · PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 유효하지 않음) · PASSKEY503_1 · PASSKEY503_2 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    prepareMandateSigning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MandateSigningBody"];
+            };
+        };
+        responses: {
+            /** @description 권한 증명서와 서명 옵션 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMandateSigning"];
+                };
+            };
+            /** @description COMMON400(읽을 수 없는 본문 · 모르는 값) · COMMON400_1(필수 값 누락 · 0 이하 한도 · 월 한도 < 1회 한도 · 허용 항목 없음 · validUntil 과 termType 불일치) · MANDATE400_1(직접 정한 유효기간이 오늘 이전이거나 1년을 넘음) · PAYMENT404_2(없거나 내 카드가 아니거나 삭제한 카드) · PASSKEY403_1(등록된 패스키 없음) · PASSKEY503_2 · MANDATE503_1(서명 요청 저장소 장애) · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;
