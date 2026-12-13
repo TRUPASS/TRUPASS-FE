@@ -55,6 +55,8 @@ describe('결제수단 관리', () => {
 
   it('카드를 최근 등록 순으로 보여 주고, 결제 권한에 연결된 카드를 표시한다', async () => {
     const { userId } = signInMock();
+    // 화면은 이 기기의 시간대로 날짜를 적으므로, 어느 시간대에서 돌려도 같도록 로컬 정오로 만든다
+    const noon = (day: number) => new Date(2026, 11, day, 12).toISOString();
     mockDb.addPaymentMethod({
       userId,
       cardCompany: '한울카드',
@@ -62,7 +64,7 @@ describe('결제수단 관리', () => {
       expiryMonth: 8,
       expiryYear: 2029,
       linkedToMandate: true,
-      createdAt: '2026-12-01T03:00:00Z',
+      createdAt: noon(1),
     });
     mockDb.addPaymentMethod({
       userId,
@@ -70,7 +72,7 @@ describe('결제수단 관리', () => {
       cardLast4: '12**',
       expiryMonth: null,
       expiryYear: null,
-      createdAt: '2026-12-13T03:00:00Z',
+      createdAt: noon(13),
     });
     renderPage();
 
