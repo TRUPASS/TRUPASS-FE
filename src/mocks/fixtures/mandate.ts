@@ -1,5 +1,6 @@
 // Mock 결제 권한의 입력 규칙과 응답 모양. 백엔드(MandateController · MandateSigningService)와 같은 형식으로 돌려준다.
 import type { Schemas } from '@/shared/api/client';
+import { isCalendarDate, lastDayOfTerm, seoulDate } from '@/shared/lib/seoulDate';
 import type { MockPaymentMethod, MockUser } from '../db';
 import { randomBase64Url, toBase64Url } from './passkey';
 
@@ -27,13 +28,6 @@ const REQUIRED = [
   'approvalMode',
 ] as const;
 
-/** 달력에 있는 'YYYY-MM-DD' 인가 */
-function isDate(value: unknown): boolean {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
-}
-
 /**
  * 서명 준비 본문을 읽을 수 있는가. 값의 종류가 틀리면(모르는 termType · 날짜가 아닌 validUntil 등)
  * 백엔드는 입력값 검사까지 가지 못하고 COMMON400 을 준다. 빠진 값은 여기서 보지 않는다.
@@ -48,7 +42,7 @@ export function signingBodyReadable(body: unknown): body is Record<string, unkno
     ITEM_FIELDS.every((f) => fits(f, (v) => typeof v === 'boolean')) &&
     fits('termType', (v) => TERM_TYPES.includes(v)) &&
     fits('approvalMode', (v) => APPROVAL_MODES.includes(v)) &&
-    fits('validUntil', isDate)
+    fits('validUntil', isCalendarDate)
   );
 }
 
@@ -75,26 +69,14 @@ export function signingBodyErrors(body: Record<string, unknown>): Record<string,
   return Object.keys(errors).length ? errors : null;
 }
 
-/** 한국 날짜 'YYYY-MM-DD'. 한국은 서머타임이 없어 늘 UTC+9 다 */
-export const seoulDate = (now: number) =>
-  new Date(now + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
-
-/** start 에서 months 달 뒤의 하루 전. 그 달에 없는 날이면 말일로 본다 (8월 31일의 6개월 뒤는 2월 말일) */
-function monthsEnd(start: string, months: number): string {
-  const [year = 0, month = 1, day = 1] = start.split('-').map(Number);
-  const lastDay = new Date(Date.UTC(year, month + months, 0)).getUTCDate();
-  const end = new Date(Date.UTC(year, month - 1 + months, Math.min(day, lastDay) - 1));
-  return end.toISOString().slice(0, 10);
-}
-
 /** 유효기간(한국 날짜, 시작과 끝 모두 포함). 직접 정한 끝이 오늘부터 1년 안이 아니면 null */
 export function validityOf(
   { termType, validUntil }: Pick<SigningBody, 'termType' | 'validUntil'>,
   now: number,
 ): Pick<MandateDocument, 'validFrom' | 'validUntil'> | null {
   const validFrom = seoulDate(now);
-  const oneYearEnd = monthsEnd(validFrom, 12);
-  if (termType === 'SIX_MONTHS') return { validFrom, validUntil: monthsEnd(validFrom, 6) };
+  const oneYearEnd = lastDayOfTerm(validFrom, 12);
+  if (termType === 'SIX_MONTHS') return { validFrom, validUntil: lastDayOfTerm(validFrom, 6) };
   if (termType === 'ONE_YEAR') return { validFrom, validUntil: oneYearEnd };
   // 'YYYY-MM-DD' 는 글자 순서가 날짜 순서와 같다
   if (!validUntil || validUntil < validFrom || validUntil > oneYearEnd) return null;
