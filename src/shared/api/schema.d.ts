@@ -217,7 +217,11 @@ export interface paths {
          */
         get: operations["listPaymentMethods"];
         put?: never;
-        post?: never;
+        /**
+         * 결제수단(카드) 등록
+         * @description PG 카드 등록창(빌링 인증)이 성공 주소로 돌려준 authKey 와, 등록창을 열 때 쓴 customerKey 를 보낸다. 서버가 결제 토큰(billing key)을 발급받아 카드를 등록한다. 카드 번호와 결제 토큰은 응답에 없다. 등록만으로는 결제되지 않고, 결제 권한에 묶어야 결제에 쓸 수 있다. 재확인(action = PAYMENT_METHOD_REGISTER, targetId 없음)은 카드 등록창을 열기 전이 아니라 이 요청 직전에 한다. 재확인에서 거절되면 PG 는 부르지 않으므로 같은 authKey 로 다시 보낼 수 있다. authKey 는 한 번만 쓸 수 있다. 백엔드가 Mock PG 로 동작하는 동안에는 authKey 가 fail_ 로 시작하면 PAYMENT422_3, timeout_ 이면 PAYMENT504_1, error_ 면 PAYMENT502_1 이고, check_ 면 체크카드로 등록된다.
+         */
+        post: operations["registerPaymentMethod"];
         delete?: never;
         options?: never;
         head?: never;
@@ -740,6 +744,21 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["PaymentMethodList"];
+        };
+        RegisterPaymentMethodBody: {
+            /** @description 카드 등록창이 성공 주소로 돌려준 인증 키. 한 번만 쓸 수 있다 */
+            authKey: string;
+            /**
+             * @description 카드 등록창을 열 때 쓴 고객 키 (GET /payment-methods 의 customerKey)
+             * @example tp_cus_3f2b8c
+             */
+            customerKey: string;
+        };
+        ApiResponsePaymentMethod: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["PaymentMethod"];
         };
         CreateSearchBody: {
             /**
@@ -2026,6 +2045,42 @@ export interface operations {
                 };
             };
             /** @description COMMON401(토큰 없음) · COMMON401_1(토큰이 틀렸거나 만료됨) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    registerPaymentMethod: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId})도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
+                "X-Step-Up-Token": components["parameters"]["StepUpToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterPaymentMethodBody"];
+            };
+        };
+        responses: {
+            /** @description 등록한 카드. 새 카드는 결제 권한에 묶여 있지 않다 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePaymentMethod"];
+                };
+            };
+            /** @description COMMON400_1(입력값 오류) · PAYMENT400_1(내 고객 키가 아님) · PAYMENT422_3(카드 등록 거절 · 이미 쓴 authKey) · PAYMENT502_1(PG 서버 오류) · PAYMENT504_1(PG 응답 시간 초과) · PASSKEY403_1(등록된 패스키 없음) · PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 유효하지 않음) · PASSKEY503_1 · PASSKEY503_2 · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;

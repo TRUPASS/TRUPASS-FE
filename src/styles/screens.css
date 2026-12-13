@@ -2681,6 +2681,14 @@ body[data-stage='done'] .dots.live {
   .pnl-f > .acts {
     flex: 1 1 0;
   }
+  /* 설명 글이 함께 있는 아래 줄: 글 아래에 버튼을 놓는다 */
+  .pnl-f.stack {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .pnl-f.stack > * {
+    flex: none;
+  }
   .auth-win {
     min-height: 0;
     padding: 18px 18px 20px;

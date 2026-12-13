@@ -4,7 +4,8 @@ import { failure, ok } from '@/mocks/fixtures/auth';
 import { signInMock } from '@/test/mockSession';
 import { server } from '@/test/server';
 import { ApiError } from './client';
-import { listPaymentMethods } from './paymentMethod';
+import { STEP_UP_HEADER } from './passkey';
+import { listPaymentMethods, registerPaymentMethod } from './paymentMethod';
 
 const CARD = {
   paymentMethodId: 7,
@@ -80,5 +81,37 @@ describe('결제수단 목록 조회 (listPaymentMethods)', () => {
       ),
     );
     await expect(listPaymentMethods()).rejects.toMatchObject({ status: 500, code: 'COMMON500' });
+  });
+});
+
+describe('결제수단 등록 (registerPaymentMethod)', () => {
+  const REGISTRATION = { authKey: 'auth-1', customerKey: 'tp_cus_1' };
+
+  it('재확인 토큰은 헤더에, 인증 키와 고객 키는 본문에 실어 보내고 등록한 카드를 받는다', async () => {
+    signInMock();
+    const seen: unknown[] = [];
+    server.use(
+      http.post('*/payment-methods', async ({ request }) => {
+        seen.push(request.headers.get(STEP_UP_HEADER), await request.json());
+        return HttpResponse.json(ok(CARD) as object, { status: 201 });
+      }),
+    );
+
+    expect(await registerPaymentMethod(REGISTRATION, 'step-up-1')).toEqual(CARD);
+    expect(seen).toEqual(['step-up-1', REGISTRATION]);
+  });
+
+  it('응답에 카드 정보가 없거나 빠진 값이 있으면 실패로 본다', async () => {
+    signInMock();
+    for (const result of [undefined, { ...CARD, paymentMethodId: undefined }]) {
+      server.use(
+        http.post('*/payment-methods', () =>
+          HttpResponse.json(ok(result) as object, { status: 201 }),
+        ),
+      );
+      await expect(registerPaymentMethod(REGISTRATION, 'step-up-1')).rejects.toBeInstanceOf(
+        ApiError,
+      );
+    }
   });
 });

@@ -27,12 +27,12 @@ pnpm install
 cp .env.example .env.local
 ```
 
-| 키                      | 설명                                                                                                                                  |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `VITE_API_BASE_URL`     | 백엔드(Spring Boot) 주소. 기본 `http://localhost:8080`                                                                                |
-| `VITE_USE_MOCK`         | `true` 면 MSW 가 API 를 가로채 Mock 응답을 돌려줍니다 (로그인 포함)                                                                   |
-| `VITE_GOOGLE_CLIENT_ID` | Google 로그인 버튼의 OAuth 클라이언트 ID(공개 값). 백엔드 `GOOGLE_OAUTH_CLIENT_IDS` 와 같은 값. 비우면 로그인 없이 화면만 이어 봅니다 |
-| `VITE_TOSS_CLIENT_KEY`  | 토스페이먼츠 **클라이언트 키**(공개 키). **시크릿 키는 절대 FE 에 넣지 않습니다.**                                                    |
+| 키                      | 설명                                                                                                                                                                                     |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_API_BASE_URL`     | 백엔드(Spring Boot) 주소. 기본 `http://localhost:8080`                                                                                                                                   |
+| `VITE_USE_MOCK`         | `true` 면 MSW 가 API 를 가로채 Mock 응답을 돌려줍니다 (로그인 포함)                                                                                                                      |
+| `VITE_GOOGLE_CLIENT_ID` | Google 로그인 버튼의 OAuth 클라이언트 ID(공개 값). 백엔드 `GOOGLE_OAUTH_CLIENT_IDS` 와 같은 값. 비우면 로그인 없이 화면만 이어 봅니다                                                    |
+| `VITE_TOSS_CLIENT_KEY`  | 토스페이먼츠 **API 개별 연동 클라이언트 키**(공개 키, `test_ck_…`). 카드 등록창을 엽니다. Mock 모드에서 비우면 등록창 없이 마친 것으로 봅니다. **시크릿 키는 절대 FE 에 넣지 않습니다.** |
 
 `VITE_` 로 시작하는 값은 빌드 결과물(브라우저)에 그대로 노출됩니다. 비밀 값은 넣지 마세요.
 `pnpm build` 는 환경 변수를 먼저 검사해서, 시크릿(Google client secret `GOCSPX-…`, 토스 시크릿 키 `…_sk_…`)이 들어 있거나
@@ -384,7 +384,7 @@ src/
 ├── shared/
 │   ├── api/    # client.ts, auth.ts(로그인 · 로그아웃 · 내 정보), schema.d.ts(생성물), queries/
 │   ├── auth/   # 로그인 상태(session), 토큰을 붙이고 바꾸는 fetch(authFetch), 로그인 방식(mode)
-│   ├── lib/    # env, format, cx, prompts(적어 둔 검색 문장), passkey(스텁), toss(스텁)
+│   ├── lib/    # env, format, cx, prompts(적어 둔 검색 문장), passkey, toss(카드 등록창, 결제 요청은 스텁)
 │   ├── sample/ # 화면을 채우는 예시 데이터
 │   └── ui/     # 공용 컴포넌트
 ├── styles/     # 디자인 시스템 CSS (tokens, components, screens)
