@@ -35,8 +35,8 @@ export function cardWindowMessage(code: string | null): string {
   return '카드 등록을 마치지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
 }
 
-/** 카드 등록창을 연다. 마치면 결제수단 관리 화면으로 돌아온다 */
-export async function requestCard(customerKey: string): Promise<void> {
+/** 카드 등록창을 연다. 마치면 결제수단 관리 화면으로 돌아온다. signal 을 중단하면 창을 닫는다 */
+export async function requestCard(customerKey: string, signal: AbortSignal): Promise<void> {
   const back = `${window.location.origin}${routes.paymentMethods}?${RETURN_PARAM}=`;
   // Mock 모드에서 토스 키가 없으면 등록창을 마친 것처럼 바로 돌아온다
   if (env.useMock && !env.tossClientKey) {
@@ -44,7 +44,10 @@ export async function requestCard(customerKey: string): Promise<void> {
     window.location.assign(`${back}success&${keys.toString()}`);
     return;
   }
-  await openCardWindow({ customerKey, successUrl: `${back}success`, failUrl: `${back}fail` });
+  await openCardWindow(
+    { customerKey, successUrl: `${back}success`, failUrl: `${back}fail` },
+    signal,
+  );
 }
 
 /** 등록창에서 돌아온 주소면 그 결과를, 아니면 null */

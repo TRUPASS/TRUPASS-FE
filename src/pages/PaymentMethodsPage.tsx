@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { AppFooter } from '@/app/layout/AppFooter';
 import { AppHeader } from '@/app/layout/AppHeader';
@@ -127,6 +127,10 @@ export function PaymentMethodsPage() {
     return () => window.removeEventListener('pageshow', restore);
   }, []);
 
+  // PC 의 등록창은 화면을 옮겨도 남으므로, 이 화면을 떠날 때 닫는다
+  const cardWindow = useRef<AbortController | null>(null);
+  useEffect(() => () => cardWindow.current?.abort(), []);
+
   const methods = query.data?.paymentMethods ?? [];
   const loading = signedIn && query.isPending;
   // 받아 둔 목록이 있으면 다시 불러오다 실패해도 그 목록을 그대로 보여 주고, 최신이 아닐 수 있다고 알린다
@@ -141,12 +145,15 @@ export function PaymentMethodsPage() {
   /** 1단계: 카드 등록창을 연다. 마치면 이 화면의 주소로 돌아온다 */
   const openWindow = async () => {
     if (!customerKey) return;
+    const opened = new AbortController();
+    cardWindow.current = opened;
     setBusy('window');
     setNotice(null);
     try {
       // 등록을 마치면 다른 주소로 이동하므로, 이동할 때까지 버튼을 막아 둔다
-      await requestCard(customerKey);
+      await requestCard(customerKey, opened.signal);
     } catch (error) {
+      if (opened.signal.aborted) return; // 화면을 떠나며 닫았다. 등록 실패가 아니다
       setNotice(windowNotice(cardWindowErrorCode(error)));
       setBusy(null);
     }

@@ -183,14 +183,28 @@ describe('카드 등록', () => {
     await userEvent.click(button);
 
     const page = `${location.origin}${routes.paymentMethods}`;
-    expect(openCardWindow).toHaveBeenCalledWith({
-      customerKey,
-      successUrl: `${page}?card=success`,
-      failUrl: `${page}?card=fail`,
-    });
+    expect(openCardWindow).toHaveBeenCalledWith(
+      { customerKey, successUrl: `${page}?card=success`, failUrl: `${page}?card=fail` },
+      expect.any(AbortSignal),
+    );
     expect(screen.getByRole('button', { name: '등록창 여는 중' })).toBeDisabled();
     // 본인 확인은 등록창을 열기 전이 아니라 등록 직전에 한다
     expect(passkey.asserted).toBe(0);
+  });
+
+  it('등록창을 띄워 둔 채 화면을 떠나면 등록창을 닫는다', async () => {
+    signInWithPasskey();
+    vi.mocked(openCardWindow).mockReturnValue(new Promise(() => {}));
+    const { router } = renderPage();
+    const button = await addButton();
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    const signal = vi.mocked(openCardWindow).mock.calls[0]?.[1];
+    expect(signal?.aborted).toBe(false);
+
+    await act(() => router.navigate(routes.login));
+
+    expect(signal?.aborted).toBe(true);
   });
 
   it('등록창을 닫으면 취소했다고 알리고, 다시 열 수 있다', async () => {
