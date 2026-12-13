@@ -35,6 +35,15 @@ export type MandateField =
   'paymentMethodId' | 'perPaymentLimit' | 'monthlyLimit' | 'allowedItems' | 'validUntil';
 export type MandateFieldErrors = Partial<Record<MandateField, string>>;
 
+/** 칸마다 커서를 옮길 자리의 id. 검사에 걸리면 첫 번째로 걸린 칸으로 간다 */
+export const FIELD_ID: Record<MandateField, string> = {
+  paymentMethodId: 'md-card',
+  perPaymentLimit: 'md-per',
+  monthlyLimit: 'md-month',
+  allowedItems: 'md-items',
+  validUntil: 'md-until',
+};
+
 /** 금액 칸의 글자를 원 단위 숫자로 읽는다. 쉼표와 빈칸은 무시한다. 1원 이상의 정수가 아니면 null */
 export function parseAmount(text: string): number | null {
   const digits = text.replace(/[,\s]/g, '');

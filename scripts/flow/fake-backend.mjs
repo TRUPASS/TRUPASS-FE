@@ -8,6 +8,7 @@
 //   결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록 (FE 가 배포본 결과 화면에 맞춰 적은 계약)
 //                     — GET …/offers · PUT …/combination · POST /searches/{id}/versions · GET /searches/{id}/versions
 //                       금액은 아래에 미리 적어 둔 값이다 (추가 선택은 두지 않는다)
+//   결제 권한 등록 — GET /payment-methods · GET /passkeys (카드와 패스키가 하나씩 있다) · POST /mandates/signing-options
 //   최근 검색 (새 검색 화면) — GET /searches?limit=. 검색마다 한 줄, 다시 열 버전은 COMPLETED · IN_PROGRESS 중 가장 최신
 // 응답은 모두 {isSuccess, code, message, result} 형식이고, 다른 출처(origin)에서 부르므로 CORS 머리글을 붙인다.
 
@@ -15,6 +16,26 @@
 const ACCOUNTS = {
   traveler: { email: 'traveler@example.com', name: '여행자', emailVerified: true },
   unverified: { email: 'unverified@example.com', name: '미인증', emailVerified: false },
+};
+
+// 결제 권한 등록 화면이 쓰는 카드와 패스키
+const CARD = {
+  paymentMethodId: 1,
+  cardCompany: '목업카드',
+  cardType: 'CREDIT',
+  cardLast4: '4821',
+  expiryMonth: 12,
+  expiryYear: 2029,
+  status: 'ACTIVE',
+  linkedToMandate: false,
+  createdAt: '2026-12-01T00:00:00Z',
+};
+const PASSKEY = {
+  passkeyId: 1,
+  createdAt: '2026-12-01T00:00:00Z',
+  lastUsedAt: null,
+  transports: ['internal'],
+  backedUp: false,
 };
 
 // 검색 진행 시간표 (시작 뒤 ms). 폴링 간격(1.5초)과 엇갈리게 두어 단계마다 한 번은 보이게 한다
@@ -256,6 +277,39 @@ export function createFakeBackend() {
         const token = refresh.get(body.refreshToken);
         if (token) token.revoked = true;
         return send(200, { isSuccess: true, code: 'COMMON200', message: '성공했습니다.' });
+      }
+      case 'GET /payment-methods':
+      case 'GET /passkeys':
+      case 'POST /mandates/signing-options': {
+        const userId = access.get(bearer);
+        if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
+        if (path === '/passkeys') return ok({ passkeys: [PASSKEY] });
+        if (path === '/payment-methods') {
+          return ok({ customerKey: `tp_cus_flow_${userId}`, paymentMethods: [CARD] });
+        }
+        const { email, name } = [...users.values()].find((u) => u.userId === userId);
+        return ok({
+          signingRequestId: 'msr_flow',
+          document: {
+            holderName: name,
+            email,
+            cardCompany: CARD.cardCompany,
+            cardLast4: CARD.cardLast4,
+            perPaymentLimit: body.perPaymentLimit,
+            monthlyLimit: body.monthlyLimit,
+            allowedItems: [
+              ...(body.allowFlight ? ['FLIGHT'] : []),
+              ...(body.allowStay ? ['STAY'] : []),
+              ...(body.allowExperience ? ['EXPERIENCE'] : []),
+            ],
+            validFrom: '2026-12-01',
+            validUntil: '2027-11-30',
+            approvalMode: body.approvalMode,
+          },
+          signedPayload: '{}',
+          publicKey: { challenge: 'Zmxvdw', rpId: '127.0.0.1', allowCredentials: [] },
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        });
       }
       case 'GET /users/me': {
         if (!bearer) return fail(401, 'COMMON401', '인증이 필요합니다.');

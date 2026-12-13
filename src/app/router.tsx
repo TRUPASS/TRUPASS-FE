@@ -47,7 +47,14 @@ export const router = createBrowserRouter([
       { path: routes.searching, element: <SearchingPage /> },
       { path: routes.results, element: <ResultsPage /> },
       { path: routes.places, element: <PlacesPage /> },
-      { path: routes.mandate, element: <MandatePage /> },
+      {
+        path: routes.mandate,
+        element: (
+          <RequireSession>
+            <MandatePage />
+          </RequireSession>
+        ),
+      },
       { path: routes.checkout, element: <CheckoutPage /> },
       { path: routes.paying, element: <PayingPage /> },
       { path: routes.complete, element: <CompletePage /> },

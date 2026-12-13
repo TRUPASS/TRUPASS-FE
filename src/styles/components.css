@@ -298,6 +298,15 @@
   line-height: 18px;
   color: var(--tx-3);
 }
+.hint.bad {
+  color: var(--bad);
+}
+.inp:has(input[aria-invalid='true']) {
+  border-color: var(--bad);
+}
+.inp:has(input:disabled) {
+  background: var(--surface-sub);
+}
 
 /* 체크박스 · 라디오: 실제 input 은 .vh 로 숨기고 바로 뒤의 상자가 상태를 보여 준다. 테두리 굵기는 상태가 바뀌어도 같다.
    쓸 수 없는 상태는 투명도가 아니라 회색 면과 옅은 테두리로 보여 준다(이름은 계속 읽힌다) */

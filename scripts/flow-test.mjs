@@ -778,7 +778,35 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   await page.goto(url('/places'));
   await page.waitForTimeout(300);
   await go(page, '**/pay/mandate', () => page.click('.sum .btn.pri'));
+  await page.waitForURL('**/login', { timeout: 4000 }).catch(() => {});
+  ok('로그인하지 않고 결제 권한 등록으로 가면 로그인 화면으로 간다', at(page, '/login'));
+  await page.waitForSelector('.auth-gsi .fake-gsi', { timeout: 4000 }).catch(() => {});
+  await go(page, '**/search', () => page.click('.auth-gsi .fake-gsi'), '.ask');
+  await page.goto(url('/places'));
+  await page.waitForTimeout(300);
+  await go(page, '**/pay/mandate', () => page.click('.sum .btn.pri'), '.su-form');
   ok('장소 → 결제 권한 등록', at(page, '/pay/mandate'));
+  await page.click('button:has-text("서명할 내용 확인")');
+  const doc = await page
+    .waitForSelector('.two-r:has-text("권한 증명서"):has(button)', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '결제 권한 등록: 서버가 만든 권한 증명서를 서명 전에 보여 준다',
+    doc.includes('목업카드 ···· 4821') &&
+      doc.includes('2,000,000원') &&
+      doc.includes('2027.11.30까지'),
+    doc,
+  );
+  // [내용 수정]이 제출 버튼 자리에 있어, 누르는 사이 폼이 다시 제출되지 않는지 본다
+  await page.click('button:has-text("내용 수정")');
+  await page.waitForTimeout(500);
+  ok(
+    '결제 권한 등록: [내용 수정]을 누르면 다시 고칠 수 있다',
+    (await page.isEnabled('#md-per')) &&
+      (await page.locator('button:has-text("패스키로 서명하고 등록")').count()) === 0,
+  );
+  await page.click('button:has-text("서명할 내용 확인")');
   await go(page, '**/pay/checkout', () => page.click('button:has-text("패스키로 서명하고 등록")'));
   ok('결제 권한 등록 → 결제 확인', at(page, '/pay/checkout'));
   await go(page, '**/pay/processing', () => page.click('a:has-text("패스키로 승인하고 결제")'));
