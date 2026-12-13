@@ -12,12 +12,15 @@ import {
   requestCard,
   withoutWindowParams,
 } from '@/features/paymentMethod/cardWindow';
-import { cardRegisterMessage } from '@/features/paymentMethod/messages';
+import { cardRegisterMessage, cardRemoveMessage } from '@/features/paymentMethod/messages';
 import { CardRegisterError, registerCard } from '@/features/paymentMethod/register';
+import { CardRemoveError, removeCard } from '@/features/paymentMethod/remove';
+import { ApiError } from '@/shared/api/client';
 import type { CardRegistration, PaymentMethod } from '@/shared/api/paymentMethod';
 import { usePasskeys, useRefreshPasskeys } from '@/shared/api/queries/passkeys';
 import {
   useAddPaymentMethod,
+  useDropPaymentMethod,
   usePaymentMethods,
   useRefreshPaymentMethods,
 } from '@/shared/api/queries/paymentMethods';
@@ -66,27 +69,74 @@ function detailOf({ cardType, expiryMonth, expiryYear, createdAt }: PaymentMetho
     .join(' · ');
 }
 
-/** 카드 한 줄: 카드사와 끝 4자리, 종류 · 유효기간 · 등록한 날, 결제 권한 연결 여부. first 면 위쪽 선을 긋지 않는다 */
-function PaymentMethodRow({ method, first }: { method: PaymentMethod; first: boolean }) {
+interface PaymentMethodRowProps {
+  method: PaymentMethod;
+  /** 목록의 첫 줄: 위쪽 선을 긋지 않는다 */
+  first: boolean;
+  /** [삭제]를 눌러 한 번 더 묻는 중 */
+  confirming: boolean;
+  /** 이 카드를 삭제하는 중 */
+  deleting: boolean;
+  /** 버튼을 누를 수 없다 (다른 일을 하는 중이거나 패스키를 쓸 수 없다) */
+  disabled: boolean;
+  onAsk: () => void;
+  onCancel: () => void;
+  onDelete: () => void;
+}
+
+/** 카드 한 줄: 카드사와 끝 4자리, 종류 · 유효기간 · 등록한 날, 결제 권한 연결 여부, [삭제]. 연결된 카드는 삭제할 수 없다 */
+function PaymentMethodRow({
+  method,
+  first,
+  confirming,
+  deleting,
+  disabled,
+  onAsk,
+  onCancel,
+  onDelete,
+}: PaymentMethodRowProps) {
+  const name = `${method.cardCompany} ···· ${method.cardLast4}`;
   return (
     <li className={cx('doc', first && 'first')}>
       <Icon name="purchase" size={20} className="c2" />
       <div className="g2 grow">
         <div className="row g8 wrap">
-          <span className="t-md w5 num">{`${method.cardCompany} ···· ${method.cardLast4}`}</span>
+          <span className="t-md w5 num">{name}</span>
           {method.linkedToMandate && <Tag tone="b">결제 권한에 연결됨</Tag>}
         </div>
         <span className="t-md num">{detailOf(method)}</span>
       </div>
+      {confirming ? (
+        <div className="acts">
+          <Button kind="pri" size="sm" disabled={disabled} onClick={onDelete}>
+            {deleting ? '삭제하는 중' : '삭제 확인'}
+          </Button>
+          <Button kind="txt n" size="sm" disabled={disabled} onClick={onCancel}>
+            취소
+          </Button>
+        </div>
+      ) : (
+        <Button
+          kind="txt n"
+          size="sm"
+          icon="trash-can"
+          aria-label={`${name} 삭제`}
+          disabled={disabled || method.linkedToMandate}
+          onClick={onAsk}
+        >
+          삭제
+        </Button>
+      )}
     </li>
   );
 }
 
 /**
- * 결제수단 관리. 계정 메뉴의 [결제수단 관리]를 누르면 온다. 등록한 카드를 최근 등록 순으로 보여 주고, 새 카드를 등록한다.
+ * 결제수단 관리. 계정 메뉴의 [결제수단 관리]를 누르면 온다. 등록한 카드를 최근 등록 순으로 보여 주고, 새 카드를 등록하거나 삭제한다.
  * - 등록 1단계: [카드 등록]으로 PG 카드 등록창을 연다. 마치면 인증 키가 붙은 이 화면 주소로 돌아온다.
  * - 등록 2단계: [본인 확인하고 등록]으로 패스키 창을 띄우고 등록한다. 패스키 창은 클릭해야 띄울 수 있어서 자동으로 이어 가지 않는다.
- * 패스키가 없으면 카드를 등록할 수 없으므로, 등록창을 열기 전에 패스키부터 등록하도록 안내한다.
+ * - 삭제: 한 번 더 묻고, 패스키로 본인을 확인한 뒤 삭제한다. 결제 권한에 연결된 카드는 삭제할 수 없다.
+ * 패스키가 없으면 카드를 등록 · 삭제할 수 없으므로, 등록창을 열기 전에 패스키부터 등록하도록 안내한다.
  */
 export function PaymentMethodsPage() {
   const navigate = useNavigate();
@@ -97,6 +147,7 @@ export function PaymentMethodsPage() {
   const query = usePaymentMethods({ enabled: signedIn });
   const passkeys = usePasskeys({ enabled: signedIn });
   const addToList = useAddPaymentMethod();
+  const dropFromList = useDropPaymentMethod();
   const refresh = useRefreshPaymentMethods();
   const refreshPasskeys = useRefreshPasskeys();
 
@@ -109,7 +160,9 @@ export function PaymentMethodsPage() {
   const [notice, setNotice] = useState<Notice | null>(
     returned?.status === 'fail' ? windowNotice(returned.code) : null,
   );
-  const [busy, setBusy] = useState<'window' | 'register' | null>(null);
+  const [busy, setBusy] = useState<'window' | 'register' | 'delete' | null>(null);
+  /** [삭제]를 눌러 한 번 더 묻는 카드 */
+  const [asking, setAsking] = useState<number | null>(null);
 
   // 인증 키가 주소와 방문 기록에 남지 않게 지운다
   useEffect(() => {
@@ -137,10 +190,12 @@ export function PaymentMethodsPage() {
   const failed = signedIn && query.isError;
   const loadFailed = failed && query.data === undefined;
   const loaded = !loading && !loadFailed;
-  // 패스키 목록을 불러오지 못했으면 막지 않는다. 등록할 때 서버가 다시 확인한다
+  // 패스키 목록을 불러오지 못했으면 막지 않는다. 등록 · 삭제할 때 서버가 다시 확인한다
   const noPasskey = passkeys.data?.length === 0;
   const customerKey = query.data?.customerKey;
-  const canRegister = supported && busy === null && !noPasskey;
+  const linked = methods.some((m) => m.linkedToMandate);
+  // 등록과 삭제 모두 패스키로 본인을 확인해야 한다
+  const ready = supported && busy === null && !noPasskey;
 
   /** 1단계: 카드 등록창을 연다. 마치면 이 화면의 주소로 돌아온다 */
   const openWindow = async () => {
@@ -188,6 +243,31 @@ export function PaymentMethodsPage() {
     }
   };
 
+  /** 패스키로 본인을 확인하고 카드를 삭제한다 */
+  const remove = async (paymentMethodId: number) => {
+    setBusy('delete');
+    setNotice(null);
+    try {
+      await removeCard(paymentMethodId);
+      dropFromList(paymentMethodId);
+      void refresh();
+      setNotice({ tone: 'ok', text: '카드를 삭제했습니다.' });
+    } catch (error) {
+      const { sent, cause } =
+        error instanceof CardRemoveError ? error : { sent: true, cause: error };
+      const reason = cause instanceof StepUpError ? cause.reason : null;
+      setNotice({ tone: reason === 'cancelled' ? 'info' : 'warn', text: cardRemoveMessage(error) });
+      if (reason === 'no-passkey') void refreshPasskeys();
+      // 다른 곳에서 이미 삭제한 카드다
+      if (cause instanceof ApiError && cause.code === 'PAYMENT404_2') dropFromList(paymentMethodId);
+      // 목록이 바뀌었거나(삭제됨 · 결제 권한에 연결됨) 결과를 받지 못했을 수 있다
+      if (sent) void refresh();
+    } finally {
+      setAsking(null);
+      setBusy(null);
+    }
+  };
+
   return (
     <>
       <title>결제수단 | Trupass</title>
@@ -198,7 +278,7 @@ export function PaymentMethodsPage() {
             <div className="pt">
               <h1 className="t-h1">결제수단</h1>
             </div>
-            <p className="t-md c2 mw720">결제 권한에 연결해 쓸 카드를 등록하고 확인합니다.</p>
+            <p className="t-md c2 mw720">결제 권한에 연결해 쓸 카드를 등록하고 관리합니다.</p>
           </div>
 
           {!supported && (
@@ -209,7 +289,8 @@ export function PaymentMethodsPage() {
           {supported && noPasskey && (
             <div className="g12">
               <Note tone="y" icon="warning--alt">
-                카드를 등록하려면 본인 확인에 쓸 패스키가 필요합니다. 패스키를 먼저 등록해 주세요.
+                카드를 등록하거나 삭제하려면 본인 확인에 쓸 패스키가 필요합니다. 패스키를 먼저
+                등록해 주세요.
               </Note>
               <div className="row">
                 <Button to={routes.passkeys} icon="fingerprint-recognition">
@@ -276,6 +357,12 @@ export function PaymentMethodsPage() {
                     key={method.paymentMethodId}
                     method={method}
                     first={i === 0 && !failed}
+                    confirming={asking === method.paymentMethodId}
+                    deleting={busy === 'delete' && asking === method.paymentMethodId}
+                    disabled={!ready}
+                    onAsk={() => setAsking(method.paymentMethodId)}
+                    onCancel={() => setAsking(null)}
+                    onDelete={() => void remove(method.paymentMethodId)}
                   />
                 ))}
               </ul>
@@ -285,7 +372,7 @@ export function PaymentMethodsPage() {
               <div className="pnl-f stack">
                 <span className="t-md">카드 확인을 마쳤습니다. 본인 확인 후 등록됩니다.</span>
                 <div className="acts">
-                  <Button kind="pri" disabled={!canRegister} onClick={() => void register()}>
+                  <Button kind="pri" disabled={!ready} onClick={() => void register()}>
                     {busy === 'register' ? '등록하는 중' : '본인 확인하고 등록'}
                   </Button>
                   <Button kind="txt n" disabled={busy !== null} onClick={() => setPending(null)}>
@@ -302,7 +389,7 @@ export function PaymentMethodsPage() {
                   <Button
                     kind="pri"
                     icon="add"
-                    disabled={!canRegister || !customerKey || passkeys.isLoading}
+                    disabled={!ready || !customerKey || passkeys.isLoading}
                     onClick={() => void openWindow()}
                   >
                     {busy === 'window' ? '등록창 여는 중' : '카드 등록'}
@@ -312,6 +399,12 @@ export function PaymentMethodsPage() {
             )}
           </section>
 
+          {linked && (
+            <Note>
+              결제 권한에 연결된 카드는 삭제할 수 없습니다. 결제 권한을 먼저 폐기하거나 다른 카드로
+              결제 권한을 다시 등록해 주세요.
+            </Note>
+          )}
           <Note>
             카드를 등록하는 것만으로는 결제되지 않습니다. 결제 권한에 연결한 카드로만 결제됩니다.
           </Note>

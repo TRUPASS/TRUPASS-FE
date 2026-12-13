@@ -154,18 +154,34 @@ describe('결제수단 관리', () => {
   });
 });
 
+/** 로그인하고 패스키를 하나 등록해 둔다 */
+function signInWithPasskey() {
+  const { userId } = signInMock();
+  mockDb.addPasskey({
+    userId,
+    credentialId: 'cred-1',
+    transports: ['internal'],
+    backedUp: false,
+  });
+  return { userId, customerKey: customerKeyOf(userId) };
+}
+
+/** 지금부터 카드 목록 조회를 실패시킨다. 돌려주는 함수를 부르면 다시 성공한다 */
+function failList() {
+  let failing = true;
+  server.use(
+    http.get('*/payment-methods', () =>
+      failing
+        ? HttpResponse.json(failure('COMMON400', '잘못된 요청입니다.'), { status: 400 })
+        : undefined,
+    ),
+  );
+  return () => {
+    failing = false;
+  };
+}
+
 describe('카드 등록', () => {
-  /** 로그인하고 패스키를 하나 등록해 둔다 */
-  function signInWithPasskey() {
-    const { userId } = signInMock();
-    mockDb.addPasskey({
-      userId,
-      credentialId: 'cred-1',
-      transports: ['internal'],
-      backedUp: false,
-    });
-    return { userId, customerKey: customerKeyOf(userId) };
-  }
   /** 등록창을 마치고 돌아온 주소의 쿼리 */
   const returnedWith = (authKey: string, customerKey: string) =>
     `?${new URLSearchParams({ card: 'success', authKey, customerKey }).toString()}`;
@@ -255,21 +271,6 @@ describe('카드 등록', () => {
     expect(await addButton()).toBeEnabled();
   });
 
-  /** 지금부터 카드 목록 조회를 실패시킨다. 돌려주는 함수를 부르면 다시 성공한다 */
-  function failList() {
-    let failing = true;
-    server.use(
-      http.get('*/payment-methods', () =>
-        failing
-          ? HttpResponse.json(failure('COMMON400', '잘못된 요청입니다.'), { status: 400 })
-          : undefined,
-      ),
-    );
-    return () => {
-      failing = false;
-    };
-  }
-
   it('등록한 뒤 목록을 다시 불러오지 못해도 등록한 카드를 보여 준다', async () => {
     const { customerKey } = signInWithPasskey();
     renderPage(returnedWith('check_1', customerKey));
@@ -347,5 +348,143 @@ describe('카드 등록', () => {
     );
     expect(screen.queryByText(/주소의문장/)).not.toBeInTheDocument();
     expect(router.state.location.search).toBe('');
+  });
+});
+
+describe('카드 삭제', () => {
+  const askButton = (last4: string) =>
+    screen.findByRole('button', { name: `목업카드 ···· ${last4} 삭제` });
+
+  /** [삭제] → [삭제 확인] */
+  async function removeCard(last4: string) {
+    await userEvent.click(await askButton(last4));
+    await userEvent.click(screen.getByRole('button', { name: '삭제 확인' }));
+  }
+  /** 삭제 요청이 이렇게 끝나게 한다 */
+  const replyDelete = (respond: () => Response) =>
+    server.use(http.delete('*/payment-methods/:id', respond));
+
+  it('한 번 더 물은 뒤 패스키로 본인을 확인하고, 그 카드만 삭제한다', async () => {
+    const { userId } = signInWithPasskey();
+    mockDb.addPaymentMethod({ userId, cardLast4: '1111' });
+    mockDb.addPaymentMethod({ userId, cardLast4: '2222' });
+    renderPage();
+
+    await userEvent.click(await askButton('1111'));
+    expect(passkey.asserted).toBe(0);
+    await userEvent.click(screen.getByRole('button', { name: '삭제 확인' }));
+
+    expect(await screen.findByText('카드를 삭제했습니다.')).toBeInTheDocument();
+    expect(passkey.asserted).toBe(1);
+    expect(screen.getByRole('listitem')).toHaveTextContent('2222');
+    expect(mockDb.paymentMethodsOf(userId).map((m) => m.cardLast4)).toEqual(['2222']);
+  });
+
+  it('물음에서 [취소]하거나 패스키 창을 닫으면 카드가 그대로 남는다', async () => {
+    const { userId } = signInWithPasskey();
+    mockDb.addPaymentMethod({ userId, cardLast4: '1111' });
+    renderPage();
+
+    await userEvent.click(await askButton('1111'));
+    await userEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect(screen.queryByRole('button', { name: '삭제 확인' })).not.toBeInTheDocument();
+
+    vi.mocked(startAuthentication).mockRejectedValueOnce(ceremonyError('NotAllowedError'));
+    await removeCard('1111');
+    expect(await screen.findByText('취소했습니다.')).toBeInTheDocument();
+    expect(await askButton('1111')).toBeEnabled();
+    expect(mockDb.paymentMethodsOf(userId)).toHaveLength(1);
+  });
+
+  it('결제 권한에 연결된 카드는 삭제할 수 없고, 이유를 알린다', async () => {
+    const { userId } = signInWithPasskey();
+    mockDb.addPaymentMethod({ userId, cardLast4: '1111', linkedToMandate: true });
+    renderPage();
+
+    expect(await askButton('1111')).toBeDisabled();
+    expect(screen.getByText(/결제 권한에 연결된 카드는 삭제할 수 없습니다/)).toBeInTheDocument();
+  });
+
+  it('그사이 결제 권한에 연결됐으면(PAYMENT409_1) 이유를 알리고 목록을 새로 보여 준다', async () => {
+    const { userId } = signInWithPasskey();
+    const card = mockDb.addPaymentMethod({ userId, cardLast4: '1111' });
+    renderPage();
+    await askButton('1111');
+    card.linkedToMandate = true;
+
+    await removeCard('1111');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('삭제할 수 없습니다');
+    expect(await screen.findByText('결제 권한에 연결됨')).toBeInTheDocument();
+  });
+
+  it('다른 곳에서 이미 삭제한 카드면(PAYMENT404_2) 알리고 목록에서 뺀다', async () => {
+    const { userId } = signInWithPasskey();
+    const { paymentMethodId } = mockDb.addPaymentMethod({ userId, cardLast4: '1111' });
+    renderPage();
+    await askButton('1111');
+    mockDb.deletePaymentMethod(paymentMethodId);
+
+    await removeCard('1111');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('이미 삭제된 카드입니다.');
+    expect(await screen.findByText('등록된 카드가 없습니다')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['PAYMENT502_1', 502, '결제사 서버에 오류가 발생해'],
+    ['PAYMENT504_1', 504, '결제사 응답 시간이 초과돼'],
+  ])('결제사 오류면(%s) 카드가 그대로 남고 다시 시도할 수 있다', async (code, status, text) => {
+    const { userId } = signInWithPasskey();
+    mockDb.addPaymentMethod({ userId, cardLast4: '1111' });
+    replyDelete(() => HttpResponse.json(failure(code, ''), { status }));
+    renderPage();
+
+    await removeCard('1111');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(await askButton('1111')).toBeEnabled();
+  });
+
+  it('삭제 응답을 받지 못하면 결과를 모른다고 알리고 목록을 다시 불러온다', async () => {
+    const { userId } = signInWithPasskey();
+    const { paymentMethodId } = mockDb.addPaymentMethod({ userId, cardLast4: '1111' });
+    // 서버에서는 삭제됐지만 응답이 오지 않았다
+    replyDelete(() => {
+      mockDb.deletePaymentMethod(paymentMethodId);
+      return HttpResponse.error();
+    });
+    renderPage();
+
+    await removeCard('1111');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '카드가 삭제됐는지 확인하지 못했습니다',
+    );
+    expect(await screen.findByText('등록된 카드가 없습니다')).toBeInTheDocument();
+  });
+
+  it('삭제한 뒤 목록을 다시 불러오지 못해도 삭제한 카드는 보이지 않는다', async () => {
+    const { userId } = signInWithPasskey();
+    mockDb.addPaymentMethod({ userId, cardLast4: '1111' });
+    mockDb.addPaymentMethod({ userId, cardLast4: '2222' });
+    renderPage();
+    await askButton('1111');
+    failList();
+
+    await removeCard('1111');
+
+    expect(await screen.findByText('카드를 삭제했습니다.')).toBeInTheDocument();
+    expect(await screen.findByText(/최신 카드 목록을 불러오지 못했습니다/)).toBeInTheDocument();
+    expect(screen.getByRole('listitem')).toHaveTextContent('2222');
+  });
+
+  it('패스키가 없으면 삭제할 수 없다', async () => {
+    const { userId } = signInMock();
+    mockDb.addPaymentMethod({ userId, cardLast4: '1111' });
+    renderPage();
+    const button = await askButton('1111');
+    await screen.findByRole('link', { name: '패스키 등록하러 가기' });
+    expect(button).toBeDisabled();
   });
 });

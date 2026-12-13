@@ -328,6 +328,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
+  /payment-methods/{paymentMethodId}:
+    delete:
+      tags: [payment-methods]
+      operationId: deletePaymentMethod
+      summary: 결제수단(카드) 삭제
+      description: >-
+        재확인 토큰 헤더가 필요하다(action PAYMENT_METHOD_DELETE, targetId 는 paymentMethodId 의 십진 표기).
+        PG 결제 토큰(billing key)을 폐기한 뒤 카드를 DELETED 로 바꾸고, 목록에서 빠진다.
+        PG 오류(PAYMENT502_1 · PAYMENT504_1)면 카드는 그대로 남아 다시 시도할 수 있다.
+        유효한 결제 권한에 묶인 카드(linkedToMandate = true)는 PAYMENT409_1 이고 PG 는 부르지 않는다.
+        결제 권한을 먼저 폐기하거나 다른 카드로 새 권한을 등록하면 삭제할 수 있다.
+      parameters:
+        - $ref: '#/components/parameters/PaymentMethodId'
+        - $ref: '#/components/parameters/StepUpToken'
+      responses:
+        '200':
+          description: 삭제했다. result 는 없다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseVoid'
+        default:
+          description: 'PAYMENT404_2(없거나 내 카드가 아니거나 이미 삭제함) · PAYMENT409_1(결제 권한에 묶인 카드) · PAYMENT502_1(PG 서버 오류) · PAYMENT504_1(PG 응답 시간 초과) · PASSKEY403_1(등록된 패스키 없음) · PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 유효하지 않음) · PASSKEY503_1 · PASSKEY503_2 · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
   # 검색: 팀 Notion "엔드포인트" DB 의 계약(B1 · B2)을 옮기고, 백엔드 develop 의 SearchController · SearchResDTO 와 맞췄다.
   # 계약표에서 'null 가능 X' 인 필드는 required, 'O' 인 필드는 nullable 로 적었다 (null 이면 빠져서 올 수도 있게 required 에는 넣지 않았다).
   # 백엔드가 B1 · B2 를 올리면 `pnpm gen:api --remote` 로 뽑은 스키마와 비교하고, 다르면 백엔드에 알린다.
@@ -762,6 +789,13 @@ components:
         format: int32
     PasskeyId:
       name: passkeyId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    PaymentMethodId:
+      name: paymentMethodId
       in: path
       required: true
       schema:

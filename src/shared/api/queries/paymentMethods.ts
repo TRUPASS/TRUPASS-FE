@@ -1,4 +1,4 @@
-// 결제수단(카드) 목록. 등록 뒤에는 등록한 카드를 목록에 넣고 다시 불러온다.
+// 결제수단(카드) 목록. 등록 · 삭제 뒤에는 받아 둔 목록을 먼저 고치고 다시 불러온다.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { listPaymentMethods, type PaymentMethod, type PaymentMethodList } from '../paymentMethod';
 import { queryKeys } from './keys';
@@ -28,7 +28,21 @@ export function useAddPaymentMethod() {
     });
 }
 
-/** 등록 뒤에 목록을 다시 불러오게 한다 */
+/** 삭제한 카드를 받아 둔 목록에서 뺀다. 목록을 다시 불러오지 못해도 삭제한 카드가 남아 보이지 않게 한다 */
+export function useDropPaymentMethod() {
+  const queryClient = useQueryClient();
+  return (paymentMethodId: number) =>
+    queryClient.setQueryData<PaymentMethodList>(
+      queryKeys.paymentMethods,
+      (list) =>
+        list && {
+          ...list,
+          paymentMethods: list.paymentMethods.filter((m) => m.paymentMethodId !== paymentMethodId),
+        },
+    );
+}
+
+/** 등록 · 삭제 뒤에 목록을 다시 불러오게 한다 */
 export function useRefreshPaymentMethods() {
   const queryClient = useQueryClient();
   return () => queryClient.invalidateQueries({ queryKey: queryKeys.paymentMethods });

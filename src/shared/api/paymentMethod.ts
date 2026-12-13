@@ -1,6 +1,6 @@
 // 결제수단(카드) (백엔드 PaymentMethodController)
 // customerKey · authKey · 재확인 토큰은 console · 분석 · 에러 리포트에 넣지 않는다.
-import { ApiError, apiClient, unwrapResult } from './client';
+import { ApiError, apiClient, unwrap, unwrapResult } from './client';
 import { STEP_UP_HEADER } from './passkey';
 
 export type CardType = 'CREDIT' | 'CHECK';
@@ -100,4 +100,17 @@ export async function registerPaymentMethod(
   const method = parsePaymentMethod(unwrapResult(res));
   if (!method) throw malformed(res.response, res.data);
   return method;
+}
+
+/** 카드 삭제. 재확인 토큰(action PAYMENT_METHOD_DELETE, targetId 는 paymentMethodId)이 필요하다 */
+export async function deletePaymentMethod(
+  paymentMethodId: number,
+  stepUpToken: string,
+): Promise<void> {
+  const res = await apiClient.DELETE('/payment-methods/{paymentMethodId}', {
+    params: { path: { paymentMethodId }, header: { [STEP_UP_HEADER]: stepUpToken } },
+  });
+  // 이 응답에는 result 가 없다. 성공 여부만 본다
+  const data = unwrap(res);
+  if (data.isSuccess === false) throw new ApiError(res.response.status, data);
 }

@@ -5,7 +5,7 @@ import { signInMock } from '@/test/mockSession';
 import { server } from '@/test/server';
 import { ApiError } from './client';
 import { STEP_UP_HEADER } from './passkey';
-import { listPaymentMethods, registerPaymentMethod } from './paymentMethod';
+import { deletePaymentMethod, listPaymentMethods, registerPaymentMethod } from './paymentMethod';
 
 const CARD = {
   paymentMethodId: 7,
@@ -113,5 +113,34 @@ describe('결제수단 등록 (registerPaymentMethod)', () => {
         ApiError,
       );
     }
+  });
+});
+
+describe('결제수단 삭제 (deletePaymentMethod)', () => {
+  it('카드 번호(id)는 주소에, 재확인 토큰은 헤더에 실어 보낸다', async () => {
+    signInMock();
+    const seen: unknown[] = [];
+    server.use(
+      http.delete('*/payment-methods/:id', ({ request, params }) => {
+        seen.push(params.id, request.headers.get(STEP_UP_HEADER));
+        return HttpResponse.json(ok() as object);
+      }),
+    );
+
+    await expect(deletePaymentMethod(7, 'step-up-1')).resolves.toBeUndefined();
+    expect(seen).toEqual(['7', 'step-up-1']);
+  });
+
+  it('서버가 거절하면 에러 코드를 담아 던진다', async () => {
+    signInMock();
+    server.use(
+      http.delete('*/payment-methods/:id', () =>
+        HttpResponse.json(failure('PAYMENT409_1', ''), { status: 409 }),
+      ),
+    );
+    await expect(deletePaymentMethod(7, 'step-up-1')).rejects.toMatchObject({
+      status: 409,
+      code: 'PAYMENT409_1',
+    });
   });
 });

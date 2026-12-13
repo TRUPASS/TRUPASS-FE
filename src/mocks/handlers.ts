@@ -493,6 +493,23 @@ export function createHandlers({
       return json(created(paymentMethodView(added)), 201);
     }),
 
+    // 삭제. 백엔드처럼 재확인 → 내 카드인지 → 결제 권한 연결 순서로 검사한다
+    http.delete(api('/payment-methods/:paymentMethodId'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const targetId = String(params.paymentMethodId);
+      const denied = consumeStepUp(request, user, 'PAYMENT_METHOD_DELETE', targetId);
+      if (denied) return denied;
+      await delay();
+      const target = mockDb
+        .paymentMethodsOf(user.userId)
+        .find((m) => m.paymentMethodId === Number(targetId));
+      if (!target) return paymentFailure('PAYMENT404_2');
+      if (target.linkedToMandate) return paymentFailure('PAYMENT409_1');
+      mockDb.deletePaymentMethod(target.paymentMethodId);
+      return json(ok());
+    }),
+
     // ── 검색 (계약: 팀 Notion "엔드포인트" DB, B1 · B2). 진행 상태는 시작한 뒤 흐른 시간으로 정한다 ──
     http.post(api('/searches'), async ({ request }) => {
       const user = signedInUser(request);

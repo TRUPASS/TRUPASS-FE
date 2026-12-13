@@ -400,6 +400,14 @@ export const mockDb = {
     savePaymentMethods(list);
     return added;
   },
+  /** 카드를 삭제한다. 지우지 않고 DELETED 로 바꾼다 */
+  deletePaymentMethod(paymentMethodId: number) {
+    const list = allPaymentMethods();
+    const target = list.find((m) => m.paymentMethodId === paymentMethodId);
+    if (!target) return;
+    target.status = 'DELETED';
+    savePaymentMethods(list);
+  },
   /** challenge 를 새로 둔다. 같은 종류의 이전 것은 무효가 된다 */
   saveChallenge(kind: MockChallengeKind, userId: number, challenge: MockChallenge) {
     challenges.set(challengeKey(kind, userId), challenge);
