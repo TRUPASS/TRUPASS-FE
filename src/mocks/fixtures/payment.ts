@@ -2,8 +2,8 @@
 import type { Schemas } from '@/shared/api/client';
 import type { MockPaymentMethod } from '../db';
 
-/** PG 고객 키. 사용자마다 하나이고 다시 조회해도 같은 값이다 */
-export const customerKeyOf = (userId: number) => `tp_cus_mock_${userId}`;
+/** PG 고객 키. 사용자마다 하나이고 다시 조회해도 같은 값이다. 토스가 22자 이상만 받으므로 0 으로 채운다 */
+export const customerKeyOf = (userId: number) => `tp_cus_mock_${String(userId).padStart(20, '0')}`;
 
 /** 목록의 카드 한 건. 누구의 카드인지(userId)는 응답에 없다 */
 export function paymentMethodView(method: MockPaymentMethod): Schemas['PaymentMethod'] {
