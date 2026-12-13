@@ -2291,6 +2291,13 @@ body[data-stage='done'] .dots.live {
 .pc.first {
   border-top: 0;
 }
+/* 지도의 번호 마커를 눌러 옮겨 온 장소 줄(그때만 초점을 받는다): 마우스로 눌러 옮긴 초점도 보이게 :focus 에 초점 테두리를 둔다.
+   패널이 바깥을 자르므로 테두리는 줄 안쪽에 둔다 */
+:root .pc:focus {
+  --ring-off: -2px;
+  outline: 2px solid var(--focus);
+  outline-offset: var(--ring-off);
+}
 .pc-ph {
   width: 124px;
   height: 93px;
@@ -2356,6 +2363,14 @@ body[data-stage='done'] .dots.live {
   right: calc(100% + 7px);
   top: 50%;
   transform: translateY(-50%);
+}
+/* 번호 마커의 이름표(마우스를 올리거나 초점이 왔을 때): 지도 왼쪽 끝에서 잘리지 않게 핀 위쪽 가운데에 둔다 */
+.pin.am .pin-l.up {
+  right: auto;
+  left: 50%;
+  top: auto;
+  bottom: calc(100% + 7px);
+  transform: translateX(-50%);
 }
 /* 지도를 그리지 못할 때: 같은 크기의 자리에 숙소 이름 · 주소와 링크 */
 .map-ph {
