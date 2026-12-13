@@ -38,6 +38,7 @@ import {
   offersOf,
   parseSearchScenario,
   progressOf,
+  recentSearchesOf,
   searchPhase,
   searchRunning,
   versionOf,
@@ -228,6 +229,9 @@ function placeScenarioOf(request: Request, search: MockSearch) {
     ? (scenario as keyof typeof PLACE_SCENARIO_ERRORS)
     : undefined;
 }
+
+/** 최근 검색을 한 번에 가져올 건수 (백엔드 SearchController.recent 와 같은 범위) */
+const RECENT_LIMIT = { default: 5, min: 1, max: 20 };
 
 const NO_COMBINATION = json.bind(
   null,
@@ -483,6 +487,21 @@ export function createHandlers({
           startedAt,
         }),
       );
+    }),
+
+    // 최근 검색 (새 검색 화면). limit 은 1–20, 적지 않으면 5
+    http.get(api('/searches'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const raw = new URL(request.url).searchParams.get('limit');
+      const limit = raw === null ? RECENT_LIMIT.default : Number(raw);
+      if (!Number.isInteger(limit) || limit < RECENT_LIMIT.min) {
+        return INVALID_INPUT({ limit: `${RECENT_LIMIT.min} 이상이어야 합니다` });
+      }
+      if (limit > RECENT_LIMIT.max) {
+        return INVALID_INPUT({ limit: `${RECENT_LIMIT.max} 이하여야 합니다` });
+      }
+      return json(ok(recentSearchesOf(mockDb.searchesOf(user.userId), Date.now(), limit)));
     }),
 
     http.get(api('/searches/:searchId/versions/:versionNo/progress'), ({ request, params }) => {

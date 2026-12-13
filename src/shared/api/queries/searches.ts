@@ -22,6 +22,7 @@ export type FlightLeg = Schemas['FlightLeg'];
 export type ChangeCombinationBody = Schemas['ChangeCombinationBody'];
 export type SearchVersionSummary = Schemas['SearchVersionSummary'];
 export type DestinationInfo = Schemas['DestinationInfo'];
+export type RecentSearch = Schemas['RecentSearch'];
 
 /** 검색 한 건의 한 버전 (주소의 searchId · versionNo) */
 export interface SearchKey {
@@ -279,6 +280,24 @@ export function useSearchHistory(searchId: number, { enabled = true }: { enabled
       ),
     enabled,
     // 다시 검색할 때마다 버전이 늘어나므로 화면을 열 때마다 다시 묻는다
+    staleTime: 0,
+    retry: retryOnce,
+  });
+}
+
+/** 새 검색 화면에 보이는 최근 검색 줄 수 */
+export const RECENT_SEARCH_LIMIT = 5;
+
+/** 새 검색 화면의 [최근 검색]: 내 검색을 최근에 한 것부터. 검색마다 한 줄이고 versionNo 는 다시 열 버전이다 */
+export function useRecentSearches({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: queryKeys.recentSearches,
+    queryFn: async () =>
+      resultOf(
+        await apiClient.GET('/searches', { params: { query: { limit: RECENT_SEARCH_LIMIT } } }),
+      ),
+    enabled,
+    // 검색을 새로 하거나 다시 하면 목록이 바뀌므로 화면을 열 때마다 다시 묻는다
     staleTime: 0,
     retry: retryOnce,
   });

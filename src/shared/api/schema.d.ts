@@ -211,7 +211,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * 최근 검색 — 새 검색 화면의 [최근 검색]
+         * @description 내 검색을 최근에 한 것부터 limit 건 준다. 검색마다 한 줄이고, 줄의 versionNo 는 다시 열 버전(COMPLETED · IN_PROGRESS 인 버전 중 가장 최신)이다. COMPLETED 면 결과 화면으로, IN_PROGRESS 면 검색 중 화면으로 연다. 실패 · 취소한 버전만 있는 검색은 나오지 않는다. 백엔드 develop 의 SearchController.recent · SearchResDTO.RecentSearch 와 맞췄다.
+         */
+        get: operations["listRecentSearches"];
         put?: never;
         /**
          * 검색 시작 (비동기)
@@ -1010,6 +1014,49 @@ export interface components {
             /** Format: date-time */
             completedAt?: string | null;
         };
+        /** @description 최근 검색 한 줄. 문장 해석이 끝나기 전에는 destinationText · 일정 · 인원이 null 이다 */
+        RecentSearch: {
+            /** Format: int64 */
+            searchId: number;
+            /**
+             * Format: int32
+             * @description 다시 열 버전 (COMPLETED · IN_PROGRESS 인 버전 중 가장 최신)
+             */
+            versionNo: number;
+            /** @description COMPLETED 또는 IN_PROGRESS */
+            status: components["schemas"]["SearchStatus"];
+            flightSentence: string;
+            /** @description 적지 않았으면 빈 문자열 */
+            staySentence: string;
+            /** @description 적지 않았으면 빈 문자열 */
+            experienceSentence: string;
+            /**
+             * @description 해석한 목적지
+             * @example 도쿄
+             */
+            destinationText?: string | null;
+            /**
+             * Format: date
+             * @description 가는 날
+             * @example 2026-12-18
+             */
+            departureDate?: string | null;
+            /**
+             * Format: date
+             * @description 오는 날
+             * @example 2026-12-21
+             */
+            returnDate?: string | null;
+            /** Format: int32 */
+            nights?: number | null;
+            /** Format: int32 */
+            adultCount?: number | null;
+            /**
+             * Format: date-time
+             * @description 다시 열 버전을 시작한 시각
+             */
+            searchedAt: string;
+        };
         /** @description 편도 하나. 시각은 공항 현지 시각(오프셋 없음) */
         FlightLeg: {
             /**
@@ -1298,6 +1345,12 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["SearchVersionSummary"][];
+        };
+        ApiResponseRecentSearchList: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["RecentSearch"][];
         };
         /** @description 비워도 된다(처음 추천도 비워서 보낸다) */
         RecommendPlacesBody: {
@@ -1865,6 +1918,38 @@ export interface operations {
                 };
             };
             /** @description PASSKEY400_1(challenge 없음 · 만료 · 이미 씀) · PASSKEY400_2(패스키 검증 실패 · 필드 누락) · PASSKEY403_5(이 패스키로는 그 삭제를 승인할 수 없다) · PASSKEY404_1(그사이 삭제할 패스키가 사라짐) · PASSKEY503_1 · PASSKEY503_2 · COMMON400_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listRecentSearches: {
+        parameters: {
+            query?: {
+                /** @description 가져올 건수 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 최근 검색 목록 (최근에 시작한 것이 맨 앞) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseRecentSearchList"];
+                };
+            };
+            /** @description COMMON400_1(limit 이 1–20 을 벗어남) · COMMON401 */
             default: {
                 headers: {
                     [name: string]: unknown;

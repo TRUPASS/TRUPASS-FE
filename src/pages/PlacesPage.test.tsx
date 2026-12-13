@@ -193,6 +193,37 @@ describe('추천 장소 (API)', () => {
     expect(where(router)).toBe('/pay/mandate?searchId=1&versionNo=1');
   });
 
+  it('새 검색 화면의 최근 검색 줄로 다시 열면, 저장된 추천을 그대로 보이고 장소 검색(POST)을 다시 하지 않는다', async () => {
+    const search = searchDone();
+    saveCurrent(search);
+    const sent = spyRecommends();
+    const gets = spyPlaceGets();
+    // 새 브라우저 세션처럼 적어 둔 문장이 없다. 화면은 API 응답만으로 채운다
+    expect(sessionStorage.getItem('tp.prompts')).toBeNull();
+    const router = renderSearchApp('/search');
+
+    const heading = await screen.findByRole('heading', { name: '최근 검색' });
+    await userEvent.click(await within(heading.parentElement!).findByRole('link'));
+    const table = await screen.findByRole('table', { name: '적은 문장과 검색에 적용한 조건' });
+    expect(
+      within(table).getByText('12월 18일 인천에서 도쿄, 아침 출발. 성인 2명'),
+    ).toBeInTheDocument();
+    expect(where(router)).toBe('/results?searchId=1&versionNo=1');
+
+    const [toPlaces] = await screen.findAllByRole('link', { name: '추천 장소 보기' });
+    await userEvent.click(toPlaces!);
+    expect(
+      await screen.findByRole('heading', { name: '맞춤 추천 장소 9곳' }, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(where(router)).toBe(PATH);
+    expect(within(await summary()).getByText('909,000원')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '수정 요청' })).toBeInTheDocument();
+
+    await new Promise((r) => setTimeout(r, 300));
+    expect(gets.length).toBeGreaterThan(0);
+    expect(sent).toEqual([]);
+  });
+
   it('수정 요청을 보내면 적은 문장으로 장소만 다시 찾는다', async () => {
     searchDone();
     const sent = spyRecommends();
