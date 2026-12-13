@@ -1,13 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
+import { clearOnSignOut } from '@/app/clearOnSignOut';
 import { routes } from '@/app/routes';
 import { RequireSession } from '@/features/auth/RequireSession';
 import { mockDb } from '@/mocks/db';
 import { failure } from '@/mocks/fixtures/auth';
-import { signInMock } from '@/test/mockSession';
+import { session } from '@/shared/auth/session';
+import { signInMock, signInMockElsewhere } from '@/test/mockSession';
 import { server } from '@/test/server';
 import { PaymentMethodsPage } from './PaymentMethodsPage';
 
@@ -35,6 +37,7 @@ function renderPage() {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 describe('결제수단 관리', () => {
@@ -107,5 +110,34 @@ describe('결제수단 관리', () => {
 
     expect(await screen.findByText('목업카드 ···· 4821')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('다른 탭에서 다른 사람으로 로그인하면 앞 사람의 카드를 지우고 새 사람의 카드를 보여 준다', async () => {
+    const other = { sub: 'other', email: 'other@example.com', name: '다른 사람' };
+    const { userId: otherId } = signInMock(other);
+    const { userId } = signInMock();
+    mockDb.addPaymentMethod({ userId, cardLast4: '1111' });
+    mockDb.addPaymentMethod({ userId: otherId, cardLast4: '2222' });
+    const stop = clearOnSignOut(renderPage());
+    expect(await screen.findByText('목업카드 ···· 1111')).toBeInTheDocument();
+
+    act(() => void signInMockElsewhere(other));
+
+    expect(screen.queryByText('목업카드 ···· 1111')).not.toBeInTheDocument();
+    expect(await screen.findByText('목업카드 ···· 2222')).toBeInTheDocument();
+    stop();
+  });
+
+  it('같은 사람의 토큰만 바뀌면 보던 목록을 그대로 둔다', async () => {
+    const { userId } = signInMock();
+    mockDb.addPaymentMethod({ userId, cardLast4: '1111' });
+    const stop = clearOnSignOut(renderPage());
+    const card = await screen.findByText('목업카드 ···· 1111');
+
+    act(() => session.set({ ...session.get()!, refreshToken: 'next-refresh' }));
+
+    // 화면을 새로 만들지 않았으면 같은 요소가 남아 있다
+    expect(screen.getByText('목업카드 ···· 1111')).toBe(card);
+    stop();
   });
 });

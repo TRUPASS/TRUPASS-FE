@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { routes } from '@/app/routes';
 import { authMode } from '@/shared/auth/mode';
@@ -8,11 +8,13 @@ import { authEntryQuery } from './next';
 /**
  * 로그인해야 볼 수 있는 화면. 로그인 상태가 아니면 로그인 화면으로 보낸다.
  * 로그인 없이 화면만 보는 설정(off)에서는 그대로 보여 준다.
+ * 다른 사람으로 바뀌면(다른 탭에서 로그인) 화면을 새로 만들어 앞 사람의 목록과 입력이 남지 않게 한다.
+ * 같은 사람의 토큰만 바뀌면 그대로 둔다.
  */
 export function RequireSession({ children }: { children: ReactNode }) {
   const current = useSession();
   const { search } = useLocation();
   if (authMode !== 'off' && !current)
     return <Navigate to={`${routes.login}${authEntryQuery(search)}`} replace />;
-  return children;
+  return <Fragment key={current?.user.userId}>{children}</Fragment>;
 }
