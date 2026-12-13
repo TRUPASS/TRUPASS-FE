@@ -1,6 +1,7 @@
 import { delay, http, HttpResponse, type JsonBodyType } from 'msw';
 import type { Schemas } from '@/shared/api/client';
 import { MOCK_SCENARIO_PARAM } from '@/shared/api/client';
+import { env } from '@/shared/lib/env';
 import { mockDb, type MockUser } from './db';
 import {
   ACCESS_TTL_S,
@@ -32,6 +33,7 @@ import {
   registrationOptions,
   type PasskeyErrorCode,
 } from './fixtures/passkey';
+import { customerKeyOf, paymentMethodView } from './fixtures/payment';
 import { PLACE_SCENARIO_ERRORS, placeRecommendationFor } from './fixtures/places';
 import {
   combinationOf,
@@ -47,8 +49,11 @@ import {
   type SearchScenario,
 } from './fixtures/search';
 
-// baseUrl(호스트)에 상관없이 매칭되도록 `*` 를 앞에 둔다.
-const api = (path: string) => `*${path}`;
+// API 주소로 나가는 요청만 매칭한다. `*/payment-methods` 처럼 호스트를 가리지 않으면 이름이 같은 화면 주소
+// (/account/payment-methods · /account/passkeys)를 새로고침할 때 화면 대신 Mock 응답이 나온다.
+// 실제 요청은 주소 끝의 `/` 를 떼고 나가므로 여기서도 뗀다.
+const apiBase = env.apiBaseUrl.replace(/\/+$/, '');
+const api = (path: string) => `${apiBase}${path}`;
 
 function scenarioFrom(request: Request): MockScenario | undefined {
   return parseMockScenario(new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM));
@@ -441,6 +446,18 @@ export function createHandlers({
         expiresAt: Date.now() + STEP_UP_TTL_S * 1000,
       });
       return json(ok({ stepUpToken, expiresIn: STEP_UP_TTL_S }));
+    }),
+
+    // ── 결제수단. 카드는 등록 API 로만 생기므로 처음에는 빈 목록이다 ──
+    http.get(api('/payment-methods'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      return json(
+        ok({
+          customerKey: customerKeyOf(user.userId),
+          paymentMethods: mockDb.paymentMethodsOf(user.userId).map(paymentMethodView),
+        }),
+      );
     }),
 
     // ── 검색 (계약: 팀 Notion "엔드포인트" DB, B1 · B2). 진행 상태는 시작한 뒤 흐른 시간으로 정한다 ──

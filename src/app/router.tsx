@@ -14,6 +14,7 @@ import { PackagesPage } from '@/pages/PackagesPage';
 import { PasskeysPage } from '@/pages/PasskeysPage';
 import { PayingPage } from '@/pages/PayingPage';
 import { PaymentFailPage } from '@/pages/PaymentFailPage';
+import { PaymentMethodsPage } from '@/pages/PaymentMethodsPage';
 import { PaymentSuccessPage } from '@/pages/PaymentSuccessPage';
 import { PlacesPage } from '@/pages/PlacesPage';
 import { ResultsPage } from '@/pages/ResultsPage';
@@ -51,6 +52,14 @@ export const router = createBrowserRouter([
       { path: routes.paying, element: <PayingPage /> },
       { path: routes.complete, element: <CompletePage /> },
       { path: routes.trips, element: <TripsPage /> },
+      {
+        path: routes.paymentMethods,
+        element: (
+          <RequireSession>
+            <PaymentMethodsPage />
+          </RequireSession>
+        ),
+      },
       {
         path: routes.passkeys,
         element: (

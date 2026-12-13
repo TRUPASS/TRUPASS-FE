@@ -19,4 +19,6 @@ export const queryKeys = {
   recentSearches: ['recent-searches'] as const,
   // 내 패스키 목록
   passkeys: ['passkeys'] as const,
+  // 내 결제수단(카드) 목록과 고객 키
+  paymentMethods: ['payment-methods'] as const,
 };

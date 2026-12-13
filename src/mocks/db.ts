@@ -161,6 +161,44 @@ function nextPasskeyId(list: MockPasskey[]): number {
   return passkeySeq;
 }
 
+/** 등록한 카드. 결제 토큰(billing key)은 두지 않는다 */
+export interface MockPaymentMethod {
+  paymentMethodId: number;
+  userId: number;
+  cardCompany: string;
+  cardType: 'CREDIT' | 'CHECK';
+  cardLast4: string;
+  expiryMonth: number | null;
+  expiryYear: number | null;
+  /** 삭제한 카드는 지우지 않고 DELETED 로 둔다 (백엔드와 같다) */
+  status: 'ACTIVE' | 'DELETED';
+  linkedToMandate: boolean;
+  createdAt: string;
+}
+
+// 카드도 패스키처럼 새로고침해도 남도록 localStorage 에 둔다
+const PAYMENT_METHODS_KEY = 'tp.mock.paymentMethods';
+let paymentMethods: MockPaymentMethod[] | null = null;
+
+function loadPaymentMethods(): MockPaymentMethod[] {
+  try {
+    const raw = localStorage.getItem(PAYMENT_METHODS_KEY);
+    return raw ? (JSON.parse(raw) as MockPaymentMethod[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function savePaymentMethods(list: MockPaymentMethod[]) {
+  try {
+    localStorage.setItem(PAYMENT_METHODS_KEY, JSON.stringify(list));
+  } catch {
+    // 저장소를 쓸 수 없으면 이 탭에서만 기억한다
+  }
+}
+
+const allPaymentMethods = () => (paymentMethods ??= loadPaymentMethods());
+
 // 진행 중인 challenge("종류.userId")와 재확인 토큰은 탭 메모리에만 둔다 (둘 다 5분짜리다)
 const challenges = new Map<string, MockChallenge>();
 const challengeKey = (kind: MockChallengeKind, userId: number) => `${kind}.${userId}`;
@@ -326,6 +364,36 @@ export const mockDb = {
     challenges.delete(challengeKey('registration', removed.userId));
     challenges.delete(challengeKey('step-up', removed.userId));
   },
+  /** 한 사람의 카드들 (최근 등록 순). 삭제한 카드는 뺀다 */
+  paymentMethodsOf(userId: number): MockPaymentMethod[] {
+    return allPaymentMethods()
+      .filter((m) => m.userId === userId && m.status === 'ACTIVE')
+      .sort((a, b) => b.paymentMethodId - a.paymentMethodId);
+  },
+  /** 카드를 등록한다. 적지 않은 값은 백엔드 Mock PG 가 주는 카드와 같은 모양으로 채운다 */
+  addPaymentMethod(
+    method: Pick<MockPaymentMethod, 'userId'> &
+      Partial<Omit<MockPaymentMethod, 'paymentMethodId' | 'userId'>>,
+  ): MockPaymentMethod {
+    const list = allPaymentMethods();
+    const now = new Date();
+    const added: MockPaymentMethod = {
+      // 삭제한 카드도 목록에 남으므로 개수로 번호를 붙여도 겹치지 않는다
+      paymentMethodId: list.length + 1,
+      cardCompany: '목업카드',
+      cardType: 'CREDIT',
+      cardLast4: '1234',
+      expiryMonth: 12,
+      expiryYear: now.getUTCFullYear() + 3,
+      status: 'ACTIVE',
+      linkedToMandate: false,
+      createdAt: now.toISOString(),
+      ...method,
+    };
+    list.push(added);
+    savePaymentMethods(list);
+    return added;
+  },
   /** challenge 를 새로 둔다. 같은 종류의 이전 것은 무효가 된다 */
   saveChallenge(kind: MockChallengeKind, userId: number, challenge: MockChallenge) {
     challenges.set(challengeKey(kind, userId), challenge);
@@ -367,12 +435,14 @@ export function resetMockDb() {
   places.clear();
   passkeys = null;
   passkeySeq = null;
+  paymentMethods = null;
   challenges.clear();
   stepUpGrants.clear();
   try {
     localStorage.removeItem(USERS_KEY);
     localStorage.removeItem(PASSKEYS_KEY);
     localStorage.removeItem(PASSKEY_SEQ_KEY);
+    localStorage.removeItem(PAYMENT_METHODS_KEY);
     sessionStorage.removeItem(SEARCHES_KEY);
   } catch {
     // 저장소가 없는 환경
