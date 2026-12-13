@@ -125,6 +125,9 @@ export function hotelMapUrl(
   return mapsSearchUrl([hotel.name, city].filter(Boolean).join(' '));
 }
 
+/** 목록에서 장소 줄을 번호로 찾는 id. 지도의 번호 마커를 누르면 같은 번호의 줄로 옮길 때 쓴다 */
+export const placeRowId = (no: number) => `place-${no}`;
+
 // ───────── 시안 자료 ─────────
 
 /** 시안의 추천 장소 */

@@ -4,7 +4,13 @@ import { BrandMark } from '@/shared/ui/BrandMark';
 import { Icon } from '@/shared/ui/Icon';
 import { Tag } from '@/shared/ui/Status';
 import { OutLink } from './OutLink';
-import { samplePlaces, type PlaceRowView, type PlacesView, type ReviewView } from './placeView';
+import {
+  placeRowId,
+  samplePlaces,
+  type PlaceRowView,
+  type PlacesView,
+  type ReviewView,
+} from './placeView';
 import { Thumb } from './Thumb';
 
 /** 웹 검색으로 찾은 후기 한 건: 썸네일 + 제목 + 사이트(마크와 이름) */
@@ -50,10 +56,13 @@ function Reviews({ list }: { list: ReviewView[] }) {
   );
 }
 
-/** 장소 한 줄: 사진 | 번호 · 이름 · 요청과 맞는 점 · 거리 · 평점 | 후기 */
+/**
+ * 장소 한 줄: 사진 | 번호 · 이름 · 요청과 맞는 점 · 거리 · 평점 | 후기.
+ * 지도의 번호 마커를 누르면 이 줄로 옮겨 초점을 두므로 번호로 찾는 id 를 단다
+ */
 function PlaceRow({ place: p }: { place: PlaceRowView }) {
   return (
-    <div className="pc">
+    <div className="pc" id={placeRowId(p.no)}>
       <Thumb className="pc-ph" srcs={p.photo} width={112} height={84} credit={p.photoCredit} />
       <div className="pc-i">
         <div className="row g8 wrap">

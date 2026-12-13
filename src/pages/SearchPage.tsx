@@ -51,7 +51,9 @@ export function SearchPage() {
   const location = useLocation();
   const { nick } = useMember();
   const asks = useRef<(AskHandle | null)[]>([]);
-  const last = PROMPTS.length - 1;
+  // 예시 문구와 칩은 이번에 고른 벌을 쓴다 (랜딩과 같은 벌)
+  const asked = examplePrompts();
+  const last = asked.length - 1;
   const { start, busy, error } = useStartSearch();
   // 검색 중 화면에서 실패 · 취소로 돌아왔을 때의 안내. 다시 검색하면 지운다
   const [notice, setNotice] = useState(() => readNotice(location.state));
@@ -99,7 +101,7 @@ export function SearchPage() {
               </p>
             </div>
             <div className="home-f">
-              {PROMPTS.map((p, i) => (
+              {asked.map((p, i) => (
                 <div key={p.k} className="home-r">
                   <span className="home-l">
                     <b className="num">{pad2(i + 1)}</b>
@@ -136,7 +138,7 @@ export function SearchPage() {
             <div className="home-e">
               <span className="t-sm fn">예시</span>
               <Chips
-                examples={PROMPTS[last]!.egs}
+                examples={asked[last]!.egs}
                 onPick={(text) => asks.current[last]?.fill(text)}
               />
             </div>
