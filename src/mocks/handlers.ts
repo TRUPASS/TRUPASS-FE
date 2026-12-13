@@ -1,6 +1,7 @@
 import { delay, http, HttpResponse, type JsonBodyType } from 'msw';
 import type { Schemas } from '@/shared/api/client';
 import { MOCK_SCENARIO_PARAM } from '@/shared/api/client';
+import { env } from '@/shared/lib/env';
 import { mockDb, type MockUser } from './db';
 import {
   ACCESS_TTL_S,
@@ -47,8 +48,9 @@ import {
   type SearchScenario,
 } from './fixtures/search';
 
-// baseUrl(호스트)에 상관없이 매칭되도록 `*` 를 앞에 둔다.
-const api = (path: string) => `*${path}`;
+// API 주소로 나가는 요청만 매칭한다. `*/payment-methods` 처럼 호스트를 가리지 않으면 이름이 같은 화면 주소
+// (/account/payment-methods · /account/passkeys)를 새로고침할 때 화면 대신 Mock 응답이 나온다.
+const api = (path: string) => `${env.apiBaseUrl}${path}`;
 
 function scenarioFrom(request: Request): MockScenario | undefined {
   return parseMockScenario(new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM));

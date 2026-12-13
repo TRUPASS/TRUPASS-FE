@@ -3,6 +3,7 @@ import { env } from '@/shared/lib/env';
 import { session } from '@/shared/auth/session';
 import { signInMock } from '@/test/mockSession';
 import { mockDb } from './db';
+import { handlers } from './handlers';
 
 interface Reply {
   status: number;
@@ -17,6 +18,15 @@ async function list(token = session.get()?.accessToken): Promise<Reply> {
   });
   return { ...((await response.json()) as Omit<Reply, 'status'>), status: response.status };
 }
+
+it.each(['/account/payment-methods', '/account/passkeys'])(
+  '이름이 API 와 같은 화면 주소(%s)는 가로채지 않는다',
+  async (path) => {
+    const request = new Request(`http://localhost:5173${path}`);
+    const matched = await Promise.all(handlers.map((h) => h.test({ request })));
+    expect(matched).not.toContain(true);
+  },
+);
 
 describe('Mock 결제수단 목록 (GET /payment-methods)', () => {
   it('로그인하지 않았으면 401 COMMON401', async () => {
