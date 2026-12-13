@@ -1,6 +1,7 @@
 // 결제수단(카드) (백엔드 PaymentMethodController)
-// customerKey 는 console · 분석 · 에러 리포트에 넣지 않는다.
+// customerKey · authKey · 재확인 토큰은 console · 분석 · 에러 리포트에 넣지 않는다.
 import { ApiError, apiClient, unwrapResult } from './client';
+import { STEP_UP_HEADER } from './passkey';
 
 export type CardType = 'CREDIT' | 'CHECK';
 
@@ -28,6 +29,14 @@ export interface PaymentMethodList {
   customerKey: string;
   /** 최근 등록 순. 삭제한 카드는 없다 */
   paymentMethods: PaymentMethod[];
+}
+
+/** 카드 등록에 보내는 값 */
+export interface CardRegistration {
+  /** PG 카드 등록창이 성공 주소로 돌려준 인증 키. 한 번만 쓸 수 있다 */
+  authKey: string;
+  /** 등록창을 열 때 쓴 고객 키 */
+  customerKey: string;
 }
 
 /** 응답이 약속한 형식이 아닐 때 (필수 값이 빠졌을 때) */
@@ -77,4 +86,18 @@ export async function listPaymentMethods(): Promise<PaymentMethodList> {
     customerKey: result.customerKey,
     paymentMethods: paymentMethods as PaymentMethod[],
   };
+}
+
+/** 카드 등록. 재확인 토큰(action PAYMENT_METHOD_REGISTER)이 필요하다. 등록한 카드를 돌려준다 */
+export async function registerPaymentMethod(
+  { authKey, customerKey }: CardRegistration,
+  stepUpToken: string,
+): Promise<PaymentMethod> {
+  const res = await apiClient.POST('/payment-methods', {
+    params: { header: { [STEP_UP_HEADER]: stepUpToken } },
+    body: { authKey, customerKey },
+  });
+  const method = parsePaymentMethod(unwrapResult(res));
+  if (!method) throw malformed(res.response, res.data);
+  return method;
 }

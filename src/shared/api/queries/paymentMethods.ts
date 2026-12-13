@@ -1,5 +1,5 @@
-// 결제수단(카드) 목록
-import { useQuery } from '@tanstack/react-query';
+// 결제수단(카드) 목록. 등록 뒤에는 목록을 다시 불러온다.
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { listPaymentMethods } from '../paymentMethod';
 import { queryKeys } from './keys';
 import { retryOnce } from './searches';
@@ -12,4 +12,10 @@ export function usePaymentMethods({ enabled = true }: { enabled?: boolean } = {}
     enabled,
     retry: retryOnce,
   });
+}
+
+/** 등록 뒤에 목록을 다시 불러오게 한다 */
+export function useRefreshPaymentMethods() {
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: queryKeys.paymentMethods });
 }
