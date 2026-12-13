@@ -50,7 +50,9 @@ import {
 
 // API 주소로 나가는 요청만 매칭한다. `*/payment-methods` 처럼 호스트를 가리지 않으면 이름이 같은 화면 주소
 // (/account/payment-methods · /account/passkeys)를 새로고침할 때 화면 대신 Mock 응답이 나온다.
-const api = (path: string) => `${env.apiBaseUrl}${path}`;
+// 실제 요청은 주소 끝의 `/` 를 떼고 나가므로 여기서도 뗀다.
+const apiBase = env.apiBaseUrl.replace(/\/+$/, '');
+const api = (path: string) => `${apiBase}${path}`;
 
 function scenarioFrom(request: Request): MockScenario | undefined {
   return parseMockScenario(new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM));
