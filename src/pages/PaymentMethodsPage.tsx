@@ -16,7 +16,11 @@ import { cardRegisterMessage } from '@/features/paymentMethod/messages';
 import { CardRegisterError, registerCard } from '@/features/paymentMethod/register';
 import type { CardRegistration, PaymentMethod } from '@/shared/api/paymentMethod';
 import { usePasskeys, useRefreshPasskeys } from '@/shared/api/queries/passkeys';
-import { usePaymentMethods, useRefreshPaymentMethods } from '@/shared/api/queries/paymentMethods';
+import {
+  useAddPaymentMethod,
+  usePaymentMethods,
+  useRefreshPaymentMethods,
+} from '@/shared/api/queries/paymentMethods';
 import { authMode } from '@/shared/auth/mode';
 import { StepUpError } from '@/shared/auth/stepUp';
 import { cx } from '@/shared/lib/cx';
@@ -92,6 +96,7 @@ export function PaymentMethodsPage() {
   const signedIn = authMode !== 'off';
   const query = usePaymentMethods({ enabled: signedIn });
   const passkeys = usePasskeys({ enabled: signedIn });
+  const addToList = useAddPaymentMethod();
   const refresh = useRefreshPaymentMethods();
   const refreshPasskeys = useRefreshPasskeys();
 
@@ -124,8 +129,9 @@ export function PaymentMethodsPage() {
 
   const methods = query.data?.paymentMethods ?? [];
   const loading = signedIn && query.isPending;
-  // 받아 둔 목록이 있으면 다시 불러오다 실패해도 그 목록을 그대로 보여 준다
-  const loadFailed = signedIn && query.isError && query.data === undefined;
+  // 받아 둔 목록이 있으면 다시 불러오다 실패해도 그 목록을 그대로 보여 주고, 최신이 아닐 수 있다고 알린다
+  const failed = signedIn && query.isError;
+  const loadFailed = failed && query.data === undefined;
   const loaded = !loading && !loadFailed;
   // 패스키 목록을 불러오지 못했으면 막지 않는다. 등록할 때 서버가 다시 확인한다
   const noPasskey = passkeys.data?.length === 0;
@@ -152,9 +158,9 @@ export function PaymentMethodsPage() {
     setBusy('register');
     setNotice(null);
     try {
-      await registerCard(pending);
+      addToList(pending.customerKey, await registerCard(pending));
       setPending(null);
-      await refresh();
+      void refresh();
       setNotice({ tone: 'ok', text: '카드를 등록했습니다.' });
     } catch (error) {
       const cause = error instanceof CardRegisterError ? error.cause : error;
@@ -219,7 +225,7 @@ export function PaymentMethodsPage() {
                 <Icon name="wallet" size={20} />
                 <h2 className="t-h3">등록된 카드</h2>
               </div>
-              {loaded && <span className="t-sm c3 num">{`${methods.length}장`}</span>}
+              {loaded && !failed && <span className="t-sm c3 num">{`${methods.length}장`}</span>}
             </div>
 
             {loading && (
@@ -231,10 +237,12 @@ export function PaymentMethodsPage() {
               </div>
             )}
 
-            {loadFailed && (
+            {failed && (
               <div className="pnl-b">
                 <p className="t-md" role="alert">
-                  카드 목록을 불러오지 못했습니다.
+                  {loadFailed
+                    ? '카드 목록을 불러오지 못했습니다.'
+                    : '최신 카드 목록을 불러오지 못했습니다.'}
                 </p>
                 <div className="row">
                   <Button
@@ -248,7 +256,7 @@ export function PaymentMethodsPage() {
               </div>
             )}
 
-            {loaded && methods.length === 0 && (
+            {loaded && !failed && methods.length === 0 && (
               <div className="pnl-b">
                 <p className="t-md">등록된 카드가 없습니다</p>
               </div>
@@ -257,7 +265,11 @@ export function PaymentMethodsPage() {
             {methods.length > 0 && (
               <ul>
                 {methods.map((method, i) => (
-                  <PaymentMethodRow key={method.paymentMethodId} method={method} first={i === 0} />
+                  <PaymentMethodRow
+                    key={method.paymentMethodId}
+                    method={method}
+                    first={i === 0 && !failed}
+                  />
                 ))}
               </ul>
             )}

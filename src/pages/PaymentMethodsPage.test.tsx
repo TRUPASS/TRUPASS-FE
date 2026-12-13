@@ -241,6 +241,66 @@ describe('카드 등록', () => {
     expect(await addButton()).toBeEnabled();
   });
 
+  /** 지금부터 카드 목록 조회를 실패시킨다. 돌려주는 함수를 부르면 다시 성공한다 */
+  function failList() {
+    let failing = true;
+    server.use(
+      http.get('*/payment-methods', () =>
+        failing
+          ? HttpResponse.json(failure('COMMON400', '잘못된 요청입니다.'), { status: 400 })
+          : undefined,
+      ),
+    );
+    return () => {
+      failing = false;
+    };
+  }
+
+  it('등록한 뒤 목록을 다시 불러오지 못해도 등록한 카드를 보여 준다', async () => {
+    const { customerKey } = signInWithPasskey();
+    renderPage(returnedWith('check_1', customerKey));
+    expect(await screen.findByText('등록된 카드가 없습니다')).toBeInTheDocument();
+    const recover = failList();
+
+    await userEvent.click(await confirmButton());
+
+    expect(await screen.findByText('카드를 등록했습니다.')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '최신 카드 목록을 불러오지 못했습니다',
+    );
+    expect(screen.getByRole('listitem')).toHaveTextContent('체크카드');
+    expect(screen.queryByText('등록된 카드가 없습니다')).not.toBeInTheDocument();
+
+    recover();
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('등록 결과도 새 목록도 받지 못하면 카드가 없다고 하지 않고, 목록을 다시 불러올 수 있게 한다', async () => {
+    const { userId, customerKey } = signInWithPasskey();
+    renderPage(returnedWith('a', customerKey));
+    expect(await screen.findByText('등록된 카드가 없습니다')).toBeInTheDocument();
+    const recover = failList();
+    // 서버에는 등록됐지만 응답이 오지 않았다
+    server.use(
+      http.post('*/payment-methods', () => {
+        mockDb.addPaymentMethod({ userId, cardLast4: '4821' });
+        return HttpResponse.error();
+      }),
+    );
+
+    await userEvent.click(await confirmButton());
+
+    expect(await screen.findByText(/카드가 등록됐는지 확인하지 못했습니다/)).toBeInTheDocument();
+    expect(await screen.findByText(/최신 카드 목록을 불러오지 못했습니다/)).toBeInTheDocument();
+    expect(screen.queryByText('등록된 카드가 없습니다')).not.toBeInTheDocument();
+
+    recover();
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByText('목업카드 ···· 4821')).toBeInTheDocument();
+  });
+
   it('패스키 창을 닫아도 받은 값이 남아 있어 바로 다시 등록할 수 있다', async () => {
     const { customerKey } = signInWithPasskey();
     vi.mocked(startAuthentication).mockRejectedValueOnce(ceremonyError('NotAllowedError'));

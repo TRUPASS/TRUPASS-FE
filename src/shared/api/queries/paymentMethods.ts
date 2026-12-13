@@ -1,6 +1,6 @@
-// 결제수단(카드) 목록. 등록 뒤에는 목록을 다시 불러온다.
+// 결제수단(카드) 목록. 등록 뒤에는 등록한 카드를 목록에 넣고 다시 불러온다.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { listPaymentMethods } from '../paymentMethod';
+import { listPaymentMethods, type PaymentMethod, type PaymentMethodList } from '../paymentMethod';
 import { queryKeys } from './keys';
 import { retryOnce } from './searches';
 
@@ -12,6 +12,20 @@ export function usePaymentMethods({ enabled = true }: { enabled?: boolean } = {}
     enabled,
     retry: retryOnce,
   });
+}
+
+/**
+ * 등록한 카드를 받아 둔 목록 맨 앞에 넣는다. 목록을 다시 불러오지 못해도 등록한 카드가 보이게 한다.
+ * 등록하는 사이 다른 사람으로 바뀌었으면(고객 키가 다르면) 그 사람의 목록에 넣지 않는다.
+ */
+export function useAddPaymentMethod() {
+  const queryClient = useQueryClient();
+  return (customerKey: string, added: PaymentMethod) =>
+    queryClient.setQueryData<PaymentMethodList>(queryKeys.paymentMethods, (list) => {
+      if (list?.customerKey !== customerKey) return list;
+      const others = list.paymentMethods.filter((m) => m.paymentMethodId !== added.paymentMethodId);
+      return { ...list, paymentMethods: [added, ...others] };
+    });
 }
 
 /** 등록 뒤에 목록을 다시 불러오게 한다 */
