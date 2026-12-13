@@ -8,6 +8,7 @@
 //   결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록 (FE 가 배포본 결과 화면에 맞춰 적은 계약)
 //                     — GET …/offers · PUT …/combination · POST /searches/{id}/versions · GET /searches/{id}/versions
 //                       금액은 아래에 미리 적어 둔 값이다 (추가 선택은 두지 않는다)
+//   최근 검색 (새 검색 화면) — GET /searches?limit=. 검색마다 한 줄, 다시 열 버전은 COMPLETED · IN_PROGRESS 중 가장 최신
 // 응답은 모두 {isSuccess, code, message, result} 형식이고, 다른 출처(origin)에서 부르므로 CORS 머리글을 붙인다.
 
 // 가짜 ID 토큰 'fake:<이름>' 이 가리키는 Google 계정
@@ -309,6 +310,44 @@ export function createFakeBackend() {
           progressStep: 'PARSING',
           startedAt: iso(search.startedAt),
         });
+      }
+      // 최근 검색: 검색마다 한 줄. 다시 열 버전이 없는 검색(취소만 있는 검색)은 뺀다
+      if (req.method() === 'GET' && path === '/searches') {
+        const raw = new URL(req.url()).searchParams.get('limit');
+        const limit = raw === null ? 5 : Number(raw);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 20) {
+          return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+        }
+        const now = Date.now();
+        const reopen = [...searches.values()]
+          .filter((versions) => versions[0].userId === userId)
+          .map((versions) =>
+            versions.findLast((s) => ['COMPLETED', 'IN_PROGRESS'].includes(phase(s, now).status)),
+          )
+          .filter(Boolean)
+          .sort((a, b) => b.startedAt - a.startedAt || b.searchId - a.searchId)
+          .slice(0, limit);
+        return ok(
+          reopen.map((s) => {
+            const p = phase(s, now);
+            // 문장 해석이 끝나기 전에는 목적지 · 일정 · 인원을 모른다
+            const known = p.step !== 'PARSING';
+            return {
+              searchId: s.searchId,
+              versionNo: s.versionNo,
+              status: p.status,
+              flightSentence: s.flightSentence,
+              staySentence: s.staySentence,
+              experienceSentence: s.experienceSentence,
+              destinationText: known ? TRIP.destinationCity : null,
+              departureDate: known ? TRIP.departDateFrom : null,
+              returnDate: known ? TRIP.returnDate : null,
+              nights: known ? TRIP.nights : null,
+              adultCount: known ? TRIP.adultCount : null,
+              searchedAt: iso(s.startedAt),
+            };
+          }),
+        );
       }
       // 검색 기록 · 수정 요청: /searches/{id}/versions
       const h = /^\/searches\/(\d+)\/versions$/.exec(path);
