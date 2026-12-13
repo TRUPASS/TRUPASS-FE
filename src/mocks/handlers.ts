@@ -14,6 +14,18 @@ import {
   ok,
 } from './fixtures/auth';
 import { buildCheckoutSnapshot, parseMockScenario, type MockScenario } from './fixtures/checkout';
+import {
+  challengeOf,
+  documentOf,
+  MANDATE_ERRORS,
+  newSigningRequestId,
+  signedPayloadOf,
+  SIGNING_TTL_S,
+  signingBodyErrors,
+  signingBodyReadable,
+  validityOf,
+  type MandateErrorCode,
+} from './fixtures/mandate';
 import { packageOptionsFixture } from './fixtures/packages';
 import { selectionError, type MockSelection } from './fixtures/offers';
 import {
@@ -141,6 +153,12 @@ function passkeyFailure(code: PasskeyErrorCode): Response {
 /** 결제수단 에러 응답 (백엔드 PaymentErrorCode 와 같은 상태 · 문구) */
 function paymentFailure(code: PaymentErrorCode): Response {
   const { status, message } = PAYMENT_ERRORS[code];
+  return json(failure(code, message), status);
+}
+
+/** 결제 권한 에러 응답 (백엔드 MandateErrorCode 와 같은 상태 · 문구) */
+function mandateFailure(code: MandateErrorCode): Response {
+  const { status, message } = MANDATE_ERRORS[code];
   return json(failure(code, message), status);
 }
 
@@ -508,6 +526,59 @@ export function createHandlers({
       if (target.linkedToMandate) return paymentFailure('PAYMENT409_1');
       mockDb.deletePaymentMethod(target.paymentMethodId);
       return json(ok());
+    }),
+
+    // 결제 권한 서명 준비. 백엔드처럼 본문 → 내 카드인지 → 유효기간 → 패스키 순서로 검사한다
+    http.post(api('/mandates/signing-options'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const raw: unknown = await request.json().catch(() => null);
+      if (!signingBodyReadable(raw)) return json(failure('COMMON400', '잘못된 요청입니다.'), 400);
+      const errors = signingBodyErrors(raw);
+      if (errors) return INVALID_INPUT(errors);
+      const body = raw as Schemas['MandateSigningBody'];
+      const card = mockDb
+        .paymentMethodsOf(user.userId)
+        .find((m) => m.paymentMethodId === body.paymentMethodId);
+      if (!card) return paymentFailure('PAYMENT404_2');
+      const now = Date.now();
+      const validity = validityOf(body, now);
+      if (!validity) return mandateFailure('MANDATE400_1');
+      const mine = mockDb.passkeysOf(user.userId);
+      if (mine.length === 0) return passkeyFailure('PASSKEY403_1');
+
+      const signingRequestId = newSigningRequestId();
+      const { paymentMethodId } = card;
+      const document = documentOf(user, card, body, validity);
+      const signedPayload = signedPayloadOf(
+        {
+          signingRequestId,
+          userId: user.userId,
+          paymentMethodId,
+          issuedAt: new Date(now).toISOString(),
+        },
+        document,
+      );
+      const challenge = await challengeOf(signedPayload);
+      const expiresAt = now + SIGNING_TTL_S * 1000;
+      mockDb.saveSigningRequest(user.userId, {
+        signingRequestId,
+        paymentMethodId,
+        termType: body.termType,
+        document,
+        signedPayload,
+        challenge,
+        expiresAt,
+      });
+      return json(
+        ok({
+          signingRequestId,
+          document,
+          signedPayload,
+          publicKey: assertionOptions(challenge, mine),
+          expiresAt: new Date(expiresAt).toISOString(),
+        }),
+      );
     }),
 
     // ── 검색 (계약: 팀 Notion "엔드포인트" DB, B1 · B2). 진행 상태는 시작한 뒤 흐른 시간으로 정한다 ──

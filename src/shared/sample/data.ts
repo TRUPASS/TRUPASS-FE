@@ -2,6 +2,7 @@
 // 실제 API 가 붙기 전까지 화면을 채우는 용도이며, API 가 붙으면 화면별로 이 값을 응답으로 바꾼다.
 // 항공사 · 요금 조회처 · 후기 사이트는 실제 회사 이름을 쓴다(연동을 가정한 예시이며 제휴 관계가 아니다. 그 사실은 화면 푸터에 적는다).
 // 편명 · 시각 · 요금 · 평점은 모두 예시 값이다. 숙소와 음식점 이름은 가상이고, 미술관 · 명소는 실제 장소다.
+import type { PaymentMethod } from '@/shared/api/paymentMethod';
 import type { PromptKey } from '@/shared/lib/prompts';
 import type { AirlineKey } from '@/shared/ui/BrandMark';
 import type { BrandKey } from '@/shared/ui/brands';
@@ -14,6 +15,18 @@ export const U = {
   mail: 'user@example.com',
   birth: 1994,
   card: '한울카드 ···· 4821',
+};
+/** 결제 권한 등록에서 고르는 예시 카드 (U.card 와 같은 카드) */
+export const SAMPLE_CARD: PaymentMethod = {
+  paymentMethodId: 1,
+  cardCompany: '한울카드',
+  cardType: 'CREDIT',
+  cardLast4: '4821',
+  expiryMonth: 8,
+  expiryYear: 2029,
+  status: 'ACTIVE',
+  linkedToMandate: false,
+  createdAt: '2026-11-10T05:00:00Z',
 };
 
 export interface Prompt {

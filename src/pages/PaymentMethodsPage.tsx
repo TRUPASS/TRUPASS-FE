@@ -4,6 +4,7 @@ import { AppFooter } from '@/app/layout/AppFooter';
 import { AppHeader } from '@/app/layout/AppHeader';
 import { routes } from '@/app/routes';
 import { UNSUPPORTED_MESSAGE } from '@/features/passkey/messages';
+import { cardFacts, cardName } from '@/features/paymentMethod/card';
 import {
   cardWindowErrorCode,
   cardWindowMessage,
@@ -58,16 +59,9 @@ function day(iso: string): string {
   return `${d.getFullYear()}.${two(d.getMonth() + 1)}.${two(d.getDate())}`;
 }
 
-/** 카드 종류, 유효기간("12/29", PG 가 주지 않으면 뺀다), 등록한 날 */
-function detailOf({ cardType, expiryMonth, expiryYear, createdAt }: PaymentMethod): string {
-  const expiry =
-    expiryMonth !== null && expiryYear !== null
-      ? `유효기간 ${two(expiryMonth)}/${two(expiryYear % 100)}`
-      : null;
-  return [cardType === 'CHECK' ? '체크카드' : '신용카드', expiry, `등록 ${day(createdAt)}`]
-    .filter((part) => part !== null)
-    .join(' · ');
-}
+/** 카드 종류, 유효기간, 등록한 날 */
+const detailOf = (method: PaymentMethod) =>
+  [...cardFacts(method), `등록 ${day(method.createdAt)}`].join(' · ');
 
 interface PaymentMethodRowProps {
   method: PaymentMethod;
@@ -95,7 +89,7 @@ function PaymentMethodRow({
   onCancel,
   onDelete,
 }: PaymentMethodRowProps) {
-  const name = `${method.cardCompany} ···· ${method.cardLast4}`;
+  const name = cardName(method);
   return (
     <li className={cx('doc', first && 'first')}>
       <Icon name="purchase" size={20} className="c2" />
