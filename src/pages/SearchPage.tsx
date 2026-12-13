@@ -9,7 +9,7 @@ import { searchApiOn, searchPaths, START_PARAM } from '@/features/search/searchR
 import { SENTENCE_MAX, useStartSearch, type Sentences } from '@/features/search/useStartSearch';
 import { useRecentSearches, type RecentSearch } from '@/shared/api/queries/searches';
 import { useMember, useSignedInUser } from '@/shared/auth/member';
-import { PROMPTS } from '@/shared/sample/data';
+import { examplePrompts } from '@/shared/sample/examples';
 import { Ask, Chips, type AskHandle } from '@/shared/ui/Ask';
 import { BrandSource } from '@/shared/ui/BrandMark';
 import type { BrandKey } from '@/shared/ui/brands';
