@@ -1,4 +1,5 @@
 import type { Schemas } from '@/shared/api/client';
+import { seoulDate } from '@/shared/lib/seoulDate';
 import type { MockScenario } from './fixtures/checkout';
 import type { MockPlaces } from './fixtures/places';
 import type { MockSearch } from './fixtures/search';
@@ -119,6 +120,21 @@ export interface MockSigningRequest {
   expiresAt: number;
 }
 
+/** 등록한 결제 권한. 사용자마다 ACTIVE 는 하나다 */
+export interface MockMandate {
+  mandateId: number;
+  userId: number;
+  paymentMethodId: number;
+  termType: Schemas['MandateTermType'];
+  /** 서명한 권한 증명서 */
+  document: Schemas['MandateDocument'];
+  signedPayload: string;
+  /** 유효기간이 지나도 ACTIVE 로 남아 있을 수 있다. 보여 줄 상태는 mandateView 가 정한다 */
+  status: Schemas['MandateStatus'];
+  signedAt: string;
+  revokedAt: string | null;
+}
+
 // 패스키도 가입한 사람처럼 새로고침해도 남도록 localStorage 에 둔다
 const PASSKEYS_KEY = 'tp.mock.passkeys';
 let passkeys: MockPasskey[] | null = null;
@@ -186,6 +202,7 @@ export interface MockPaymentMethod {
   expiryYear: number | null;
   /** 삭제한 카드는 지우지 않고 DELETED 로 둔다 (백엔드와 같다) */
   status: 'ACTIVE' | 'DELETED';
+  /** 결제 권한 없이 묶인 카드를 만들 때(테스트) 켠다. 등록한 결제 권한에 묶였는지는 cardLinked 가 본다 */
   linkedToMandate: boolean;
   createdAt: string;
   /** 등록할 때 쓴 카드 등록창의 인증 키. 한 번만 쓸 수 있어서 남겨 둔다 (응답에는 없다) */
@@ -214,6 +231,29 @@ function savePaymentMethods(list: MockPaymentMethod[]) {
 }
 
 const allPaymentMethods = () => (paymentMethods ??= loadPaymentMethods());
+
+// 결제 권한도 카드처럼 새로고침해도 남도록 localStorage 에 둔다
+const MANDATES_KEY = 'tp.mock.mandates';
+let mandates: MockMandate[] | null = null;
+
+function loadMandates(): MockMandate[] {
+  try {
+    const raw = localStorage.getItem(MANDATES_KEY);
+    return raw ? (JSON.parse(raw) as MockMandate[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveMandates(list: MockMandate[]) {
+  try {
+    localStorage.setItem(MANDATES_KEY, JSON.stringify(list));
+  } catch {
+    // 저장소를 쓸 수 없으면 이 탭에서만 기억한다
+  }
+}
+
+const allMandates = () => (mandates ??= loadMandates());
 
 // 진행 중인 challenge("종류.userId")와 재확인 토큰은 탭 메모리에만 둔다 (둘 다 5분짜리다)
 const challenges = new Map<string, MockChallenge>();
@@ -454,6 +494,51 @@ export const mockDb = {
     signingRequests.delete(userId);
     return found;
   },
+  /** 한 사람의 결제 권한들 (최근 등록 순). 폐기 · 만료된 것도 들어 있다 */
+  mandatesOf(userId: number): MockMandate[] {
+    return allMandates()
+      .filter((m) => m.userId === userId)
+      .sort((a, b) => b.mandateId - a.mandateId);
+  },
+  /** 유효한 결제 권한에 묶인 카드인가 */
+  cardLinked(card: MockPaymentMethod, now: number): boolean {
+    if (card.linkedToMandate) return true;
+    const today = seoulDate(now);
+    return allMandates().some(
+      (m) =>
+        m.paymentMethodId === card.paymentMethodId &&
+        m.status === 'ACTIVE' &&
+        m.document.validUntil >= today,
+    );
+  },
+  /**
+   * 결제 권한을 등록한다. 쓰던 권한은 폐기한다(유효기간이 이미 지났으면 EXPIRED 로 둔다).
+   * 카드 연결은 ACTIVE 권한을 보고 정하므로 새 권한의 카드로 저절로 옮겨 간다.
+   */
+  addMandate(
+    mandate: Omit<MockMandate, 'mandateId' | 'status' | 'signedAt' | 'revokedAt'>,
+    now: number,
+  ): MockMandate {
+    const list = allMandates();
+    const signedAt = new Date(now).toISOString();
+    const previous = list.find((m) => m.userId === mandate.userId && m.status === 'ACTIVE');
+    if (previous) {
+      const expired = previous.document.validUntil < seoulDate(now);
+      previous.status = expired ? 'EXPIRED' : 'REVOKED';
+      if (!expired) previous.revokedAt = signedAt;
+    }
+    const added: MockMandate = {
+      ...mandate,
+      // 폐기한 권한도 목록에 남으므로 개수로 번호를 붙여도 겹치지 않는다
+      mandateId: list.length + 1,
+      status: 'ACTIVE',
+      signedAt,
+      revokedAt: null,
+    };
+    list.push(added);
+    saveMandates(list);
+    return added;
+  },
   /** 이미 쓴(폐기된) refresh token 인가 */
   refreshTokenUsed(token: string): boolean {
     return usedRefreshTokens.has(token);
@@ -476,6 +561,7 @@ export function resetMockDb() {
   passkeys = null;
   passkeySeq = null;
   paymentMethods = null;
+  mandates = null;
   challenges.clear();
   stepUpGrants.clear();
   signingRequests.clear();
@@ -484,6 +570,7 @@ export function resetMockDb() {
     localStorage.removeItem(PASSKEYS_KEY);
     localStorage.removeItem(PASSKEY_SEQ_KEY);
     localStorage.removeItem(PAYMENT_METHODS_KEY);
+    localStorage.removeItem(MANDATES_KEY);
     sessionStorage.removeItem(SEARCHES_KEY);
   } catch {
     // 저장소가 없는 환경

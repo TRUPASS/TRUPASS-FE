@@ -1,12 +1,16 @@
 import type { Schemas } from '@/shared/api/client';
 import { session } from '@/shared/auth/session';
 import { env } from '@/shared/lib/env';
+import { fakeAssertion } from '@/test/fakePasskey';
 import { signInMock } from '@/test/mockSession';
 import { mockDb } from './db';
-import { challengeOf, validityOf } from './fixtures/mandate';
+import { challengeOf, mandateView, validityOf } from './fixtures/mandate';
+
+vi.mock('@simplewebauthn/browser');
 
 type SigningBody = Schemas['MandateSigningBody'];
 type Signing = Schemas['MandateSigning'];
+type Mandate = Schemas['Mandate'];
 
 /** 로그인한 사람에게 패스키와 카드를 하나씩 만들어 준다 */
 function ready() {
@@ -33,11 +37,11 @@ const bodyOf = (paymentMethodId: number, changes: Partial<SigningBody> = {}): Si
   ...changes,
 });
 
-/** Mock API 에 서명 준비를 요청한다. result 는 성공이면 서명 준비 결과, 입력값 오류면 필드별 메시지다 */
-async function prepare(body: unknown) {
+/** Mock API 에 요청한다. result 는 성공이면 응답 결과, 입력값 오류면 필드별 메시지다 */
+async function call(method: string, path: string, body?: unknown) {
   const token = session.get()?.accessToken;
-  const response = await fetch(`${env.apiBaseUrl}/mandates/signing-options`, {
-    method: 'POST',
+  const response = await fetch(`${env.apiBaseUrl}${path}`, {
+    method,
     headers: {
       'Content-Type': 'application/json',
       ...(token && { Authorization: `Bearer ${token}` }),
@@ -46,6 +50,23 @@ async function prepare(body: unknown) {
   });
   const { code, result } = (await response.json()) as { code: string; result?: unknown };
   return { outcome: `${response.status} ${code}`, result };
+}
+
+const prepare = (body: unknown) => call('POST', '/mandates/signing-options', body);
+const register = (body: unknown) => call('POST', '/mandates', body);
+
+/** 서명을 준비해 패스키(credentialId)로 서명한 등록 본문을 만든다 */
+async function signed(paymentMethodId: number, changes?: Partial<SigningBody>, id = 'cred-1') {
+  const signing = (await prepare(bodyOf(paymentMethodId, changes))).result as Signing;
+  const options = signing.publicKey as unknown as Parameters<typeof fakeAssertion>[0];
+  return { signingRequestId: signing.signingRequestId, credential: fakeAssertion(options, id) };
+}
+
+/** 카드 번호마다 결제 권한에 묶였는지 */
+async function links() {
+  const { result } = await call('GET', '/payment-methods');
+  const { paymentMethods } = result as Schemas['PaymentMethodList'];
+  return Object.fromEntries(paymentMethods.map((m) => [m.paymentMethodId, m.linkedToMandate]));
 }
 
 describe('Mock 결제 권한 서명 준비 (POST /mandates/signing-options)', () => {
@@ -143,6 +164,136 @@ describe('Mock 결제 권한 서명 준비 (POST /mandates/signing-options)', ()
     const { userId } = signInMock();
     const { paymentMethodId } = mockDb.addPaymentMethod({ userId });
     expect((await prepare(bodyOf(paymentMethodId))).outcome).toBe('403 PASSKEY403_1');
+  });
+});
+
+describe('Mock 결제 권한 등록 (POST /mandates)', () => {
+  it('서명한 내용으로 결제 권한을 등록하고 카드를 묶는다', async () => {
+    const { userId, paymentMethodId } = ready();
+
+    const reply = await register(await signed(paymentMethodId));
+
+    expect(reply.outcome).toBe('201 COMMON201');
+    const mandate = reply.result as Mandate;
+    expect(mandate).toMatchObject({
+      mandateId: 1,
+      paymentMethod: { paymentMethodId, cardCompany: '목업카드', cardLast4: '4821' },
+      perPaymentLimit: 300_000,
+      monthlyLimit: 1_000_000,
+      allowFlight: true,
+      allowStay: true,
+      allowExperience: false,
+      termType: 'ONE_YEAR',
+      approvalMode: 'PASSKEY_EVERY_PAYMENT',
+      status: 'ACTIVE',
+      revokedAt: null,
+      monthlyUsedAmount: 0,
+    });
+    expect(mandate.mandateNo).toMatch(/^TP-M-\d{6}01$/);
+    expect(await links()).toEqual({ [paymentMethodId]: true });
+    expect(mockDb.passkeysOf(userId)[0]?.lastUsedAt).not.toBeNull();
+  });
+
+  it('다시 등록하면 이전 권한은 폐기되고 카드 연결이 새 카드로 옮겨 간다', async () => {
+    const { userId, paymentMethodId } = ready();
+    const second = mockDb.addPaymentMethod({ userId }).paymentMethodId;
+    await register(await signed(paymentMethodId));
+
+    expect((await register(await signed(second))).outcome).toBe('201 COMMON201');
+
+    expect(mockDb.mandatesOf(userId).map((m) => m.status)).toEqual(['ACTIVE', 'REVOKED']);
+    expect(mockDb.mandatesOf(userId)[1]?.revokedAt).not.toBeNull();
+    expect(await links()).toEqual({ [paymentMethodId]: false, [second]: true });
+  });
+
+  it('서명 요청은 한 번만 쓸 수 있고, 새로 준비하면 이전 요청은 쓸 수 없다', async () => {
+    const { userId, paymentMethodId } = ready();
+    const first = await signed(paymentMethodId);
+    const second = await signed(paymentMethodId);
+    expect((await register(first)).outcome).toBe('410 MANDATE410_1');
+    // 다른 번호로 부른 것도 서명 요청을 소모한다
+    expect((await register(second)).outcome).toBe('410 MANDATE410_1');
+
+    const third = await signed(paymentMethodId);
+    expect((await register(third)).outcome).toBe('201 COMMON201');
+    expect((await register(third)).outcome).toBe('410 MANDATE410_1');
+    expect(mockDb.mandatesOf(userId)).toHaveLength(1);
+  });
+
+  it('5분이 지난 서명 요청이면 410 MANDATE410_1', async () => {
+    const { userId, paymentMethodId } = ready();
+    const body = await signed(paymentMethodId);
+    const saved = mockDb.takeSigningRequest(userId)!;
+    mockDb.saveSigningRequest(userId, { ...saved, expiresAt: Date.now() - 1 });
+    expect((await register(body)).outcome).toBe('410 MANDATE410_1');
+  });
+
+  it('준비한 뒤 유효기간이 지났으면 400 MANDATE400_1 이고 쓰던 권한은 그대로다', async () => {
+    const { userId, paymentMethodId } = ready();
+    await register(await signed(paymentMethodId));
+    const body = await signed(paymentMethodId);
+    const saved = mockDb.takeSigningRequest(userId)!;
+    const document = { ...saved.document, validUntil: '2000-01-01' };
+    mockDb.saveSigningRequest(userId, { ...saved, document });
+
+    expect((await register(body)).outcome).toBe('400 MANDATE400_1');
+    expect(mockDb.mandatesOf(userId).map((m) => m.status)).toEqual(['ACTIVE']);
+  });
+
+  it('다른 원문에 서명했거나 내 패스키가 아니면 400 MANDATE400_2', async () => {
+    const other = signInMock({ sub: 'other', email: 'other@example.com', name: '다른 사람' });
+    mockDb.addPasskey({
+      userId: other.userId,
+      credentialId: 'cred-other',
+      transports: ['internal'],
+      backedUp: false,
+    });
+    const { userId, paymentMethodId } = ready();
+    const earlier = await signed(paymentMethodId);
+    const latest = await signed(paymentMethodId);
+
+    const mixed = { ...latest, credential: earlier.credential };
+    expect((await register(mixed)).outcome).toBe('400 MANDATE400_2');
+    const theirs = await signed(paymentMethodId, {}, 'cred-other');
+    expect((await register(theirs)).outcome).toBe('400 MANDATE400_2');
+    expect(mockDb.mandatesOf(userId)).toEqual([]);
+  });
+
+  it('본문이 틀린 요청은 서명 요청을 소모하지 않는다', async () => {
+    const { paymentMethodId } = ready();
+    const body = await signed(paymentMethodId);
+    const empty = await register({ signingRequestId: '' });
+    expect(empty.outcome).toBe('400 COMMON400_1');
+    expect(Object.keys(empty.result as object)).toEqual(['signingRequestId', 'credential']);
+    const broken = await register({ ...body, credential: { id: 'x' } });
+    expect(broken.outcome).toBe('400 MANDATE400_2');
+
+    expect((await register(body)).outcome).toBe('201 COMMON201');
+  });
+
+  it('준비한 뒤 카드를 삭제했으면 404 PAYMENT404_2, 로그인하지 않았으면 401', async () => {
+    const { userId, paymentMethodId } = ready();
+    const body = await signed(paymentMethodId);
+    mockDb.deletePaymentMethod(paymentMethodId);
+    expect((await register(body)).outcome).toBe('404 PAYMENT404_2');
+    expect(mockDb.mandatesOf(userId)).toEqual([]);
+
+    session.clear();
+    expect((await register(body)).outcome).toBe('401 COMMON401');
+  });
+
+  it('유효기간이 지나면 EXPIRED 로 보이고 카드 연결이 풀린다', async () => {
+    const { userId, paymentMethodId } = ready();
+    await register(await signed(paymentMethodId));
+    const mandate = mockDb.mandatesOf(userId)[0]!;
+    const card = mockDb.paymentMethodsOf(userId)[0]!;
+    // 마지막 날은 한국 시간 24시까지 유효하다
+    const end = Date.parse(`${mandate.document.validUntil}T23:59:59+09:00`);
+
+    expect(mandateView(mandate, end).status).toBe('ACTIVE');
+    expect(mockDb.cardLinked(card, end)).toBe(true);
+    expect(mandateView(mandate, end + 1000).status).toBe('EXPIRED');
+    expect(mockDb.cardLinked(card, end + 1000)).toBe(false);
   });
 });
 
