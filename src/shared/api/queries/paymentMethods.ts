@@ -42,6 +42,25 @@ export function useDropPaymentMethod() {
     );
 }
 
+/**
+ * 결제 권한을 등록한 카드를 '결제 권한에 연결됨'으로 바꾼다. 결제 권한은 하나뿐이라 다른 카드의 연결은 풀린다.
+ * 등록하는 사이 다른 사람으로 바뀌었으면(목록에 그 카드가 없으면) 고치지 않는다.
+ */
+export function useLinkPaymentMethod() {
+  const queryClient = useQueryClient();
+  return (paymentMethodId: number) =>
+    queryClient.setQueryData<PaymentMethodList>(queryKeys.paymentMethods, (list) => {
+      if (!list?.paymentMethods.some((m) => m.paymentMethodId === paymentMethodId)) return list;
+      return {
+        ...list,
+        paymentMethods: list.paymentMethods.map((m) => ({
+          ...m,
+          linkedToMandate: m.paymentMethodId === paymentMethodId,
+        })),
+      };
+    });
+}
+
 /** 등록 · 삭제 뒤에 목록을 다시 불러오게 한다 */
 export function useRefreshPaymentMethods() {
   const queryClient = useQueryClient();

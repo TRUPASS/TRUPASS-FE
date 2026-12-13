@@ -807,6 +807,28 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       (await page.locator('button:has-text("패스키로 서명하고 등록")').count()) === 0,
   );
   await page.click('button:has-text("서명할 내용 확인")');
+  // 주소가 IP(127.0.0.1)라 진짜 패스키 창은 뜨지 않는다. 첫 번째는 취소하고 두 번째는 서명한 것처럼 답한다
+  await page.evaluate(() => {
+    let opened = 0;
+    const bytes = new Uint8Array([1, 2, 3]).buffer;
+    navigator.credentials.get = () => {
+      opened += 1;
+      if (opened === 1) return Promise.reject(new DOMException('취소', 'NotAllowedError'));
+      return Promise.resolve({
+        id: 'flow',
+        rawId: bytes,
+        type: 'public-key',
+        response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes },
+        getClientExtensionResults: () => ({}),
+      });
+    };
+  });
+  await page.click('button:has-text("패스키로 서명하고 등록")');
+  await page.waitForSelector('.two-r [role="alert"]', { timeout: 4000 }).catch(() => {});
+  ok(
+    '결제 권한 등록: 패스키 창을 닫으면 등록하지 않고 다시 서명할 수 있다',
+    at(page, '/pay/mandate') && (await page.isEnabled('button:has-text("패스키로 서명하고 등록")')),
+  );
   await go(page, '**/pay/checkout', () => page.click('button:has-text("패스키로 서명하고 등록")'));
   ok('결제 권한 등록 → 결제 확인', at(page, '/pay/checkout'));
   await go(page, '**/pay/processing', () => page.click('a:has-text("패스키로 승인하고 결제")'));
