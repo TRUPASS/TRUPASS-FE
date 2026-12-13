@@ -295,6 +295,39 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
+    post:
+      tags: [payment-methods]
+      operationId: registerPaymentMethod
+      summary: 결제수단(카드) 등록
+      description: >-
+        PG 카드 등록창(빌링 인증)이 성공 주소로 돌려준 authKey 와, 등록창을 열 때 쓴 customerKey 를 보낸다.
+        서버가 결제 토큰(billing key)을 발급받아 카드를 등록한다. 카드 번호와 결제 토큰은 응답에 없다.
+        등록만으로는 결제되지 않고, 결제 권한에 묶어야 결제에 쓸 수 있다.
+        재확인(action = PAYMENT_METHOD_REGISTER, targetId 없음)은 카드 등록창을 열기 전이 아니라 이 요청 직전에 한다.
+        재확인에서 거절되면 PG 는 부르지 않으므로 같은 authKey 로 다시 보낼 수 있다.
+        authKey 는 한 번만 쓸 수 있다. 백엔드가 Mock PG 로 동작하는 동안에는 authKey 가 fail_ 로 시작하면 PAYMENT422_3,
+        timeout_ 이면 PAYMENT504_1, error_ 면 PAYMENT502_1 이고, check_ 면 체크카드로 등록된다.
+      parameters:
+        - $ref: '#/components/parameters/StepUpToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterPaymentMethodBody'
+      responses:
+        '201':
+          description: 등록한 카드. 새 카드는 결제 권한에 묶여 있지 않다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponsePaymentMethod'
+        default:
+          description: 'COMMON400_1(입력값 오류) · PAYMENT400_1(내 고객 키가 아님) · PAYMENT422_3(카드 등록 거절 · 이미 쓴 authKey) · PAYMENT502_1(PG 서버 오류) · PAYMENT504_1(PG 응답 시간 초과) · PASSKEY403_1(등록된 패스키 없음) · PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 유효하지 않음) · PASSKEY503_1 · PASSKEY503_2 · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
   # 검색: 팀 Notion "엔드포인트" DB 의 계약(B1 · B2)을 옮기고, 백엔드 develop 의 SearchController · SearchResDTO 와 맞췄다.
   # 계약표에서 'null 가능 X' 인 필드는 required, 'O' 인 필드는 nullable 로 적었다 (null 이면 빠져서 올 수도 있게 required 에는 넣지 않았다).
   # 백엔드가 B1 · B2 를 올리면 `pnpm gen:api --remote` 로 뽑은 스키마와 비교하고, 다르면 백엔드에 알린다.
@@ -1114,6 +1147,32 @@ components:
           type: string
         result:
           $ref: '#/components/schemas/PaymentMethodList'
+    RegisterPaymentMethodBody:
+      type: object
+      required: [authKey, customerKey]
+      properties:
+        authKey:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: 카드 등록창이 성공 주소로 돌려준 인증 키. 한 번만 쓸 수 있다
+        customerKey:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 카드 등록창을 열 때 쓴 고객 키 (GET /payment-methods 의 customerKey)
+          example: tp_cus_3f2b8c
+    ApiResponsePaymentMethod:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/PaymentMethod'
     CreateSearchBody:
       type: object
       required: [flightSentence, staySentence, experienceSentence]

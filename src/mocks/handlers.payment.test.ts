@@ -3,12 +3,14 @@ import { env } from '@/shared/lib/env';
 import { session } from '@/shared/auth/session';
 import { signInMock } from '@/test/mockSession';
 import { mockDb } from './db';
+import { customerKeyOf } from './fixtures/payment';
+import { randomBase64Url } from './fixtures/passkey';
 import { handlers } from './handlers';
 
-interface Reply {
+interface Reply<T = Schemas['PaymentMethodList']> {
   status: number;
   code: string;
-  result?: Schemas['PaymentMethodList'];
+  result?: T;
 }
 
 /** Mock API 에서 결제수단 목록을 조회한다 */
@@ -57,5 +59,129 @@ describe('Mock 결제수단 목록 (GET /payment-methods)', () => {
     expect(cards[0]).toMatchObject({ cardType: 'CHECK', linkedToMandate: false });
     expect(cards[1]).toMatchObject({ cardType: 'CREDIT', linkedToMandate: true });
     expect(cards[0]).not.toHaveProperty('userId');
+  });
+});
+
+describe('Mock 결제수단 등록 (POST /payment-methods)', () => {
+  /** 로그인한 사람에게 패스키를 하나 만들어 준다 */
+  function signInWithPasskey() {
+    const { userId } = signInMock();
+    const { passkeyId } = mockDb.addPasskey({
+      userId,
+      credentialId: 'cred-1',
+      transports: ['internal'],
+      backedUp: false,
+    });
+    return { userId, passkeyId, customerKey: customerKeyOf(userId) };
+  }
+
+  /** 재확인을 마친 것처럼 토큰을 만든다 */
+  function grant(
+    { userId, passkeyId }: { userId: number; passkeyId: number },
+    action = 'PAYMENT_METHOD_REGISTER',
+  ) {
+    const token = randomBase64Url();
+    mockDb.saveStepUpGrant(token, { userId, passkeyId, action, expiresAt: Date.now() + 60_000 });
+    return token;
+  }
+
+  async function register(
+    body: unknown,
+    stepUp?: string,
+  ): Promise<Reply<Schemas['PaymentMethod']>> {
+    const token = session.get()?.accessToken;
+    const response = await fetch(`${env.apiBaseUrl}/payment-methods`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token && { Authorization: `Bearer ${token}` }),
+        ...(stepUp && { 'X-Step-Up-Token': stepUp }),
+      },
+      body: JSON.stringify(body),
+    });
+    const reply = (await response.json()) as Omit<Reply<Schemas['PaymentMethod']>, 'status'>;
+    return { ...reply, status: response.status };
+  }
+
+  const outcome = (reply: { status: number; code: string }) => `${reply.status} ${reply.code}`;
+
+  it('등록하면 201 로 카드를 주고, 목록 맨 앞에 나온다. 인증 키는 응답에 없다', async () => {
+    const me = signInWithPasskey();
+    mockDb.addPaymentMethod({ userId: me.userId });
+
+    const reply = await register({ authKey: 'hello', customerKey: me.customerKey }, grant(me));
+
+    expect(outcome(reply)).toBe('201 COMMON201');
+    expect(reply.result).toMatchObject({
+      cardCompany: '목업카드',
+      cardType: 'CREDIT',
+      // 백엔드 Mock PG 처럼 자바 "hello".hashCode() = 99162322 의 끝 4자리
+      cardLast4: '2322',
+      status: 'ACTIVE',
+      linkedToMandate: false,
+    });
+    expect(reply.result).not.toHaveProperty('authKey');
+    expect((await list()).result?.paymentMethods[0]).toEqual(reply.result);
+  });
+
+  it('check_ 로 시작하는 인증 키는 체크카드로 등록된다', async () => {
+    const me = signInWithPasskey();
+    const reply = await register({ authKey: 'check_1', customerKey: me.customerKey }, grant(me));
+    expect(reply.result?.cardType).toBe('CHECK');
+  });
+
+  it.each([
+    ['fail_1', '422 PAYMENT422_3'],
+    ['timeout_1', '504 PAYMENT504_1'],
+    ['error_1', '502 PAYMENT502_1'],
+  ])('인증 키 %s 는 %s 이고 카드가 생기지 않는다', async (authKey, expected) => {
+    const me = signInWithPasskey();
+    expect(outcome(await register({ authKey, customerKey: me.customerKey }, grant(me)))).toBe(
+      expected,
+    );
+    expect(mockDb.paymentMethodsOf(me.userId)).toEqual([]);
+  });
+
+  it('이미 쓴 인증 키는 422 PAYMENT422_3', async () => {
+    const me = signInWithPasskey();
+    const body = { authKey: 'once', customerKey: me.customerKey };
+    expect(outcome(await register(body, grant(me)))).toBe('201 COMMON201');
+    expect(outcome(await register(body, grant(me)))).toBe('422 PAYMENT422_3');
+    expect(mockDb.paymentMethodsOf(me.userId)).toHaveLength(1);
+  });
+
+  it('내 고객 키가 아니면 400 PAYMENT400_1', async () => {
+    const me = signInWithPasskey();
+    const body = { authKey: 'a', customerKey: customerKeyOf(me.userId + 1) };
+    expect(outcome(await register(body, grant(me)))).toBe('400 PAYMENT400_1');
+  });
+
+  it('로그인과 패스키 재확인이 필요하다', async () => {
+    const body = { authKey: 'a', customerKey: 'b' };
+    expect(outcome(await register(body))).toBe('401 COMMON401');
+
+    signInMock();
+    expect(outcome(await register(body))).toBe('403 PASSKEY403_1');
+
+    const me = signInWithPasskey();
+    expect(outcome(await register(body))).toBe('403 PASSKEY403_2');
+    expect(outcome(await register(body, grant(me, 'PAYMENT_METHOD_DELETE')))).toBe(
+      '403 PASSKEY403_3',
+    );
+  });
+
+  it('본문이 틀리면 COMMON400_1 이고, 재확인 토큰은 쓰지 않은 채로 남는다', async () => {
+    const me = signInWithPasskey();
+    const stepUp = grant(me);
+
+    const blank = await register({ authKey: ' ' }, stepUp);
+    expect(outcome(blank)).toBe('400 COMMON400_1');
+    const long = await register({ authKey: 'a'.repeat(301), customerKey: 'b'.repeat(65) }, stepUp);
+    expect(outcome(long)).toBe('400 COMMON400_1');
+
+    const body = { authKey: 'a'.repeat(300), customerKey: me.customerKey };
+    expect(outcome(await register(body, stepUp))).toBe('201 COMMON201');
+    // 재확인 토큰은 한 번만 쓸 수 있다
+    expect(outcome(await register({ ...body, authKey: 'b' }, stepUp))).toBe('403 PASSKEY403_3');
   });
 });

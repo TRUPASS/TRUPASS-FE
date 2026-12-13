@@ -174,6 +174,8 @@ export interface MockPaymentMethod {
   status: 'ACTIVE' | 'DELETED';
   linkedToMandate: boolean;
   createdAt: string;
+  /** 등록할 때 쓴 카드 등록창의 인증 키. 한 번만 쓸 수 있어서 남겨 둔다 (응답에는 없다) */
+  authKey?: string;
 }
 
 // 카드도 패스키처럼 새로고침해도 남도록 localStorage 에 둔다
@@ -369,6 +371,10 @@ export const mockDb = {
     return allPaymentMethods()
       .filter((m) => m.userId === userId && m.status === 'ACTIVE')
       .sort((a, b) => b.paymentMethodId - a.paymentMethodId);
+  },
+  /** 이미 카드를 등록하는 데 쓴 인증 키인가. 삭제한 카드에 쓴 것도 다시 쓸 수 없다 */
+  authKeyUsed(authKey: string): boolean {
+    return allPaymentMethods().some((m) => m.authKey === authKey);
   },
   /** 카드를 등록한다. 적지 않은 값은 백엔드 Mock PG 가 주는 카드와 같은 모양으로 채운다 */
   addPaymentMethod(

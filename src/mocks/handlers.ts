@@ -33,7 +33,15 @@ import {
   registrationOptions,
   type PasskeyErrorCode,
 } from './fixtures/passkey';
-import { customerKeyOf, paymentMethodView } from './fixtures/payment';
+import {
+  cardOf,
+  customerKeyOf,
+  PAYMENT_ERRORS,
+  paymentMethodView,
+  pgFailureOf,
+  registerBodyErrors,
+  type PaymentErrorCode,
+} from './fixtures/payment';
 import { PLACE_SCENARIO_ERRORS, placeRecommendationFor } from './fixtures/places';
 import {
   combinationOf,
@@ -127,6 +135,12 @@ function signedInUser(request: Request): MockUser | Response {
 /** 패스키 · 재확인 에러 응답 (백엔드 PasskeyErrorCode 와 같은 상태 · 문구) */
 function passkeyFailure(code: PasskeyErrorCode): Response {
   const { status, message } = passkeyError(code);
+  return json(failure(code, message), status);
+}
+
+/** 결제수단 에러 응답 (백엔드 PaymentErrorCode 와 같은 상태 · 문구) */
+function paymentFailure(code: PaymentErrorCode): Response {
+  const { status, message } = PAYMENT_ERRORS[code];
   return json(failure(code, message), status);
 }
 
@@ -458,6 +472,25 @@ export function createHandlers({
           paymentMethods: mockDb.paymentMethodsOf(user.userId).map(paymentMethodView),
         }),
       );
+    }),
+
+    // 등록. 백엔드처럼 본문 → 재확인 → 고객 키 → PG 순서로 검사한다 (본문이 틀리면 재확인 토큰을 쓰지 않는다)
+    http.post(api('/payment-methods'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const body: unknown = await request.json().catch(() => null);
+      const errors = registerBodyErrors(body);
+      if (errors) return INVALID_INPUT(errors);
+      const denied = consumeStepUp(request, user, 'PAYMENT_METHOD_REGISTER');
+      if (denied) return denied;
+      const { authKey, customerKey } = body as Schemas['RegisterPaymentMethodBody'];
+      if (customerKey !== customerKeyOf(user.userId)) return paymentFailure('PAYMENT400_1');
+      await delay();
+      const rejected = pgFailureOf(authKey);
+      if (rejected) return paymentFailure(rejected);
+      if (mockDb.authKeyUsed(authKey)) return paymentFailure('PAYMENT422_3');
+      const added = mockDb.addPaymentMethod({ userId: user.userId, authKey, ...cardOf(authKey) });
+      return json(created(paymentMethodView(added)), 201);
     }),
 
     // ── 검색 (계약: 팀 Notion "엔드포인트" DB, B1 · B2). 진행 상태는 시작한 뒤 흐른 시간으로 정한다 ──
