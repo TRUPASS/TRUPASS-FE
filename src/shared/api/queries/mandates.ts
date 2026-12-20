@@ -1,6 +1,6 @@
 // 내 결제 권한. 등록한 뒤에는 받아 둔 값을 먼저 고치고 다시 불러온다.
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { getMyMandate, type Mandate } from '../mandate';
+import { getMandateCertificate, getMyMandate, type Mandate } from '../mandate';
 import { queryKeys } from './keys';
 import { retryOnce } from './searches';
 
@@ -45,6 +45,19 @@ export function useSetMyMandate() {
     if (!noteMandate(queryClient, registered.mandateId)) return;
     queryClient.setQueryData<Mandate | null>(queryKeys.myMandate, registered);
   };
+}
+
+/** 결제 권한 한 건의 권한 증명서. mandateId 가 null 이거나 enabled 가 false 면 조회하지 않는다 */
+export function useMandateCertificate(
+  mandateId: number | null,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: queryKeys.mandateCertificate(mandateId ?? 0),
+    queryFn: () => getMandateCertificate(mandateId!),
+    enabled: enabled && mandateId !== null,
+    retry: retryOnce,
+  });
 }
 
 /** 등록 뒤에 내 결제 권한을 다시 불러오게 한다 */

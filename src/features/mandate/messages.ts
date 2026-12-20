@@ -65,3 +65,14 @@ export function mandateRegisterMessage(error: unknown): string {
     `결제 권한을 등록하지 못했습니다 (오류 ${cause.status}). 잠시 뒤 다시 시도해 주세요.`
   );
 }
+
+const CERTIFICATE_FAILED = '권한 증명서를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+
+/** 권한 증명서 조회(getMandateCertificate)가 실패했을 때 화면에 보여 줄 문장 */
+export function mandateCertificateMessage(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'MANDATE404_1') {
+    return '결제 권한을 찾을 수 없습니다. 결제 권한을 다시 확인해 주세요.';
+  }
+  // 성공 응답인데 내용을 읽지 못했거나, 그 밖의 서버 에러 · 연결 실패
+  return CERTIFICATE_FAILED;
+}
