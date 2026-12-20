@@ -367,6 +367,60 @@ describe('Mock 결제 권한 등록 (POST /mandates)', () => {
   });
 });
 
+describe('Mock 내 결제 권한 조회 (GET /mandates/me)', () => {
+  const me = async () => {
+    const reply = await call('GET', '/mandates/me');
+    return { ...reply, result: reply.result as Schemas['MandateMe'] };
+  };
+
+  it('등록하지 않았으면 registered 가 false 이고 mandate 는 null 이다', async () => {
+    ready();
+    expect(await me()).toEqual({
+      outcome: '200 COMMON200',
+      result: { registered: false, mandate: null },
+    });
+  });
+
+  it('등록한 결제 권한을 등록 응답과 같은 모양으로 준다', async () => {
+    const { paymentMethodId } = ready();
+    const registered = (await register(await signed(paymentMethodId))).result as Mandate;
+    expect((await me()).result).toEqual({ registered: true, mandate: registered });
+  });
+
+  it('다시 등록하면 새 권한만 준다', async () => {
+    const { userId, paymentMethodId } = ready();
+    const second = mockDb.addPaymentMethod({ userId }).paymentMethodId;
+    await register(await signed(paymentMethodId));
+    await register(await signed(second));
+    expect((await me()).result.mandate).toMatchObject({
+      mandateId: 2,
+      paymentMethod: { paymentMethodId: second },
+    });
+  });
+
+  it('유효기간이 지났거나 폐기한 권한은 없는 것으로 본다', async () => {
+    const { userId, paymentMethodId } = ready();
+    await register(await signed(paymentMethodId));
+    const mandate = mockDb.mandatesOf(userId)[0]!;
+    const end = Date.parse(`${mandate.document.validUntil}T23:59:59+09:00`);
+    expect(mockDb.activeMandateOf(userId, end)?.mandateId).toBe(mandate.mandateId);
+    expect(mockDb.activeMandateOf(userId, end + 1000)).toBeUndefined();
+
+    mandate.status = 'REVOKED';
+    expect((await me()).result).toEqual({ registered: false, mandate: null });
+  });
+
+  it('남의 결제 권한은 주지 않고, 로그인하지 않았으면 401', async () => {
+    const { paymentMethodId } = ready();
+    await register(await signed(paymentMethodId));
+    signInMock({ sub: 'other', email: 'other@example.com', name: '다른 사람' });
+    expect((await me()).result).toEqual({ registered: false, mandate: null });
+
+    session.clear();
+    expect((await me()).outcome).toBe('401 COMMON401');
+  });
+});
+
 describe('결제 권한 유효기간 (validityOf)', () => {
   /** 한국 시간 2026-12-01 00:30 (UTC 로는 전날이다) */
   const NOW = Date.parse('2026-11-30T15:30:00Z');

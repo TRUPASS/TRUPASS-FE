@@ -386,6 +386,28 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
+  /mandates/me:
+    get:
+      tags: [mandates]
+      operationId: getMyMandate
+      summary: 내 결제 권한 조회 — 지금 유효한 결제 권한
+      description: >-
+        새 검색 화면의 결제 권한 상태(미등록 · 등록됨)와, 결제할 때 결제 권한 등록 화면을 거칠지 정할 때 쓴다.
+        유효한 권한이 있으면 registered 가 true 이고 mandate 는 결제 권한 등록 응답과 같은 모양이다.
+        없으면(미등록 · 유효기간 지남 · 폐기) registered 가 false 이고 mandate 는 null 이다. 유효기간 마지막 날(한국 날짜)까지 유효하다.
+      responses:
+        '200':
+          description: 지금 유효한 결제 권한
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseMandateMe'
+        default:
+          description: '401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
   /mandates/signing-options:
     post:
       tags: [mandates]
@@ -1532,6 +1554,29 @@ components:
           type: string
         result:
           $ref: '#/components/schemas/Mandate'
+    MandateMe:
+      type: object
+      required: [registered]
+      properties:
+        registered:
+          type: boolean
+          description: 지금 유효한 결제 권한이 있는가
+        mandate:
+          allOf:
+            - $ref: '#/components/schemas/Mandate'
+          nullable: true
+          description: 유효한 결제 권한. 없으면(미등록 · 만료 · 폐기) null
+    ApiResponseMandateMe:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/MandateMe'
     CreateSearchBody:
       type: object
       required: [flightSentence, staySentence, experienceSentence]
