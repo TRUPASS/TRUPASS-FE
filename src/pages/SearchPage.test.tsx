@@ -490,4 +490,48 @@ describe('새 검색: 결제 권한', () => {
     ).toBeInTheDocument();
     expect(within(box()).queryByText('미등록')).toBeNull();
   });
+
+  it('받아 둔 값이 미등록이어도 다시 확인하지 못했으면 미등록이라고 하지 않는다', async () => {
+    signInMock();
+    const router = renderSearchApp('/search');
+    expect(await within(box()).findByText('미등록')).toBeInTheDocument();
+
+    await router.navigate('/pay/mandate');
+    expect(await screen.findByText('결제 권한 화면')).toBeInTheDocument();
+    server.use(http.get('*/mandates/me', () => HttpResponse.error()));
+    await router.navigate('/search');
+    await screen.findByRole('heading', { name: '결제 권한' });
+
+    expect(
+      await within(box()).findByText(
+        '결제 권한을 확인하지 못했습니다. 잠시 후 다시 열어 주세요.',
+        {},
+        { timeout: 4000 },
+      ),
+    ).toBeInTheDocument();
+    expect(within(box()).queryByText('미등록')).toBeNull();
+    expect(within(box()).queryByRole('link', { name: '지금 등록' })).toBeNull();
+  });
+
+  it('받아 둔 권한이 있어도 다시 확인하지 못했으면 등록됨이라고 하지 않는다', async () => {
+    const user = signInMock();
+    registered(user.userId);
+    const router = renderSearchApp('/search');
+    expect(await within(box()).findByText('등록됨')).toBeInTheDocument();
+
+    await router.navigate('/pay/mandate');
+    expect(await screen.findByText('결제 권한 화면')).toBeInTheDocument();
+    server.use(http.get('*/mandates/me', () => HttpResponse.error()));
+    await router.navigate('/search');
+    await screen.findByRole('heading', { name: '결제 권한' });
+
+    expect(
+      await within(box()).findByText(
+        '결제 권한을 확인하지 못했습니다. 잠시 후 다시 열어 주세요.',
+        {},
+        { timeout: 4000 },
+      ),
+    ).toBeInTheDocument();
+    expect(within(box()).queryByText('등록됨')).toBeNull();
+  });
 });

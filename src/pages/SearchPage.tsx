@@ -44,10 +44,14 @@ function recentFacts(s: RecentSearch): string {
 const mandateFacts = (m: Mandate) =>
   `1회 ${formatKrw(m.perPaymentLimit)} · 월 ${formatKrw(m.monthlyLimit)} · ${m.validUntil.replaceAll('-', '.')}까지`;
 
-/** 결제 권한 칸. 로그인 없이 화면만 볼 때는 미등록으로 그린다 */
+/**
+ * 결제 권한 칸. 로그인 없이 화면만 볼 때는 미등록으로 그린다.
+ * 다시 확인하지 못했으면 받아 둔 값(등록됨 · 미등록)이 있어도 확인하지 못했다고 한다
+ */
 function MandateBox({ enabled }: { enabled: boolean }) {
   const mine = useMyMandate({ enabled });
-  const mandate = enabled ? mine.data : null;
+  const failed = enabled && mine.isError;
+  const mandate = !enabled ? null : failed ? undefined : mine.data;
   const head = (status: ReactNode) => (
     <div className="row jb g12">
       <h2 className="t-sm w6">결제 권한</h2>
@@ -66,9 +70,9 @@ function MandateBox({ enabled }: { enabled: boolean }) {
   if (mandate === undefined) {
     return (
       <div className="hb">
-        {head(<Status>{mine.isError ? '확인 못 함' : '확인 중'}</Status>)}
+        {head(<Status>{failed ? '확인 못 함' : '확인 중'}</Status>)}
         <p className="t-sm c3">
-          {mine.isError
+          {failed
             ? '결제 권한을 확인하지 못했습니다. 잠시 후 다시 열어 주세요.'
             : '결제 권한을 확인하고 있습니다.'}
         </p>
