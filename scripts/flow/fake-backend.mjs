@@ -8,7 +8,7 @@
 //   결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록 (FE 가 배포본 결과 화면에 맞춰 적은 계약)
 //                     — GET …/offers · PUT …/combination · POST /searches/{id}/versions · GET /searches/{id}/versions
 //                       금액은 아래에 미리 적어 둔 값이다 (추가 선택은 두지 않는다)
-//   결제 권한 등록 — GET /payment-methods · GET /passkeys (카드와 패스키가 하나씩 있다) · POST /mandates/signing-options · POST /mandates
+//   결제 권한 등록 — GET /payment-methods · GET /passkeys (카드와 패스키가 하나씩 있다) · POST /mandates/signing-options · POST /mandates · GET /mandates/me
 //   최근 검색 (새 검색 화면) — GET /searches?limit=. 검색마다 한 줄, 다시 열 버전은 COMPLETED · IN_PROGRESS 중 가장 최신
 // 응답은 모두 {isSuccess, code, message, result} 형식이고, 다른 출처(origin)에서 부르므로 CORS 머리글을 붙인다.
 
@@ -188,6 +188,7 @@ export function createFakeBackend() {
   const calls = [];
   let seq = 0;
   const searches = new Map(); // searchId → 그 검색의 버전들 (v1, v2 …)
+  const mandates = new Map(); // userId → 등록한 결제 권한
 
   const issue = (userId) => {
     seq += 1;
@@ -281,7 +282,8 @@ export function createFakeBackend() {
       case 'GET /payment-methods':
       case 'GET /passkeys':
       case 'POST /mandates/signing-options':
-      case 'POST /mandates': {
+      case 'POST /mandates':
+      case 'GET /mandates/me': {
         const userId = access.get(bearer);
         if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
         if (path === '/passkeys') return ok({ passkeys: [PASSKEY] });
@@ -289,32 +291,38 @@ export function createFakeBackend() {
           return ok({ customerKey: `tp_cus_flow_${userId}`, paymentMethods: [CARD] });
         }
         const { email, name } = [...users.values()].find((u) => u.userId === userId);
+        if (path === '/mandates/me') {
+          const mandate = mandates.get(userId) ?? null;
+          return ok({ registered: mandate !== null, mandate });
+        }
         if (path === '/mandates') {
           const signed = body.signingRequestId === 'msr_flow' && body.credential?.id === 'flow';
           if (!signed) return fail(400, 'MANDATE400_2', '서명을 확인하지 못했습니다.');
+          const result = {
+            mandateId: 1,
+            mandateNo: 'TP-M-26120101',
+            holderName: name,
+            paymentMethod: { paymentMethodId: 1, cardCompany: '목업카드', cardLast4: '4821' },
+            perPaymentLimit: 2000000,
+            monthlyLimit: 5000000,
+            allowFlight: true,
+            allowStay: true,
+            allowExperience: false,
+            termType: 'ONE_YEAR',
+            validFrom: '2026-12-01',
+            validUntil: '2027-11-30',
+            approvalMode: 'PASSKEY_EVERY_PAYMENT',
+            status: 'ACTIVE',
+            signedAt: '2026-12-01T00:00:00Z',
+            revokedAt: null,
+            monthlyUsedAmount: 0,
+          };
+          mandates.set(userId, result);
           return send(201, {
             isSuccess: true,
             code: 'COMMON201',
             message: '생성했습니다.',
-            result: {
-              mandateId: 1,
-              mandateNo: 'TP-M-26120101',
-              holderName: name,
-              paymentMethod: { paymentMethodId: 1, cardCompany: '목업카드', cardLast4: '4821' },
-              perPaymentLimit: 2000000,
-              monthlyLimit: 5000000,
-              allowFlight: true,
-              allowStay: true,
-              allowExperience: false,
-              termType: 'ONE_YEAR',
-              validFrom: '2026-12-01',
-              validUntil: '2027-11-30',
-              approvalMode: 'PASSKEY_EVERY_PAYMENT',
-              status: 'ACTIVE',
-              signedAt: '2026-12-01T00:00:00Z',
-              revokedAt: null,
-              monthlyUsedAmount: 0,
-            },
+            result,
           });
         }
         return ok({

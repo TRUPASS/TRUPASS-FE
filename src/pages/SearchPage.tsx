@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { AppFooter } from '@/app/layout/AppFooter';
 import { AppHeader } from '@/app/layout/AppHeader';
@@ -7,8 +7,11 @@ import { readNotice } from '@/features/search/notice';
 import { dateText, stampText } from '@/features/search/progressText';
 import { searchApiOn, searchPaths, START_PARAM } from '@/features/search/searchRef';
 import { SENTENCE_MAX, useStartSearch, type Sentences } from '@/features/search/useStartSearch';
+import type { Mandate } from '@/shared/api/mandate';
+import { useMyMandate } from '@/shared/api/queries/mandates';
 import { useRecentSearches, type RecentSearch } from '@/shared/api/queries/searches';
 import { useMember, useSignedInUser } from '@/shared/auth/member';
+import { formatKrw } from '@/shared/lib/format';
 import { examplePrompts } from '@/shared/sample/examples';
 import { Ask, Chips, type AskHandle } from '@/shared/ui/Ask';
 import { BrandSource } from '@/shared/ui/BrandMark';
@@ -37,12 +40,59 @@ function recentFacts(s: RecentSearch): string {
     .join(' · ');
 }
 
+/** 결제 권한 칸의 둘째 줄: 한도와 유효기간 */
+const mandateFacts = (m: Mandate) =>
+  `1회 ${formatKrw(m.perPaymentLimit)} · 월 ${formatKrw(m.monthlyLimit)} · ${m.validUntil.replaceAll('-', '.')}까지`;
+
+/** 결제 권한 칸. 로그인 없이 화면만 볼 때는 미등록으로 그린다 */
+function MandateBox({ enabled }: { enabled: boolean }) {
+  const mine = useMyMandate({ enabled });
+  const mandate = enabled ? mine.data : null;
+  const head = (status: ReactNode) => (
+    <div className="row jb g12">
+      <h2 className="t-sm w6">결제 권한</h2>
+      {status}
+    </div>
+  );
+  if (mandate) {
+    return (
+      <div className="hb">
+        {head(<Status tone="ok">등록됨</Status>)}
+        <p className="t-sm c2 num">{mandateFacts(mandate)}</p>
+        <p className="t-xs c3">이 한도와 허용 항목 안에서만 결제됩니다.</p>
+      </div>
+    );
+  }
+  if (mandate === undefined) {
+    return (
+      <div className="hb">
+        {head(<Status>{mine.isError ? '확인 못 함' : '확인 중'}</Status>)}
+        <p className="t-sm c3">
+          {mine.isError
+            ? '결제 권한을 확인하지 못했습니다. 잠시 후 다시 열어 주세요.'
+            : '결제 권한을 확인하고 있습니다.'}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="hb">
+      {head(<Status tone="warn">미등록</Status>)}
+      <p className="t-sm c2">첫 결제 단계에서 한도와 허용 항목을 정하고 패스키로 서명합니다.</p>
+      <Link className="t-sm lnk w5" to={routes.mandate}>
+        지금 등록
+      </Link>
+    </div>
+  );
+}
+
 /**
  * 새 검색. 로그인한 회원이 [새 검색]으로 들어오는 화면이다. 랜딩의 문장 세 개를 한 창에 모았다.
  * 엔터를 누르면 다음 칸으로, 마지막 칸에서는 검색을 시작한다.
  * - API 에 붙으면: POST /searches 를 보내고 받은 searchId · versionNo 로 검색 중 화면에 간다. 주소에 ?start=1 이 붙어 오면
  *   (로그인 직후 등) 적어 둔 문장으로 곧바로 보낸다. 검색이 실패 · 취소돼 돌아오면 그 안내를 보여 주고, 문장은 그대로 남아 있다.
  *   칸은 시안 문장으로 미리 채우지 않는다(적어 둔 문장만 다시 채운다). 항공 문장만 꼭 적어야 하고 숙소 · 체험은 비워도 된다.
+ *   [결제 권한] 칸에는 지금 유효한 결제 권한의 한도와 유효기간이, 없으면 [지금 등록]이 보인다.
  *   [최근 검색] 칸에는 내 검색이 최근 것부터 줄로 보이고, 줄을 누르면 그 검색의 결과(진행 중이면 검색 중) 화면을 다시 연다.
  * - 로그인 없이 화면만 볼 때(off): 시안 문장을 채워 보여 주고, 예시 검색 중 화면으로 간다.
  */
@@ -145,18 +195,7 @@ export function SearchPage() {
           </div>
         </section>
         <section className="home-b">
-          <div className="hb">
-            <div className="row jb g12">
-              <h2 className="t-sm w6">결제 권한</h2>
-              <Status tone="warn">미등록</Status>
-            </div>
-            <p className="t-sm c2">
-              첫 결제 단계에서 한도와 허용 항목을 정하고 패스키로 서명합니다.
-            </p>
-            <Link className="t-sm lnk w5" to={routes.mandate}>
-              지금 등록
-            </Link>
-          </div>
+          <MandateBox enabled={searchApiOn && signedIn} />
           <div className="hb">
             <h2 className="t-sm w6">최근 검색</h2>
             {recents.length > 0 ? (

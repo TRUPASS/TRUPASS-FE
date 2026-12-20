@@ -414,3 +414,80 @@ describe('새 검색: 최근 검색', () => {
     await waitFor(() => expect(hrefs()).toEqual(['/results?searchId=1&versionNo=1']));
   });
 });
+
+describe('새 검색: 결제 권한', () => {
+  const box = () =>
+    screen.getByRole('heading', { name: '결제 권한' }).closest('.hb') as HTMLElement;
+
+  /** 카드를 두고 그 카드로 결제 권한을 등록해 둔다 */
+  function registered(userId: number, validUntil = '2099-12-20') {
+    const { paymentMethodId } = mockDb.addPaymentMethod({ userId });
+    return mockDb.addMandate(
+      {
+        userId,
+        paymentMethodId,
+        termType: 'CUSTOM',
+        document: {
+          holderName: '여행자',
+          email: 'traveler@example.com',
+          cardCompany: '목업카드',
+          cardLast4: '4821',
+          perPaymentLimit: 2_000_000,
+          monthlyLimit: 5_000_000,
+          allowedItems: ['FLIGHT', 'STAY'],
+          validFrom: '2026-12-01',
+          validUntil,
+          approvalMode: 'PASSKEY_EVERY_PAYMENT',
+        },
+        signedPayload: '{}',
+      },
+      Date.now(),
+    );
+  }
+
+  it('등록하지 않았으면 미등록과 [지금 등록]을 보여 준다', async () => {
+    signInMock();
+    renderSearchApp('/search');
+    expect(await within(box()).findByText('미등록')).toBeInTheDocument();
+    expect(within(box()).getByRole('link', { name: '지금 등록' })).toHaveAttribute(
+      'href',
+      '/pay/mandate',
+    );
+  });
+
+  it('등록했으면 한도와 유효기간을 보여 주고 [지금 등록]은 없다', async () => {
+    const user = signInMock();
+    registered(user.userId);
+    renderSearchApp('/search');
+    expect(await within(box()).findByText('등록됨')).toBeInTheDocument();
+    expect(box()).toHaveTextContent('1회 2,000,000원 · 월 5,000,000원 · 2099.12.20까지');
+    expect(within(box()).queryByRole('link', { name: '지금 등록' })).toBeNull();
+  });
+
+  it('유효기간이 지났으면 미등록으로 본다', async () => {
+    const user = signInMock();
+    registered(user.userId, '2020-01-01');
+    renderSearchApp('/search');
+    expect(await within(box()).findByText('미등록')).toBeInTheDocument();
+  });
+
+  it('확인하는 동안과 확인하지 못했을 때는 미등록이라고 하지 않는다', async () => {
+    signInMock();
+    server.use(
+      http.get('*/mandates/me', async () => {
+        await delay(50);
+        return HttpResponse.error();
+      }),
+    );
+    renderSearchApp('/search');
+    expect(within(box()).getByText('확인 중')).toBeInTheDocument();
+    expect(
+      await within(box()).findByText(
+        '결제 권한을 확인하지 못했습니다. 잠시 후 다시 열어 주세요.',
+        {},
+        { timeout: 4000 },
+      ),
+    ).toBeInTheDocument();
+    expect(within(box()).queryByText('미등록')).toBeNull();
+  });
+});
