@@ -521,6 +521,13 @@ export const mockDb = {
       .filter((m) => m.userId === userId)
       .sort((a, b) => b.mandateId - a.mandateId);
   },
+  /** 지금 유효한 결제 권한. 저장된 상태가 ACTIVE 여도 유효기간(한국 날짜 마지막 날까지)이 지났으면 없다 */
+  activeMandateOf(userId: number, now: number): MockMandate | undefined {
+    const today = seoulDate(now);
+    return allMandates().find(
+      (m) => m.userId === userId && m.status === 'ACTIVE' && m.document.validUntil >= today,
+    );
+  },
   /** 유효한 결제 권한에 묶인 카드인가 */
   cardLinked(card: MockPaymentMethod, now: number): boolean {
     if (card.linkedToMandate) return true;

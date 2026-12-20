@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Navigate, useNavigate } from 'react-router';
 import { routes } from '@/app/routes';
 import { mandateRegisterMessage, mandateSigningMessage } from '@/features/mandate/messages';
 import { MandateRegisterError, signMandate } from '@/features/mandate/register';
@@ -17,6 +17,7 @@ import { PayShell } from '@/features/pay/PayShell';
 import { ApiError } from '@/shared/api/client';
 import { prepareMandateSigning, type MandateSigning } from '@/shared/api/mandate';
 import type { PaymentMethod } from '@/shared/api/paymentMethod';
+import { useMyMandate, useRefreshMyMandate, useSetMyMandate } from '@/shared/api/queries/mandates';
 import { usePasskeys, useRefreshPasskeys } from '@/shared/api/queries/passkeys';
 import {
   useLinkPaymentMethod,
@@ -24,6 +25,7 @@ import {
   useRefreshPaymentMethods,
 } from '@/shared/api/queries/paymentMethods';
 import { authMode } from '@/shared/auth/mode';
+import { session } from '@/shared/auth/session';
 import { formatKrw } from '@/shared/lib/format';
 import { isPasskeySupported } from '@/shared/lib/passkey';
 import { seoulDate } from '@/shared/lib/seoulDate';
@@ -65,6 +67,7 @@ function Before({
  * 결제 권한 등록. 결제 권한이 없는 회원이 첫 결제에 들어가면 한 번 거친다. 이후 결제는 이 화면을 건너뛴다.
  * - 1단계: 카드 · 한도 · 허용 항목 · 유효기간 · 승인 방식을 정하고 [서명할 내용 확인]을 누르면 서버가 권한 증명서를 만든다.
  * - 2단계: 증명서를 확인하고 패스키로 서명하면 결제 권한이 등록되고 결제 확인으로 넘어간다. 적은 값이 아니라 서버가 만든 증명서를 보여 주어, 보이는 것에 서명하게 한다.
+ * 이미 유효한 결제 권한이 있으면 이 화면을 건너뛰고 결제 확인으로 간다. 확인하지 못했으면 등록하게 둔다(다시 등록하면 새 권한이 이전 권한을 대신한다).
  * 로그인 없이 화면만 볼 때(off)는 예시 카드로 폼을 보여 주고, 서버를 거치지 않고 결제 확인으로 넘어간다.
  */
 export function MandatePage() {
@@ -73,8 +76,20 @@ export function MandatePage() {
   const supported = isPasskeySupported();
   const methods = usePaymentMethods({ enabled: signedIn });
   const passkeys = usePasskeys({ enabled: signedIn });
+  const mine = useMyMandate({ enabled: signedIn });
+  /**
+   * 이미 결제 권한이 있어 이 화면을 건너뛸지. 화면을 열고 처음 받은 답으로 한 번만 정한다
+   * (받아 둔 값은 낡았을 수 있다. 정한 뒤에 다른 탭에서 등록하거나 여기서 등록해도 쓰던 화면을 갑자기 떠나지 않는다)
+   */
+  const [skip, setSkip] = useState<boolean | null>(null);
+  if (signedIn && skip === null && mine.isFetchedAfterMount && !mine.isFetching) {
+    // 확인하지 못했으면 받아 둔 값이 있어도 등록하게 둔다. 다시 등록하면 새 권한이 이전 권한을 대신한다
+    setSkip(!mine.isError && Boolean(mine.data));
+  }
   const refreshMethods = useRefreshPaymentMethods();
   const linkMethod = useLinkPaymentMethod();
+  const setMyMandate = useSetMyMandate();
+  const refreshMyMandate = useRefreshMyMandate();
   const refreshPasskeys = useRefreshPasskeys();
 
   const [draft, setDraft] = useState<MandateDraft>(INITIAL_DRAFT);
@@ -113,12 +128,17 @@ export function MandatePage() {
     if (!signing || registering) return;
     setRegistering(true);
     setFailure(null);
+    // 등록을 시작한 사람. 응답을 기다리는 사이 다른 사람으로 바뀌었으면 받은 권한을 그 사람의 값에 쓰지 않는다
+    const owner = session.get()?.user.userId;
     try {
       const mandate = await signMandate(signing);
-      // 카드 목록을 다시 불러오지 못해도 연결된 카드가 맞게 보이도록 받아 둔 목록을 먼저 고친다
+      if (session.get()?.user.userId !== owner) return;
+      // 다시 불러오지 못해도 등록한 권한과 연결된 카드가 맞게 보이도록 받아 둔 값을 먼저 고친다
       // (먼저 등록한 권한의 응답이 늦게 왔으면 고치지 않는다)
       linkMethod(mandate);
+      setMyMandate(mandate);
       void refreshMethods();
+      void refreshMyMandate();
       if (here.current) void navigate(routes.checkout);
     } catch (error) {
       setFailure(mandateRegisterMessage(error));
@@ -130,6 +150,7 @@ export function MandatePage() {
       // 패스키나 카드가 지워졌거나, 응답을 받지 못했지만 등록됐을 수 있다
       void refreshPasskeys();
       void refreshMethods();
+      void refreshMyMandate();
     } finally {
       setRegistering(false);
     }
@@ -165,6 +186,9 @@ export function MandatePage() {
     }
   };
 
+  if (skip) return <Navigate to={routes.checkout} replace />;
+  const checking = signedIn && skip === null;
+
   return (
     <PayShell
       tab="결제 권한 등록"
@@ -172,12 +196,12 @@ export function MandatePage() {
       sub="첫 결제 때 한 번 등록합니다. 이후 결제는 여기서 정한 한도와 항목 안에서만 실행됩니다."
       current={3}
     >
-      {signedIn && !supported && (
+      {!checking && signedIn && !supported && (
         <Note tone="y" icon="warning--alt">
           {UNSUPPORTED_MESSAGE}
         </Note>
       )}
-      {noPasskey && (
+      {!checking && noPasskey && (
         <Before
           text="결제 권한에 서명하려면 패스키가 필요합니다. 패스키를 먼저 등록해 주세요."
           to={routes.passkeys}
@@ -185,13 +209,16 @@ export function MandatePage() {
           label="패스키 등록하러 가기"
         />
       )}
-      {signedIn && methods.isPending && (
+      {/* 결제 권한을 확인하는 동안에는 폼을 그리지 않는다. 이미 있으면 바로 건너뛴다 */}
+      {(checking || (signedIn && methods.isPending)) && (
         <div className="row g8" role="status">
           <Spinner />
-          <span className="t-md c2">등록된 카드를 불러오는 중입니다</span>
+          <span className="t-md c2">
+            {checking ? '결제 권한을 확인하는 중입니다' : '등록된 카드를 불러오는 중입니다'}
+          </span>
         </div>
       )}
-      {signedIn && methods.isError && !methods.data && (
+      {!checking && signedIn && methods.isError && !methods.data && (
         <div className="g12">
           <p className="t-md" role="alert">
             등록된 카드를 불러오지 못했습니다.
@@ -207,7 +234,7 @@ export function MandatePage() {
           </div>
         </div>
       )}
-      {methods.data && cards.length === 0 && (
+      {!checking && methods.data && cards.length === 0 && (
         <Before
           text="결제 권한에 연결할 카드가 없습니다. 카드를 먼저 등록해 주세요."
           to={routes.paymentMethods}
@@ -215,7 +242,7 @@ export function MandatePage() {
           label="카드 등록하러 가기"
         />
       )}
-      {card && (
+      {!checking && card && (
         <div className="two">
           <MandateForm
             draft={values}

@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import * as vite from 'vite';
-import { createFakeBackend } from './flow/fake-backend.mjs';
+import { createFakeBackend, mandateTerm } from './flow/fake-backend.mjs';
 import { FAKE_GSI } from './flow/fake-google.mjs';
 
 const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3);
@@ -852,12 +852,30 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   ok('상단 메뉴의 [내 여행]을 누르면 내 여행으로 간다', at(page, '/trips'));
   await go(page, '**/search', () => page.click('main a.btn:has-text("새 검색")'), '.ask');
   ok('내 여행 → 새 검색', at(page, '/search'));
+  const box = await page
+    .waitForSelector('.hb:has-text("결제 권한"):has-text("등록됨")', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '새 검색: 등록한 결제 권한의 한도와 유효기간을 보여 준다',
+    box.includes('1회 2,000,000원') &&
+      box.includes(`${mandateTerm().validUntil.replaceAll('-', '.')}까지`) &&
+      !box.includes('지금 등록'),
+    box,
+  );
   await page.focus('.ask input[name="flight"]');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(150);
   ok(
     '새 검색: 엔터로 다음 문장 칸에 커서가 간다',
     (await page.evaluate(() => document.activeElement && document.activeElement.name)) === 'stay',
+  );
+  await page.goto(url('/places'));
+  await page.waitForTimeout(300);
+  await go(page, '**/pay/checkout', () => page.click('.sum .btn.pri'));
+  ok(
+    '결제 권한이 있으면 [이 조합으로 결제]가 등록 화면을 건너뛰고 결제 확인으로 간다',
+    at(page, '/pay/checkout'),
   );
   await ctx.close();
 }
@@ -924,17 +942,17 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   backend.expireAccessTokens();
   const mark = backend.calls.length;
   await page.reload();
-  // 새 검색 화면은 회원 정보와 최근 검색을 함께 묻는다. 둘 다 401 을 받아도 재발급은 한 번이고, 두 요청을 다시 보낸다
-  const seq = await settle(mark, 5);
+  // 새 검색 화면은 회원 정보 · 내 결제 권한 · 최근 검색을 함께 묻는다. 모두 401 을 받아도 재발급은 한 번이고, 세 요청을 다시 보낸다
+  const seq = await settle(mark, 7);
   const after = await stored();
   const cut = seq.indexOf('POST /auth/refresh');
   const asked = (list) => [...list].sort().join(', ');
-  const both = 'GET /searches (토큰), GET /users/me (토큰)';
+  const all = 'GET /mandates/me (토큰), GET /searches (토큰), GET /users/me (토큰)';
   ok(
     'access token 이 만료되면 refresh token 으로 새 쌍을 받아 같은 요청을 다시 보낸다',
     seq.filter((c) => c === 'POST /auth/refresh').length === 1 &&
-      asked(seq.slice(0, cut)) === both &&
-      asked(seq.slice(cut + 1)) === both &&
+      asked(seq.slice(0, cut)) === all &&
+      asked(seq.slice(cut + 1)) === all &&
       after?.refreshToken !== before.refreshToken &&
       backend.isRevoked(before.refreshToken),
     seq.join(' → '),

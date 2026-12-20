@@ -268,6 +268,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mandates/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 결제 권한 조회 — 지금 유효한 결제 권한
+         * @description 새 검색 화면의 결제 권한 상태(미등록 · 등록됨)와, 결제할 때 결제 권한 등록 화면을 거칠지 정할 때 쓴다. 유효한 권한이 있으면 registered 가 true 이고 mandate 는 결제 권한 등록 응답과 같은 모양이다. 없으면(미등록 · 유효기간 지남 · 폐기) registered 가 false 이고 mandate 는 null 이다. 유효기간 마지막 날(한국 날짜)까지 유효하다.
+         */
+        get: operations["getMyMandate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mandates/signing-options": {
         parameters: {
             query?: never;
@@ -1014,6 +1034,18 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["Mandate"];
+        };
+        MandateMe: {
+            /** @description 지금 유효한 결제 권한이 있는가 */
+            registered: boolean;
+            /** @description 유효한 결제 권한. 없으면(미등록 · 만료 · 폐기) null */
+            mandate?: components["schemas"]["Mandate"] | null;
+        };
+        ApiResponseMandateMe: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["MandateMe"];
         };
         CreateSearchBody: {
             /**
@@ -2404,6 +2436,35 @@ export interface operations {
                 };
             };
             /** @description COMMON400_1(필수 값 누락) · MANDATE400_1(서명 준비 뒤 날짜가 바뀌어 유효기간이 이미 지남) · MANDATE400_2(credential 형식이 틀렸거나 서명을 확인하지 못함) · MANDATE410_1(서명 요청이 만료됐거나 이미 썼거나 새 요청으로 바뀌었거나 다른 로그인 세션임) · PAYMENT404_2(서명 준비 뒤에 카드를 삭제함) · MANDATE500_1(서명 원본 보관 실패) · MANDATE503_1(서명 요청 저장소 장애) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getMyMandate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 유효한 결제 권한 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMandateMe"];
+                };
+            };
+            /** @description 401 */
             default: {
                 headers: {
                     [name: string]: unknown;

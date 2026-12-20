@@ -587,6 +587,21 @@ export function createHandlers({
       );
     }),
 
+    // 내 결제 권한. 유효한 권한이 없으면(미등록 · 만료 · 폐기) registered 가 false 다
+    http.get(api('/mandates/me'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const now = Date.now();
+      const mandate = mockDb.activeMandateOf(user.userId, now);
+      return json(
+        ok(
+          mandate
+            ? { registered: true, mandate: mandateView(mandate, now) }
+            : { registered: false, mandate: null },
+        ),
+      );
+    }),
+
     // 결제 권한 등록. 백엔드처럼 본문 → credential 모양 → 서명 요청 → 유효기간 → 서명 → 카드 순서로 검사한다.
     // 서명 요청은 꺼내는 순간 지우므로 뒤의 검사에서 걸려도 다시 쓸 수 없다. 서명 준비와 같은 로그인 세션인지는 보지 않는다.
     // MANDATE500_1 · MANDATE503_1 은 테스트에서 server.use(...) 로 덮어써서 낸다.

@@ -7,8 +7,9 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { routes } from '@/app/routes';
 import { RequireSession } from '@/features/auth/RequireSession';
 import { mockDb } from '@/mocks/db';
-import { failure } from '@/mocks/fixtures/auth';
+import { failure, ok } from '@/mocks/fixtures/auth';
 import { handlers } from '@/mocks/handlers';
+import type { Mandate } from '@/shared/api/mandate';
 import type { PaymentMethodList } from '@/shared/api/paymentMethod';
 import { queryKeys } from '@/shared/api/queries/keys';
 import { ceremonyError, installFakePasskey } from '@/test/fakePasskey';
@@ -23,7 +24,7 @@ beforeEach(() => {
   installFakePasskey();
 });
 
-function renderPage() {
+function renderPage({ myMandate }: { myMandate?: Mandate } = {}) {
   const router = createMemoryRouter(
     [
       {
@@ -41,6 +42,8 @@ function renderPage() {
     { initialEntries: [routes.mandate] },
   );
   const client = new QueryClient();
+  // 다른 화면에서 받아 둔 내 결제 권한
+  if (myMandate) client.setQueryData(queryKeys.myMandate, myMandate);
   render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
@@ -62,9 +65,56 @@ function ready(...cards: string[]) {
   return { userId, passkeyId, cards: added };
 }
 
-const reviewButton = () => screen.findByRole('button', { name: '서명할 내용 확인' });
+const reviewButton = (options?: { timeout: number }) =>
+  screen.findByRole('button', { name: '서명할 내용 확인' }, options);
 const signButton = () => screen.findByRole('button', { name: '패스키로 서명하고 등록' });
 const side = () => within(screen.getByRole('complementary'));
+
+/** 받아 둔 것처럼 넣어 둘 내 결제 권한 */
+const MANDATE: Mandate = {
+  mandateId: 9,
+  mandateNo: 'TP-M-26122109',
+  holderName: '여행자',
+  paymentMethod: { paymentMethodId: 9, cardCompany: '목업카드', cardLast4: '9999' },
+  perPaymentLimit: 2_000_000,
+  monthlyLimit: 5_000_000,
+  allowFlight: true,
+  allowStay: true,
+  allowExperience: false,
+  termType: 'ONE_YEAR',
+  validFrom: '2026-12-21',
+  validUntil: '2099-12-20',
+  approvalMode: 'PASSKEY_EVERY_PAYMENT',
+  status: 'ACTIVE',
+  signedAt: '2026-12-21T00:00:00Z',
+  revokedAt: null,
+  monthlyUsedAmount: 0,
+};
+
+/** 이 카드로 결제 권한을 등록해 둔다 (Mock 서버에 바로 넣는다) */
+function signedMandate(userId: number, paymentMethodId: number) {
+  return mockDb.addMandate(
+    {
+      userId,
+      paymentMethodId,
+      termType: 'ONE_YEAR',
+      document: {
+        holderName: '여행자',
+        email: 'traveler@example.com',
+        cardCompany: '목업카드',
+        cardLast4: '4821',
+        perPaymentLimit: 2_000_000,
+        monthlyLimit: 5_000_000,
+        allowedItems: ['FLIGHT', 'STAY'],
+        validFrom: '2026-12-21',
+        validUntil: '2099-12-20',
+        approvalMode: 'PASSKEY_EVERY_PAYMENT',
+      },
+      signedPayload: '{}',
+    },
+    Date.now(),
+  );
+}
 
 /** 서명 준비 요청의 본문을 모은다 */
 function captureRequests() {
@@ -251,6 +301,10 @@ describe('결제 권한 등록', () => {
     expect(mockDb.mandatesOf(userId)).toMatchObject([
       { status: 'ACTIVE', paymentMethodId: cards[1]?.paymentMethodId },
     ]);
+    expect(client.getQueryData<Mandate>(queryKeys.myMandate)).toMatchObject({
+      paymentMethod: { paymentMethodId: cards[1]?.paymentMethodId },
+      status: 'ACTIVE',
+    });
     const list = client.getQueryData<PaymentMethodList>(queryKeys.paymentMethods);
     expect(list?.paymentMethods.map((m) => [m.cardLast4, m.linkedToMandate])).toEqual([
       ['2222', true],
@@ -342,6 +396,52 @@ describe('결제 권한 등록', () => {
     expect(screen.getByText('장소 화면')).toBeInTheDocument();
   });
 
+  it('등록하는 사이 다른 계정으로 바뀌면 앞 계정의 권한을 받아 둔 값에 쓰지 않는다', async () => {
+    const { userId } = ready('4821');
+    // 등록은 서버에서 처리하고 응답만 늦게 보낸다
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.post(
+        '*/mandates',
+        async ({ request }) => {
+          const response = await getResponse(handlers, request);
+          await held;
+          return response;
+        },
+        { once: true },
+      ),
+    );
+    const { router, client } = renderPage();
+    await userEvent.click(await reviewButton());
+    await userEvent.click(await signButton());
+    await waitFor(() => expect(mockDb.mandatesOf(userId)).toHaveLength(1));
+
+    // 응답을 기다리는 사이 다른 계정으로 바뀌고, 그 계정의 값을 받았다
+    const other = signInMock({ sub: 'other', email: 'other@example.com', name: '다른 사람' });
+    const { paymentMethodId } = mockDb.addPaymentMethod({ userId: other.userId });
+    await act(() => client.resetQueries());
+    await waitFor(() => expect(client.getQueryData(queryKeys.myMandate)).toBeNull());
+    await waitFor(() =>
+      expect(client.getQueryData<PaymentMethodList>(queryKeys.paymentMethods)).toBeDefined(),
+    );
+
+    // 등록 뒤에 다시 불러오지 못하면 받아 둔 값이 그대로 남는다
+    server.use(
+      http.get('*/mandates/me', () => HttpResponse.error()),
+      http.get('*/payment-methods', () => HttpResponse.error()),
+    );
+    release();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(client.getQueryData(queryKeys.myMandate)).toBeNull();
+    const list = client.getQueryData<PaymentMethodList>(queryKeys.paymentMethods);
+    expect(list?.paymentMethods.map((m) => [m.paymentMethodId, m.linkedToMandate])).toEqual([
+      [paymentMethodId, false],
+    ]);
+    expect(router.state.location.pathname).toBe(routes.mandate);
+  });
+
   it('먼저 등록한 권한의 응답이 늦게 와도 카드 연결은 마지막에 등록한 카드를 따른다', async () => {
     const { userId, cards } = ready('1111', '2222');
     // 첫 등록(2222)은 서버에서 처리하고 응답만 늦게 보낸다
@@ -364,6 +464,12 @@ describe('결제 권한 등록', () => {
     await waitFor(() => expect(mockDb.mandatesOf(userId)).toHaveLength(1));
 
     // 응답을 기다리다 화면을 떠났다가 돌아와 다른 카드(1111)로 다시 등록한다
+    // (돌아왔을 때는 서버가 아직 첫 등록을 보여 주지 않아 등록 화면이 열린다)
+    server.use(
+      http.get('*/mandates/me', () => HttpResponse.json(ok({ registered: false, mandate: null })), {
+        once: true,
+      }),
+    );
     await act(() => router.navigate(routes.places));
     await act(() => router.navigate(routes.mandate));
     await userEvent.click(await screen.findByRole('button', { name: '결제수단 변경' }));
@@ -385,5 +491,73 @@ describe('결제 권한 등록', () => {
       ['2222', false],
       ['1111', true],
     ]);
+    expect(client.getQueryData<Mandate>(queryKeys.myMandate)?.paymentMethod.cardLast4).toBe('1111');
+  });
+
+  describe('이미 결제 권한이 있을 때', () => {
+    /** 패스키 · 카드를 두고 그 카드로 결제 권한을 등록해 둔다 */
+    function registered() {
+      const { userId, cards } = ready('4821');
+      signedMandate(userId, cards[0]!.paymentMethodId);
+    }
+
+    it('등록 화면을 건너뛰고 결제 확인으로 간다', async () => {
+      registered();
+      const { router } = renderPage();
+      expect(await screen.findByText('결제 확인 화면')).toBeInTheDocument();
+      // 뒤로 가도 등록 화면으로 돌아오지 않게 주소를 바꿔 간다
+      expect(router.state.historyAction).toBe('REPLACE');
+    });
+
+    it('받아 둔 값이 있어도 화면을 열 때 다시 물어보고 정한다', async () => {
+      ready('4821');
+      const { client } = renderPage({ myMandate: MANDATE });
+      expect(await reviewButton()).toBeInTheDocument();
+      expect(client.getQueryData(queryKeys.myMandate)).toBeNull();
+    });
+
+    it('확인하는 동안에는 폼을 그리지 않는다', async () => {
+      registered();
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      server.use(
+        http.get('*/mandates/me', async () => {
+          await held;
+          return undefined;
+        }),
+      );
+      renderPage();
+      expect(await screen.findByText('결제 권한을 확인하는 중입니다')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '서명할 내용 확인' })).not.toBeInTheDocument();
+      release();
+      expect(await screen.findByText('결제 확인 화면')).toBeInTheDocument();
+    });
+
+    it('정한 뒤에 다른 탭에서 등록해도 쓰던 화면을 떠나지 않는다', async () => {
+      const { userId, cards } = ready('4821');
+      const { client } = renderPage();
+      expect(await reviewButton()).toBeInTheDocument();
+      signedMandate(userId, cards[0]!.paymentMethodId);
+      await act(() => client.invalidateQueries({ queryKey: queryKeys.myMandate }));
+      await waitFor(() => expect(client.getQueryData(queryKeys.myMandate)).not.toBeNull());
+      expect(screen.getByRole('button', { name: '서명할 내용 확인' })).toBeInTheDocument();
+    });
+
+    it('받아 둔 권한이 있어도 다시 확인하지 못했으면 건너뛰지 않고 등록하게 둔다', async () => {
+      ready('4821');
+      server.use(http.get('*/mandates/me', () => HttpResponse.error()));
+      const { client } = renderPage({ myMandate: MANDATE });
+      expect(await reviewButton({ timeout: 4000 })).toBeEnabled();
+      expect(screen.queryByText('결제 확인 화면')).not.toBeInTheDocument();
+      // 조회 실패는 받아 둔 값을 지우지 않는다. 그래도 그 값으로 건너뛰지 않는다
+      expect(client.getQueryData(queryKeys.myMandate)).toEqual(MANDATE);
+    });
+
+    it('확인하지 못했으면 등록할 수 있게 둔다', async () => {
+      ready('4821');
+      server.use(http.get('*/mandates/me', () => HttpResponse.error()));
+      renderPage();
+      expect(await reviewButton({ timeout: 4000 })).toBeEnabled();
+    });
   });
 });
