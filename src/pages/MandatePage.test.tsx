@@ -396,6 +396,52 @@ describe('결제 권한 등록', () => {
     expect(screen.getByText('장소 화면')).toBeInTheDocument();
   });
 
+  it('등록하는 사이 다른 계정으로 바뀌면 앞 계정의 권한을 받아 둔 값에 쓰지 않는다', async () => {
+    const { userId } = ready('4821');
+    // 등록은 서버에서 처리하고 응답만 늦게 보낸다
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.post(
+        '*/mandates',
+        async ({ request }) => {
+          const response = await getResponse(handlers, request);
+          await held;
+          return response;
+        },
+        { once: true },
+      ),
+    );
+    const { router, client } = renderPage();
+    await userEvent.click(await reviewButton());
+    await userEvent.click(await signButton());
+    await waitFor(() => expect(mockDb.mandatesOf(userId)).toHaveLength(1));
+
+    // 응답을 기다리는 사이 다른 계정으로 바뀌고, 그 계정의 값을 받았다
+    const other = signInMock({ sub: 'other', email: 'other@example.com', name: '다른 사람' });
+    const { paymentMethodId } = mockDb.addPaymentMethod({ userId: other.userId });
+    await act(() => client.resetQueries());
+    await waitFor(() => expect(client.getQueryData(queryKeys.myMandate)).toBeNull());
+    await waitFor(() =>
+      expect(client.getQueryData<PaymentMethodList>(queryKeys.paymentMethods)).toBeDefined(),
+    );
+
+    // 등록 뒤에 다시 불러오지 못하면 받아 둔 값이 그대로 남는다
+    server.use(
+      http.get('*/mandates/me', () => HttpResponse.error()),
+      http.get('*/payment-methods', () => HttpResponse.error()),
+    );
+    release();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(client.getQueryData(queryKeys.myMandate)).toBeNull();
+    const list = client.getQueryData<PaymentMethodList>(queryKeys.paymentMethods);
+    expect(list?.paymentMethods.map((m) => [m.paymentMethodId, m.linkedToMandate])).toEqual([
+      [paymentMethodId, false],
+    ]);
+    expect(router.state.location.pathname).toBe(routes.mandate);
+  });
+
   it('먼저 등록한 권한의 응답이 늦게 와도 카드 연결은 마지막에 등록한 카드를 따른다', async () => {
     const { userId, cards } = ready('1111', '2222');
     // 첫 등록(2222)은 서버에서 처리하고 응답만 늦게 보낸다

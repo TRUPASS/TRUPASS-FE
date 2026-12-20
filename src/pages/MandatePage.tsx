@@ -25,6 +25,7 @@ import {
   useRefreshPaymentMethods,
 } from '@/shared/api/queries/paymentMethods';
 import { authMode } from '@/shared/auth/mode';
+import { session } from '@/shared/auth/session';
 import { formatKrw } from '@/shared/lib/format';
 import { isPasskeySupported } from '@/shared/lib/passkey';
 import { seoulDate } from '@/shared/lib/seoulDate';
@@ -127,8 +128,11 @@ export function MandatePage() {
     if (!signing || registering) return;
     setRegistering(true);
     setFailure(null);
+    // 등록을 시작한 사람. 응답을 기다리는 사이 다른 사람으로 바뀌었으면 받은 권한을 그 사람의 값에 쓰지 않는다
+    const owner = session.get()?.user.userId;
     try {
       const mandate = await signMandate(signing);
+      if (session.get()?.user.userId !== owner) return;
       // 다시 불러오지 못해도 등록한 권한과 연결된 카드가 맞게 보이도록 받아 둔 값을 먼저 고친다
       // (먼저 등록한 권한의 응답이 늦게 왔으면 고치지 않는다)
       linkMethod(mandate);
