@@ -497,6 +497,16 @@ describe('결제 권한 등록', () => {
       expect(screen.getByRole('button', { name: '서명할 내용 확인' })).toBeInTheDocument();
     });
 
+    it('받아 둔 권한이 있어도 다시 확인하지 못했으면 건너뛰지 않고 등록하게 둔다', async () => {
+      ready('4821');
+      server.use(http.get('*/mandates/me', () => HttpResponse.error()));
+      const { client } = renderPage({ myMandate: MANDATE });
+      expect(await reviewButton({ timeout: 4000 })).toBeEnabled();
+      expect(screen.queryByText('결제 확인 화면')).not.toBeInTheDocument();
+      // 조회 실패는 받아 둔 값을 지우지 않는다. 그래도 그 값으로 건너뛰지 않는다
+      expect(client.getQueryData(queryKeys.myMandate)).toEqual(MANDATE);
+    });
+
     it('확인하지 못했으면 등록할 수 있게 둔다', async () => {
       ready('4821');
       server.use(http.get('*/mandates/me', () => HttpResponse.error()));

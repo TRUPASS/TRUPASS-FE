@@ -82,8 +82,8 @@ export function MandatePage() {
    */
   const [skip, setSkip] = useState<boolean | null>(null);
   if (signedIn && skip === null && mine.isFetchedAfterMount && !mine.isFetching) {
-    // 확인하지 못했으면 등록하게 둔다. 다시 등록하면 새 권한이 이전 권한을 대신한다
-    setSkip(Boolean(mine.data));
+    // 확인하지 못했으면 받아 둔 값이 있어도 등록하게 둔다. 다시 등록하면 새 권한이 이전 권한을 대신한다
+    setSkip(!mine.isError && Boolean(mine.data));
   }
   const refreshMethods = useRefreshPaymentMethods();
   const linkMethod = useLinkPaymentMethod();
