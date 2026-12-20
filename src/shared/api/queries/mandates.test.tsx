@@ -119,4 +119,31 @@ describe('등록한 결제 권한 반영 (useSetMyMandate)', () => {
 
     expect(client.getQueryData(queryKeys.myMandate)).toEqual(later);
   });
+  it('다시 불러온 권한보다 먼저 등록한 권한의 응답이 늦게 오면 바꾸지 않는다', async () => {
+    signInMock();
+    // 다른 탭에서 3 을 등록해 이 탭이 GET 으로 3 을 받았다
+    const latest = { ...MANDATE, mandateId: 3, perPaymentLimit: 3_000_000 };
+    respond({ registered: true, mandate: latest });
+    const { client, result } = setup();
+    await waitFor(() => expect(result.current.me.data).toEqual(latest));
+
+    act(() => void result.current.set(MANDATE));
+
+    expect(client.getQueryData(queryKeys.myMandate)).toEqual(latest);
+  });
+
+  it('다시 불러와 없다고 나와도 그 전에 받은 번호보다 먼저 등록한 응답은 막는다', async () => {
+    signInMock();
+    respond({ registered: true, mandate: { ...MANDATE, mandateId: 3 } });
+    const { client, result } = setup();
+    await waitFor(() => expect(result.current.me.data?.mandateId).toBe(3));
+    // 3 이 폐기돼 다시 불러오면 없다고 나온다
+    respond({ registered: false, mandate: null });
+    await act(() => client.refetchQueries({ queryKey: queryKeys.myMandate }));
+    await waitFor(() => expect(result.current.me.data).toBeNull());
+
+    act(() => void result.current.set(MANDATE));
+
+    expect(client.getQueryData(queryKeys.myMandate)).toBeNull();
+  });
 });
