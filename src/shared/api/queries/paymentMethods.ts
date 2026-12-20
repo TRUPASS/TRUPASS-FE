@@ -1,5 +1,6 @@
 // 결제수단(카드) 목록. 등록 · 삭제 뒤에는 받아 둔 목록을 먼저 고치고 다시 불러온다.
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import type { Mandate } from '../mandate';
 import { listPaymentMethods, type PaymentMethod, type PaymentMethodList } from '../paymentMethod';
 import { queryKeys } from './keys';
 import { retryOnce } from './searches';
@@ -40,6 +41,34 @@ export function useDropPaymentMethod() {
           paymentMethods: list.paymentMethods.filter((m) => m.paymentMethodId !== paymentMethodId),
         },
     );
+}
+
+/** 캐시마다 받아 둔 목록에 마지막으로 반영한 결제 권한 번호 */
+const linkedMandate = new WeakMap<QueryClient, number>();
+
+/**
+ * 결제 권한을 등록한 카드를 '결제 권한에 연결됨'으로 바꾼다. 결제 권한은 하나뿐이라 다른 카드의 연결은 풀린다.
+ * - 먼저 등록한 권한의 응답이 늦게 오면 고치지 않는다. 서버는 등록한 순서대로 번호를 붙이므로,
+ *   이미 반영한 것보다 번호가 작으면 그 뒤에 다른 권한이 등록된 것이다
+ * - 등록하는 사이 다른 사람으로 바뀌었으면(목록에 그 카드가 없으면) 고치지 않는다
+ */
+export function useLinkPaymentMethod() {
+  const queryClient = useQueryClient();
+  return ({ mandateId, paymentMethod }: Pick<Mandate, 'mandateId' | 'paymentMethod'>) => {
+    if (mandateId < (linkedMandate.get(queryClient) ?? 0)) return;
+    linkedMandate.set(queryClient, mandateId);
+    const { paymentMethodId } = paymentMethod;
+    queryClient.setQueryData<PaymentMethodList>(queryKeys.paymentMethods, (list) => {
+      if (!list?.paymentMethods.some((m) => m.paymentMethodId === paymentMethodId)) return list;
+      return {
+        ...list,
+        paymentMethods: list.paymentMethods.map((m) => ({
+          ...m,
+          linkedToMandate: m.paymentMethodId === paymentMethodId,
+        })),
+      };
+    });
+  };
 }
 
 /** 등록 · 삭제 뒤에 목록을 다시 불러오게 한다 */

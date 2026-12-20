@@ -1,5 +1,7 @@
-import { passkeyErrorMessage } from '@/features/passkey/messages';
+import { passkeyErrorMessage, passkeyReasonMessage } from '@/features/passkey/messages';
 import { ApiError } from '@/shared/api/client';
+import { PasskeyCeremonyError } from '@/shared/lib/passkey';
+import { MandateRegisterError } from './register';
 
 const INVALID = '입력한 내용이 올바르지 않습니다. 한도와 허용 항목, 유효기간을 확인해 주세요.';
 
@@ -22,4 +24,44 @@ export function mandateSigningMessage(error: unknown): string {
   }
   // 패스키 에러, 그 밖의 서버 에러, 연결 실패
   return passkeyErrorMessage(error);
+}
+
+const SIGN_AGAIN = '서명할 내용을 확인하고 다시 서명해 주세요.';
+
+// 등록이 거절됐을 때 보여 줄 말. 거절된 서명 요청은 다시 쓸 수 없으므로 서명할 내용 확인부터 다시 하게 한다
+const REGISTER_BY_CODE: Record<string, string> = {
+  COMMON400: `서명을 보내지 못했습니다. ${SIGN_AGAIN}`,
+  COMMON400_1: `서명을 보내지 못했습니다. ${SIGN_AGAIN}`,
+  MANDATE400_1: '유효기간이 이미 지났습니다. 유효기간을 다시 정해 주세요.',
+  MANDATE400_2: `서명을 확인하지 못했습니다. ${SIGN_AGAIN}`,
+  MANDATE410_1: `서명할 수 있는 시간이 지났습니다. ${SIGN_AGAIN}`,
+  MANDATE500_1:
+    '서명 기록을 보관하지 못해 결제 권한을 등록하지 않았습니다. 잠시 뒤 다시 시도해 주세요.',
+  MANDATE503_1: SIGNING_BY_CODE.MANDATE503_1 as string,
+  PAYMENT404_2: SIGNING_BY_CODE.PAYMENT404_2 as string,
+};
+
+/** 등록 요청은 보냈지만 결과를 받지 못했을 때. 등록됐을 수도 있다 (다시 등록하면 새 권한이 이전 권한을 대신한다) */
+const UNKNOWN_RESULT =
+  '결제 권한이 등록됐는지 확인하지 못했습니다. 다시 등록해 주세요. 이미 등록됐다면 새 권한으로 바뀝니다.';
+
+/** 결제 권한 등록(signMandate)이 실패했을 때 화면에 보여 줄 문장 */
+export function mandateRegisterMessage(error: unknown): string {
+  if (!(error instanceof MandateRegisterError)) return passkeyErrorMessage(error);
+  const { sent, cause } = error;
+  // 등록 요청까지 가지 못했다: 패스키 창이 끝나지 못한 이유를 보여 준다
+  if (!sent) {
+    const reason = cause instanceof PasskeyCeremonyError ? cause.reason : 'failed';
+    // 창을 닫았을 때만 같은 증명서에 다시 서명한다. 그 밖에는 서명할 내용 확인부터 다시 한다
+    return reason === 'failed'
+      ? `패스키를 확인하지 못했습니다. ${SIGN_AGAIN}`
+      : passkeyReasonMessage(reason);
+  }
+  // 응답이 오지 않았거나, 성공 응답인데 결제 권한을 읽지 못했다
+  if (!(cause instanceof ApiError) || cause.status < 400) return UNKNOWN_RESULT;
+  return (
+    (cause.code && REGISTER_BY_CODE[cause.code]) ||
+    cause.serverMessage ||
+    `결제 권한을 등록하지 못했습니다 (오류 ${cause.status}). 잠시 뒤 다시 시도해 주세요.`
+  );
 }

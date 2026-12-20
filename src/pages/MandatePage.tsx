@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { routes } from '@/app/routes';
-import { mandateSigningMessage } from '@/features/mandate/messages';
+import { mandateRegisterMessage, mandateSigningMessage } from '@/features/mandate/messages';
+import { MandateRegisterError, signMandate } from '@/features/mandate/register';
 import {
   FIELD_ID,
   INITIAL_DRAFT,
@@ -17,7 +18,11 @@ import { ApiError } from '@/shared/api/client';
 import { prepareMandateSigning, type MandateSigning } from '@/shared/api/mandate';
 import type { PaymentMethod } from '@/shared/api/paymentMethod';
 import { usePasskeys, useRefreshPasskeys } from '@/shared/api/queries/passkeys';
-import { usePaymentMethods, useRefreshPaymentMethods } from '@/shared/api/queries/paymentMethods';
+import {
+  useLinkPaymentMethod,
+  usePaymentMethods,
+  useRefreshPaymentMethods,
+} from '@/shared/api/queries/paymentMethods';
 import { authMode } from '@/shared/auth/mode';
 import { formatKrw } from '@/shared/lib/format';
 import { isPasskeySupported } from '@/shared/lib/passkey';
@@ -59,7 +64,7 @@ function Before({
 /**
  * 결제 권한 등록. 결제 권한이 없는 회원이 첫 결제에 들어가면 한 번 거친다. 이후 결제는 이 화면을 건너뛴다.
  * - 1단계: 카드 · 한도 · 허용 항목 · 유효기간 · 승인 방식을 정하고 [서명할 내용 확인]을 누르면 서버가 권한 증명서를 만든다.
- * - 2단계: 증명서를 확인하고 패스키로 서명한다. 적은 값이 아니라 서버가 만든 증명서를 보여 주어, 보이는 것에 서명하게 한다.
+ * - 2단계: 증명서를 확인하고 패스키로 서명하면 결제 권한이 등록되고 결제 확인으로 넘어간다. 적은 값이 아니라 서버가 만든 증명서를 보여 주어, 보이는 것에 서명하게 한다.
  * 로그인 없이 화면만 볼 때(off)는 예시 카드로 폼을 보여 주고, 서버를 거치지 않고 결제 확인으로 넘어간다.
  */
 export function MandatePage() {
@@ -69,6 +74,7 @@ export function MandatePage() {
   const methods = usePaymentMethods({ enabled: signedIn });
   const passkeys = usePasskeys({ enabled: signedIn });
   const refreshMethods = useRefreshPaymentMethods();
+  const linkMethod = useLinkPaymentMethod();
   const refreshPasskeys = useRefreshPasskeys();
 
   const [draft, setDraft] = useState<MandateDraft>(INITIAL_DRAFT);
@@ -77,7 +83,17 @@ export function MandatePage() {
   const [tried, setTried] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [signing, setSigning] = useState<MandateSigning | null>(null);
+  /** 패스키로 서명하고 등록하는 중 */
+  const [registering, setRegistering] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // 등록하는 사이 이 화면을 떠났으면 결제 확인으로 데려가지 않는다
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
 
   const cards = signedIn ? (methods.data?.paymentMethods ?? NO_CARDS) : SAMPLE_CARDS;
   // 고르기 전이거나 고른 카드가 목록에서 사라졌으면 가장 최근에 등록한 카드로 한다
@@ -93,8 +109,31 @@ export function MandatePage() {
     setFailure(null);
   };
 
-  // TODO: 패스키 서명과 결제 권한 저장(POST /mandates)은 등록 API 를 연동할 때 붙인다. 그때까지는 결제 확인으로 넘어간다
-  const sign = () => void navigate(routes.checkout);
+  const sign = async () => {
+    if (!signing || registering) return;
+    setRegistering(true);
+    setFailure(null);
+    try {
+      const mandate = await signMandate(signing);
+      // 카드 목록을 다시 불러오지 못해도 연결된 카드가 맞게 보이도록 받아 둔 목록을 먼저 고친다
+      // (먼저 등록한 권한의 응답이 늦게 왔으면 고치지 않는다)
+      linkMethod(mandate);
+      void refreshMethods();
+      if (here.current) void navigate(routes.checkout);
+    } catch (error) {
+      setFailure(mandateRegisterMessage(error));
+      // 패스키 창을 닫았으면 같은 증명서에 다시 서명할 수 있다
+      if (error instanceof MandateRegisterError && error.canSignAgain) return;
+      // 보낸 서명 요청은 다시 쓸 수 없고, 서명에 실패했으면 증명서부터 다시 받는다. 값을 고치는 단계로 돌아간다 (적은 값은 그대로 둔다)
+      setSigning(null);
+      setToday(seoulDate(Date.now()));
+      // 패스키나 카드가 지워졌거나, 응답을 받지 못했지만 등록됐을 수 있다
+      void refreshPasskeys();
+      void refreshMethods();
+    } finally {
+      setRegistering(false);
+    }
+  };
 
   const submit = async () => {
     // 자정을 넘겨 제출했을 수 있다
@@ -109,7 +148,7 @@ export function MandatePage() {
       return;
     }
     if (!signedIn) {
-      sign();
+      void navigate(routes.checkout);
       return;
     }
     setPreparing(true);
@@ -189,19 +228,24 @@ export function MandatePage() {
                 ? '이 금액을 넘는 결제는 실행되지 않습니다.'
                 : `이번 결제 예정 금액은 ${formatKrw(V1.total)}입니다.`
             }
-            step={signing ? 'review' : preparing ? 'preparing' : 'edit'}
+            step={registering ? 'signing' : signing ? 'review' : preparing ? 'preparing' : 'edit'}
             submitLabel={signedIn ? '서명할 내용 확인' : '패스키로 서명하고 등록'}
             blocked={signedIn && (!supported || noPasskey)}
-            failure={failure}
+            failure={signing ? null : failure}
             onSubmit={() => void submit()}
-            onEdit={() => setSigning(null)}
+            onEdit={() => {
+              setSigning(null);
+              setFailure(null);
+            }}
           />
           <MandateSide
             document={signing?.document ?? null}
             draft={values}
             card={card}
             today={today}
-            onSign={sign}
+            signing={registering}
+            failure={failure}
+            onSign={() => void sign()}
           />
         </div>
       )}

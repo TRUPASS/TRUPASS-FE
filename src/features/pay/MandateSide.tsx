@@ -18,12 +18,24 @@ interface MandateSideProps {
   card: PaymentMethod | undefined;
   /** 오늘 (한국 날짜 'YYYY-MM-DD') */
   today: string;
+  /** 서명하고 등록하는 중 */
+  signing: boolean;
+  /** 패스키 창에서 멈춘 이유. 같은 증명서에 다시 서명할 수 있다 */
+  failure: string | null;
   /** 증명서에 서명한다 */
   onSign: () => void;
 }
 
 /** 결제 권한 등록의 오른쪽 칸: 서명할 내용(권한 증명서)과 서명이 어떻게 쓰이는지에 대한 안내 */
-export function MandateSide({ document, draft, card, today, onSign }: MandateSideProps) {
+export function MandateSide({
+  document,
+  draft,
+  card,
+  today,
+  signing,
+  failure,
+  onSign,
+}: MandateSideProps) {
   const member = useMember();
   // 증명서가 준비되면 그 자리로 간다. 모바일에서는 폼 아래에 있어 그대로 두면 보이지 않는다
   const title = useRef<HTMLHeadingElement>(null);
@@ -77,10 +89,16 @@ export function MandateSide({ document, draft, card, today, onSign }: MandateSid
               size="lg"
               icon="fingerprint-recognition"
               iconSize={20}
+              disabled={signing}
               onClick={onSign}
             >
-              패스키로 서명하고 등록
+              {signing ? '서명 확인 중' : '패스키로 서명하고 등록'}
             </Button>
+            {failure && (
+              <p className="t-sm" role="alert">
+                {failure}
+              </p>
+            )}
             <span className="t-xs c3">
               5분 안에 서명해 주세요. 지나면 내용을 다시 확인해야 합니다.
             </span>

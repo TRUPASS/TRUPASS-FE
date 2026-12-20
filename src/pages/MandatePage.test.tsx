@@ -1,13 +1,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
+import { startAuthentication } from '@simplewebauthn/browser';
+import { getResponse, http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { routes } from '@/app/routes';
 import { RequireSession } from '@/features/auth/RequireSession';
 import { mockDb } from '@/mocks/db';
 import { failure } from '@/mocks/fixtures/auth';
-import { installFakePasskey } from '@/test/fakePasskey';
+import { handlers } from '@/mocks/handlers';
+import type { PaymentMethodList } from '@/shared/api/paymentMethod';
+import { queryKeys } from '@/shared/api/queries/keys';
+import { ceremonyError, installFakePasskey } from '@/test/fakePasskey';
 import { signInMock } from '@/test/mockSession';
 import { server } from '@/test/server';
 import { MandatePage } from './MandatePage';
@@ -32,14 +36,17 @@ function renderPage() {
       },
       { path: routes.login, element: <p>로그인 화면</p> },
       { path: routes.checkout, element: <p>결제 확인 화면</p> },
+      { path: routes.places, element: <p>장소 화면</p> },
     ],
     { initialEntries: [routes.mandate] },
   );
+  const client = new QueryClient();
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return { router, client };
 }
 
 /** 로그인하고 패스키와 카드(끝 4자리)를 등록해 둔다 */
@@ -230,5 +237,153 @@ describe('결제 권한 등록', () => {
     failing = false;
     await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
     expect(await reviewButton()).toBeEnabled();
+  });
+
+  it('패스키로 서명하면 결제 권한을 등록하고 결제 확인으로 넘어간다', async () => {
+    const { userId, cards } = ready('1111', '2222');
+    const { client } = renderPage();
+    await userEvent.click(await reviewButton());
+    // 등록한 뒤 목록을 다시 불러오지 못해도 연결된 카드가 맞게 보여야 한다
+    server.use(http.get('*/payment-methods', () => HttpResponse.error()));
+    await userEvent.click(await signButton());
+
+    expect(await screen.findByText('결제 확인 화면')).toBeInTheDocument();
+    expect(mockDb.mandatesOf(userId)).toMatchObject([
+      { status: 'ACTIVE', paymentMethodId: cards[1]?.paymentMethodId },
+    ]);
+    const list = client.getQueryData<PaymentMethodList>(queryKeys.paymentMethods);
+    expect(list?.paymentMethods.map((m) => [m.cardLast4, m.linkedToMandate])).toEqual([
+      ['2222', true],
+      ['1111', false],
+    ]);
+  });
+
+  it('패스키 창을 닫으면 등록하지 않고, 같은 증명서에 다시 서명할 수 있다', async () => {
+    const { userId } = ready('4821');
+    const bodies = captureRequests();
+    vi.mocked(startAuthentication).mockRejectedValueOnce(ceremonyError('NotAllowedError'));
+    renderPage();
+    await userEvent.click(await reviewButton());
+    await userEvent.click(await signButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('취소했습니다.');
+    expect(mockDb.mandatesOf(userId)).toEqual([]);
+
+    await userEvent.click(await signButton());
+    expect(await screen.findByText('결제 확인 화면')).toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
+  });
+
+  it('취소가 아닌 이유로 패스키 서명에 실패하면 서명할 내용 확인부터 다시 하게 한다', async () => {
+    const { userId } = ready('4821');
+    const bodies = captureRequests();
+    vi.mocked(startAuthentication).mockRejectedValueOnce(ceremonyError('SecurityError'));
+    renderPage();
+    await userEvent.click(await reviewButton());
+    await userEvent.click(await signButton());
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(mockDb.mandatesOf(userId)).toEqual([]);
+    expect(
+      screen.queryByRole('button', { name: '패스키로 서명하고 등록' }),
+    ).not.toBeInTheDocument();
+    expect(side().getByText('미리보기')).toBeInTheDocument();
+
+    await userEvent.click(await reviewButton());
+    await userEvent.click(await signButton());
+    expect(await screen.findByText('결제 확인 화면')).toBeInTheDocument();
+    expect(bodies).toHaveLength(2);
+  });
+
+  it('서명 요청이 만료됐으면 알리고, 적은 값 그대로 서명할 내용 확인부터 다시 하게 한다', async () => {
+    const { userId } = ready('4821');
+    renderPage();
+    const per = await screen.findByLabelText('1회 결제 한도');
+    await userEvent.clear(per);
+    await userEvent.type(per, '300000');
+    await userEvent.click(await reviewButton());
+    const button = await signButton();
+    mockDb.takeSigningRequest(userId);
+    await userEvent.click(button);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('서명할 수 있는 시간이 지났습니다');
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(side().getByText('미리보기')).toBeInTheDocument();
+    expect(screen.getByLabelText('1회 결제 한도')).toHaveValue('300,000');
+
+    await userEvent.click(await reviewButton());
+    await userEvent.click(await signButton());
+    expect(await screen.findByText('결제 확인 화면')).toBeInTheDocument();
+    expect(mockDb.mandatesOf(userId)).toMatchObject([{ document: { perPaymentLimit: 300_000 } }]);
+  });
+
+  it('등록하는 동안에는 다시 누르거나 고칠 수 없고, 화면을 떠나면 결제 확인으로 데려가지 않는다', async () => {
+    const { userId } = ready('4821');
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.post('*/mandates', async () => {
+        await held;
+        return undefined;
+      }),
+    );
+    const { router } = renderPage();
+    await userEvent.click(await reviewButton());
+    await userEvent.click(await signButton());
+
+    expect(await screen.findByRole('button', { name: '서명 확인 중' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '내용 수정' })).toBeDisabled();
+
+    await act(() => router.navigate(routes.places));
+    release();
+    await waitFor(() => expect(mockDb.mandatesOf(userId)).toHaveLength(1));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.getByText('장소 화면')).toBeInTheDocument();
+  });
+
+  it('먼저 등록한 권한의 응답이 늦게 와도 카드 연결은 마지막에 등록한 카드를 따른다', async () => {
+    const { userId, cards } = ready('1111', '2222');
+    // 첫 등록(2222)은 서버에서 처리하고 응답만 늦게 보낸다
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.post(
+        '*/mandates',
+        async ({ request }) => {
+          const response = await getResponse(handlers, request);
+          await held;
+          return response;
+        },
+        { once: true },
+      ),
+    );
+    const { router, client } = renderPage();
+    await userEvent.click(await reviewButton());
+    await userEvent.click(await signButton());
+    await waitFor(() => expect(mockDb.mandatesOf(userId)).toHaveLength(1));
+
+    // 응답을 기다리다 화면을 떠났다가 돌아와 다른 카드(1111)로 다시 등록한다
+    await act(() => router.navigate(routes.places));
+    await act(() => router.navigate(routes.mandate));
+    await userEvent.click(await screen.findByRole('button', { name: '결제수단 변경' }));
+    await userEvent.click(screen.getByRole('radio', { name: /1111/ }));
+    await userEvent.click(await reviewButton());
+    // 늦게 온 응답 뒤에 목록을 다시 불러오지 못하면 받아 둔 목록이 그대로 남는다
+    server.use(http.get('*/payment-methods', () => HttpResponse.error()));
+    await userEvent.click(await signButton());
+    expect(await screen.findByText('결제 확인 화면')).toBeInTheDocument();
+
+    release();
+    await waitFor(() =>
+      expect(mockDb.mandatesOf(userId)[0]?.paymentMethodId).toBe(cards[0]?.paymentMethodId),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    const list = client.getQueryData<PaymentMethodList>(queryKeys.paymentMethods);
+    expect(list?.paymentMethods.map((m) => [m.cardLast4, m.linkedToMandate])).toEqual([
+      ['2222', false],
+      ['1111', true],
+    ]);
   });
 });

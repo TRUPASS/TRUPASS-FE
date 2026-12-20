@@ -1,7 +1,7 @@
 // Mock 결제 권한의 입력 규칙과 응답 모양. 백엔드(MandateController · MandateSigningService)와 같은 형식으로 돌려준다.
 import type { Schemas } from '@/shared/api/client';
 import { isCalendarDate, lastDayOfTerm, seoulDate } from '@/shared/lib/seoulDate';
-import type { MockPaymentMethod, MockUser } from '../db';
+import type { MockMandate, MockPaymentMethod, MockUser } from '../db';
 import { randomBase64Url, toBase64Url } from './passkey';
 
 type SigningBody = Schemas['MandateSigningBody'];
@@ -13,6 +13,8 @@ export const SIGNING_TTL_S = 5 * 60;
 /** 결제 권한 에러의 상태와 문구 (백엔드 MandateErrorCode 와 같다) */
 export const MANDATE_ERRORS = {
   MANDATE400_1: { status: 400, message: '유효기간은 오늘부터 1년 이내로 정해 주세요.' },
+  MANDATE400_2: { status: 400, message: '서명을 확인하지 못했습니다. 다시 서명해 주세요.' },
+  MANDATE410_1: { status: 410, message: '서명 요청이 만료됐습니다. 다시 시도해 주세요.' },
 } as const;
 export type MandateErrorCode = keyof typeof MANDATE_ERRORS;
 
@@ -124,4 +126,48 @@ export function signedPayloadOf(
 export async function challengeOf(signedPayload: string): Promise<string> {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(signedPayload));
   return toBase64Url(new Uint8Array(hash));
+}
+
+const SIGNING_REQUEST_ID_MAX = 64;
+
+/** 결제 권한 등록 본문 검사. 백엔드(MandateReqDTO.Register)와 같은 규칙이다: @NotBlank · @Size, @NotNull */
+export function registerMandateBodyErrors(body: unknown): Record<string, string> | null {
+  const { signingRequestId, credential } = (body ?? {}) as Record<string, unknown>;
+  const errors: Record<string, string> = {};
+  if (typeof signingRequestId !== 'string' || !signingRequestId.trim()) {
+    errors.signingRequestId = '공백일 수 없습니다';
+  } else if (signingRequestId.length > SIGNING_REQUEST_ID_MAX) {
+    errors.signingRequestId = `크기가 0에서 ${SIGNING_REQUEST_ID_MAX} 사이여야 합니다`;
+  }
+  if (credential === undefined || credential === null) errors.credential = '널이어서는 안됩니다';
+  return Object.keys(errors).length ? errors : null;
+}
+
+/** 결제 권한 응답. 유효기간이 지난 권한은 저장된 상태가 ACTIVE 여도 EXPIRED 로 준다 */
+export function mandateView(mandate: MockMandate, now: number): Schemas['Mandate'] {
+  const { document, status, signedAt } = mandate;
+  const signedOn = seoulDate(Date.parse(signedAt)).slice(2).replaceAll('-', '');
+  return {
+    mandateId: mandate.mandateId,
+    mandateNo: `TP-M-${signedOn}${String(mandate.mandateId).padStart(2, '0')}`,
+    holderName: document.holderName,
+    paymentMethod: {
+      paymentMethodId: mandate.paymentMethodId,
+      cardCompany: document.cardCompany,
+      cardLast4: document.cardLast4,
+    },
+    perPaymentLimit: document.perPaymentLimit,
+    monthlyLimit: document.monthlyLimit,
+    allowFlight: document.allowedItems.includes('FLIGHT'),
+    allowStay: document.allowedItems.includes('STAY'),
+    allowExperience: document.allowedItems.includes('EXPERIENCE'),
+    termType: mandate.termType,
+    validFrom: document.validFrom,
+    validUntil: document.validUntil,
+    approvalMode: document.approvalMode,
+    status: status === 'ACTIVE' && document.validUntil < seoulDate(now) ? 'EXPIRED' : status,
+    signedAt,
+    revokedAt: mandate.revokedAt,
+    monthlyUsedAmount: 0,
+  };
 }

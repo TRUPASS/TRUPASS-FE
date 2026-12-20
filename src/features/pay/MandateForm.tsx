@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { routes } from '@/app/routes';
 import { APPROVAL_LABEL, dotted, ITEM_LABEL, TERM_LABEL } from '@/features/mandate/labels';
 import {
@@ -31,12 +31,12 @@ interface MandateFormProps {
   today: string;
   /** 1회 한도 칸의 도움말 */
   perHint: string;
-  /** edit(입력 중) · preparing(서명할 내용을 만드는 중) · review(서명할 내용을 확인하는 중. 고칠 수 없다) */
-  step: 'edit' | 'preparing' | 'review';
+  /** edit(입력 중) · preparing(서명할 내용을 만드는 중) · review(서명할 내용을 확인하는 중. 고칠 수 없다) · signing(서명하고 등록하는 중) */
+  step: 'edit' | 'preparing' | 'review' | 'signing';
   submitLabel: string;
   /** 제출할 수 없다 (패스키가 없거나 쓸 수 없다) */
   blocked: boolean;
-  /** 서명할 내용을 만들지 못한 이유 */
+  /** 서명할 내용을 만들지 못했거나 결제 권한을 등록하지 못한 이유 */
   failure: string | null;
   onSubmit: () => void;
   /** 확인을 멈추고 다시 고친다 */
@@ -155,6 +155,11 @@ export function MandateForm({
   const locked = step !== 'edit';
   const until = validUntilOf(draft, today);
   const yearEnd = lastDayOfTerm(today, 12);
+  // 실패를 알릴 때 그 자리로 간다. 모바일에서는 서명 버튼이 폼 아래에 있어 그대로 두면 보이지 않는다
+  const alert = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (failure) alert.current?.focus();
+  }, [failure]);
 
   return (
     <form
@@ -286,7 +291,7 @@ export function MandateForm({
           </div>
         </Field>
         {failure && (
-          <div role="alert">
+          <div role="alert" ref={alert} tabIndex={-1}>
             <Note tone="y" icon="warning--alt">
               {failure}
             </Note>
@@ -294,10 +299,10 @@ export function MandateForm({
         )}
       </fieldset>
       {/* key 로 두 줄을 서로 다른 요소로 둔다. 같은 버튼을 다시 쓰면 [내용 수정]을 누르는 사이 제출 버튼으로 바뀌어 폼이 제출된다 */}
-      {step === 'review' ? (
+      {step === 'review' || step === 'signing' ? (
         <div className="pnl-f stack" key="review">
           <span className="t-sm c2">서명할 내용을 확인하고 서명해 주세요.</span>
-          <Button icon="edit" onClick={onEdit}>
+          <Button icon="edit" disabled={step === 'signing'} onClick={onEdit}>
             내용 수정
           </Button>
         </div>

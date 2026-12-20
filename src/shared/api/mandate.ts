@@ -1,6 +1,9 @@
 // 결제 권한 (백엔드 MandateController)
-// 서명 원문과 서명 옵션은 console · 분석 · 에러 리포트에 넣지 않는다.
-import type { PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
+// 서명 원문 · 서명 옵션 · 서명 결과는 console · 분석 · 에러 리포트에 넣지 않는다.
+import type {
+  AuthenticationResponseJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+} from '@simplewebauthn/browser';
 import { isCalendarDate } from '@/shared/lib/seoulDate';
 import { ApiError, apiClient, unwrapResult, type Schemas } from './client';
 
@@ -26,11 +29,26 @@ export interface MandateSigning {
   expiresAt: string;
 }
 
+export type MandateStatus = Schemas['MandateStatus'];
+
+/** 등록한 결제 권한 */
+export interface Mandate extends Omit<Schemas['Mandate'], 'revokedAt'> {
+  /** 폐기한 시각 (ISO 8601). 폐기하지 않았으면 null */
+  revokedAt: string | null;
+}
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const isAmount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 const isItem = (v: unknown): v is AllowedItem =>
   v === 'FLIGHT' || v === 'STAY' || v === 'EXPERIENCE';
+const isTermType = (v: unknown): v is MandateTermType =>
+  v === 'SIX_MONTHS' || v === 'ONE_YEAR' || v === 'CUSTOM';
+const isApprovalMode = (v: unknown): v is MandateApprovalMode =>
+  v === 'PASSKEY_EVERY_PAYMENT' || v === 'AUTO_WITHIN_LIMIT';
+const isStatus = (v: unknown): v is MandateStatus =>
+  v === 'ACTIVE' || v === 'EXPIRED' || v === 'REVOKED';
+const isTime = (v: unknown): v is string => isText(v) && !Number.isNaN(Date.parse(v));
 
 function parseDocument(v: unknown): MandateDocument | null {
   if (!isRecord(v)) return null;
@@ -44,7 +62,7 @@ function parseDocument(v: unknown): MandateDocument | null {
     return null;
   }
   if (!isCalendarDate(validFrom) || !isCalendarDate(validUntil)) return null;
-  if (approvalMode !== 'PASSKEY_EVERY_PAYMENT' && approvalMode !== 'AUTO_WITHIN_LIMIT') return null;
+  if (!isApprovalMode(approvalMode)) return null;
   return {
     holderName,
     email,
@@ -64,7 +82,7 @@ function parseSigning(v: unknown): MandateSigning | null {
   const { signingRequestId, signedPayload, publicKey, expiresAt } = v;
   const document = parseDocument(v.document);
   if (!document || !isText(signingRequestId) || !isText(signedPayload)) return null;
-  if (!isText(expiresAt) || Number.isNaN(Date.parse(expiresAt))) return null;
+  if (!isTime(expiresAt)) return null;
   // 서버가 준 옵션을 고치지 않으므로 challenge 가 있는지만 본다
   if (!isRecord(publicKey) || !isText(publicKey.challenge)) return null;
   return {
@@ -85,4 +103,58 @@ export async function prepareMandateSigning(terms: MandateTerms): Promise<Mandat
   const signing = parseSigning(unwrapResult(res));
   if (!signing) throw new ApiError(res.response.status, res.data);
   return signing;
+}
+
+function parseMandate(v: unknown): Mandate | null {
+  if (!isRecord(v) || !isRecord(v.paymentMethod)) return null;
+  const { mandateId, mandateNo, holderName, termType, approvalMode, status, signedAt } = v;
+  const { perPaymentLimit, monthlyLimit, monthlyUsedAmount, validFrom, validUntil } = v;
+  const { allowFlight, allowStay, allowExperience } = v;
+  // 값이 없으면 null 로 온다. 키가 빠져 와도 없는 것으로 본다
+  const { revokedAt = null } = v;
+  const { paymentMethodId, cardCompany, cardLast4 } = v.paymentMethod;
+  if (!isAmount(mandateId) || !isText(mandateNo) || !isText(holderName)) return null;
+  if (!isAmount(paymentMethodId) || !isText(cardCompany) || !isText(cardLast4)) return null;
+  if (!isAmount(perPaymentLimit) || !isAmount(monthlyLimit)) return null;
+  if (monthlyUsedAmount !== 0 && !isAmount(monthlyUsedAmount)) return null;
+  if (typeof allowFlight !== 'boolean' || typeof allowStay !== 'boolean') return null;
+  if (typeof allowExperience !== 'boolean') return null;
+  if (!isTermType(termType) || !isApprovalMode(approvalMode) || !isStatus(status)) return null;
+  if (!isCalendarDate(validFrom) || !isCalendarDate(validUntil) || !isTime(signedAt)) return null;
+  if (revokedAt !== null && !isTime(revokedAt)) return null;
+  return {
+    mandateId,
+    mandateNo,
+    holderName,
+    paymentMethod: { paymentMethodId, cardCompany, cardLast4 },
+    perPaymentLimit,
+    monthlyLimit,
+    allowFlight,
+    allowStay,
+    allowExperience,
+    termType,
+    validFrom,
+    validUntil,
+    approvalMode,
+    status,
+    signedAt,
+    revokedAt,
+    monthlyUsedAmount,
+  };
+}
+
+/**
+ * 결제 권한 등록. 서명 준비가 준 signingRequestId 와 패스키 창이 돌려준 값을 그대로 보낸다.
+ * 쓰던 결제 권한이 있으면 폐기되고 새 권한으로 바뀐다. 실패하면 같은 서명 요청은 다시 쓸 수 없다.
+ */
+export async function registerMandate(
+  signingRequestId: string,
+  credential: AuthenticationResponseJSON,
+): Promise<Mandate> {
+  const res = await apiClient.POST('/mandates', {
+    body: { signingRequestId, credential: { ...credential } },
+  });
+  const mandate = parseMandate(unwrapResult(res));
+  if (!mandate) throw new ApiError(res.response.status, res.data);
+  return mandate;
 }

@@ -357,6 +357,35 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
   # 결제 권한: 백엔드 MandateController · MandateReqDTO · MandateResDTO 와 맞췄다. 로그인이 필요하다.
+  /mandates:
+    post:
+      tags: [mandates]
+      operationId: registerMandate
+      summary: 결제 권한 등록 — 패스키 서명 결과 제출
+      description: >-
+        서명 준비(POST /mandates/signing-options)가 준 signingRequestId 와, 그 publicKey 로 startAuthentication() 이 돌려준 값을 그대로 보낸다.
+        서버가 서명을 검증하고 원본을 보관한 뒤 결제 권한을 저장한다.
+        이미 유효한 결제 권한이 있으면 그 권한은 REVOKED 가 되고, 카드 연결(linkedToMandate)도 새 권한의 카드로 바뀐다.
+        서명 요청은 서명 준비와 같은 로그인 세션에서 5분 안에 한 번만 쓸 수 있다. 실패해도 다시 쓸 수 없으니 서명 준비부터 다시 한다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterMandateBody'
+      responses:
+        '201':
+          description: 등록한 결제 권한 (code = COMMON201)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseMandate'
+        default:
+          description: 'COMMON400_1(필수 값 누락) · MANDATE400_1(서명 준비 뒤 날짜가 바뀌어 유효기간이 이미 지남) · MANDATE400_2(credential 형식이 틀렸거나 서명을 확인하지 못함) · MANDATE410_1(서명 요청이 만료됐거나 이미 썼거나 새 요청으로 바뀌었거나 다른 로그인 세션임) · PAYMENT404_2(서명 준비 뒤에 카드를 삭제함) · MANDATE500_1(서명 원본 보관 실패) · MANDATE503_1(서명 요청 저장소 장애) · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
   /mandates/signing-options:
     post:
       tags: [mandates]
@@ -1379,6 +1408,130 @@ components:
           type: string
         result:
           $ref: '#/components/schemas/MandateSigning'
+    RegisterMandateBody:
+      type: object
+      required: [signingRequestId, credential]
+      properties:
+        signingRequestId:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 서명 준비가 준 값
+          example: msr_AAAAAAAAAAAAAAAAAAAAAA
+        credential:
+          type: object
+          description: startAuthentication() 이 돌려준 AuthenticationResponseJSON 그대로
+          additionalProperties: true
+    MandateStatus:
+      type: string
+      description: 결제 권한의 상태. ACTIVE(유효) · EXPIRED(유효기간이 지남) · REVOKED(폐기함)
+      enum: [ACTIVE, EXPIRED, REVOKED]
+    MandatePaymentMethod:
+      type: object
+      description: 결제 권한에 묶인 카드. 서명할 때의 값이다
+      required: [paymentMethodId, cardCompany, cardLast4]
+      properties:
+        paymentMethodId:
+          type: integer
+          format: int64
+          example: 7
+        cardCompany:
+          type: string
+          example: 목업카드
+        cardLast4:
+          type: string
+          description: 카드 번호 끝 4자리. PG 가 가린 자리는 * 로 온다
+          example: '1234'
+    Mandate:
+      type: object
+      description: 결제 권한
+      required:
+        [
+          mandateId,
+          mandateNo,
+          holderName,
+          paymentMethod,
+          perPaymentLimit,
+          monthlyLimit,
+          allowFlight,
+          allowStay,
+          allowExperience,
+          termType,
+          validFrom,
+          validUntil,
+          approvalMode,
+          status,
+          signedAt,
+          monthlyUsedAmount,
+        ]
+      properties:
+        mandateId:
+          type: integer
+          format: int64
+          example: 2
+        mandateNo:
+          type: string
+          description: 화면에 보여 줄 권한 번호. TP-M-{서명한 날 yyMMdd}{id, 두 자리 이상}
+          example: TP-M-26121402
+        holderName:
+          type: string
+          example: 여행자
+        paymentMethod:
+          $ref: '#/components/schemas/MandatePaymentMethod'
+        perPaymentLimit:
+          type: integer
+          format: int64
+          description: 1회 한도(원)
+        monthlyLimit:
+          type: integer
+          format: int64
+          description: 월 누적 한도(원)
+        allowFlight:
+          type: boolean
+        allowStay:
+          type: boolean
+        allowExperience:
+          type: boolean
+        termType:
+          $ref: '#/components/schemas/MandateTermType'
+        validFrom:
+          type: string
+          format: date
+          description: 유효기간 시작(한국 날짜)
+          example: '2026-12-14'
+        validUntil:
+          type: string
+          format: date
+          description: 유효기간 끝(그날 포함, 한국 날짜)
+          example: '2027-12-13'
+        approvalMode:
+          $ref: '#/components/schemas/MandateApprovalMode'
+        status:
+          $ref: '#/components/schemas/MandateStatus'
+        signedAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 폐기 시각. 폐기하지 않았으면 null
+        monthlyUsedAmount:
+          type: integer
+          format: int64
+          description: 이번 달(한국 날짜) 이 권한으로 결제한 누적 금액(원). 결제 기능 전까지는 0
+          example: 0
+    ApiResponseMandate:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/Mandate'
     CreateSearchBody:
       type: object
       required: [flightSentence, staySentence, experienceSentence]
