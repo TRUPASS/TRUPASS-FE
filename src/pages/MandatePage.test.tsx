@@ -274,6 +274,27 @@ describe('결제 권한 등록', () => {
     expect(bodies).toHaveLength(1);
   });
 
+  it('취소가 아닌 이유로 패스키 서명에 실패하면 서명할 내용 확인부터 다시 하게 한다', async () => {
+    const { userId } = ready('4821');
+    const bodies = captureRequests();
+    vi.mocked(startAuthentication).mockRejectedValueOnce(ceremonyError('SecurityError'));
+    renderPage();
+    await userEvent.click(await reviewButton());
+    await userEvent.click(await signButton());
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(mockDb.mandatesOf(userId)).toEqual([]);
+    expect(
+      screen.queryByRole('button', { name: '패스키로 서명하고 등록' }),
+    ).not.toBeInTheDocument();
+    expect(side().getByText('미리보기')).toBeInTheDocument();
+
+    await userEvent.click(await reviewButton());
+    await userEvent.click(await signButton());
+    expect(await screen.findByText('결제 확인 화면')).toBeInTheDocument();
+    expect(bodies).toHaveLength(2);
+  });
+
   it('서명 요청이 만료됐으면 알리고, 적은 값 그대로 서명할 내용 확인부터 다시 하게 한다', async () => {
     const { userId } = ready('4821');
     renderPage();

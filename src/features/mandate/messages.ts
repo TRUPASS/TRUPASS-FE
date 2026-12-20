@@ -51,7 +51,11 @@ export function mandateRegisterMessage(error: unknown): string {
   const { sent, cause } = error;
   // 등록 요청까지 가지 못했다: 패스키 창이 끝나지 못한 이유를 보여 준다
   if (!sent) {
-    return passkeyReasonMessage(cause instanceof PasskeyCeremonyError ? cause.reason : 'failed');
+    const reason = cause instanceof PasskeyCeremonyError ? cause.reason : 'failed';
+    // 창을 닫았을 때만 같은 증명서에 다시 서명한다. 그 밖에는 서명할 내용 확인부터 다시 한다
+    return reason === 'failed'
+      ? `패스키를 확인하지 못했습니다. ${SIGN_AGAIN}`
+      : passkeyReasonMessage(reason);
   }
   // 응답이 오지 않았거나, 성공 응답인데 결제 권한을 읽지 못했다
   if (!(cause instanceof ApiError) || cause.status < 400) return UNKNOWN_RESULT;

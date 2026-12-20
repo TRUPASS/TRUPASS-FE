@@ -106,7 +106,7 @@ describe('결제 권한 등록 (signMandate)', () => {
 
   it.each([
     ['NotAllowedError', '취소했습니다.'],
-    ['SecurityError', '패스키를 확인하지 못했습니다'],
+    ['SecurityError', '패스키를 확인하지 못했습니다. 서명할 내용을 확인하고 다시 서명해 주세요.'],
   ] as const)('패스키 창에서 멈추면(%s) 등록 요청을 보내지 않는다', async (name, text) => {
     signInMock();
     const bodies = respond(() => HttpResponse.json(ok(MANDATE), { status: 201 }));

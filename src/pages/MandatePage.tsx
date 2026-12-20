@@ -122,9 +122,9 @@ export function MandatePage() {
       if (here.current) void navigate(routes.checkout);
     } catch (error) {
       setFailure(mandateRegisterMessage(error));
-      // 패스키 창에서 멈췄으면 같은 증명서에 다시 서명할 수 있다
-      if (error instanceof MandateRegisterError && !error.sent) return;
-      // 보낸 서명 요청은 다시 쓸 수 없다. 값을 고치는 단계로 돌아간다
+      // 패스키 창을 닫았으면 같은 증명서에 다시 서명할 수 있다
+      if (error instanceof MandateRegisterError && error.canSignAgain) return;
+      // 보낸 서명 요청은 다시 쓸 수 없고, 서명에 실패했으면 증명서부터 다시 받는다. 값을 고치는 단계로 돌아간다 (적은 값은 그대로 둔다)
       setSigning(null);
       setToday(seoulDate(Date.now()));
       // 패스키나 카드가 지워졌거나, 응답을 받지 못했지만 등록됐을 수 있다
