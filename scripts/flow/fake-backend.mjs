@@ -8,7 +8,7 @@
 //   결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록 (FE 가 배포본 결과 화면에 맞춰 적은 계약)
 //                     — GET …/offers · PUT …/combination · POST /searches/{id}/versions · GET /searches/{id}/versions
 //                       금액은 아래에 미리 적어 둔 값이다 (추가 선택은 두지 않는다)
-//   결제 권한 등록 — GET /payment-methods · GET /passkeys (카드와 패스키가 하나씩 있다) · POST /mandates/signing-options · POST /mandates · GET /mandates/me
+//   결제 권한 등록 — GET /payment-methods · GET /passkeys (카드와 패스키가 하나씩 있다) · POST /mandates/signing-options · POST /mandates · GET /mandates/me · GET /mandates/{id}
 //   최근 검색 (새 검색 화면) — GET /searches?limit=. 검색마다 한 줄, 다시 열 버전은 COMPLETED · IN_PROGRESS 중 가장 최신
 // 응답은 모두 {isSuccess, code, message, result} 형식이고, 다른 출처(origin)에서 부르므로 CORS 머리글을 붙인다.
 
@@ -375,6 +375,20 @@ export function createFakeBackend({ now = Date.now } = {}) {
       }
       default:
         if (path === '/searches' || path.startsWith('/searches/')) return searchRoute();
+        // 권한 증명서: 등록한 권한에 서명한 원문을 더해 준다. 없거나 남의 권한이면 MANDATE404_1
+        if (req.method() === 'GET' && /^\/mandates\/\d+$/.test(path)) {
+          const userId = access.get(bearer);
+          if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
+          const saved = mandates.get(userId);
+          if (!saved || String(saved.mandateId) !== path.split('/')[2]) {
+            return fail(404, 'MANDATE404_1', '결제 권한을 찾을 수 없습니다.');
+          }
+          return ok({
+            ...saved,
+            passkeyDeviceName: null,
+            signedPayload: '{"holderName":"여행자"}',
+          });
+        }
         return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
     }
 

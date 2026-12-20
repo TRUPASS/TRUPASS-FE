@@ -795,7 +795,8 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     '결제 권한 등록: 서버가 만든 권한 증명서를 서명 전에 보여 준다',
     doc.includes('목업카드 ···· 4821') &&
       doc.includes('2,000,000원') &&
-      doc.includes('2027.11.30까지'),
+      // 가짜 백엔드는 오늘부터 1년을 유효기간으로 준다
+      doc.includes(`${mandateTerm().validUntil.replaceAll('-', '.')}까지`),
     doc,
   );
   // [내용 수정]이 제출 버튼 자리에 있어, 누르는 사이 폼이 다시 제출되지 않는지 본다
@@ -831,6 +832,25 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   );
   await go(page, '**/pay/checkout', () => page.click('button:has-text("패스키로 서명하고 등록")'));
   ok('결제 권한 등록 → 결제 확인', at(page, '/pay/checkout'));
+  const checked = await page
+    .waitForSelector('.pnl:has-text("결제 권한 검증") .vt', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '결제 확인: 등록한 결제 권한의 한도로 이번 결제를 대조한다',
+    checked.includes('2,000,000원') && checked.includes('5,000,000원'),
+    checked,
+  );
+  await page.click('button:has-text("권한 보기")');
+  const cert = await page
+    .waitForSelector('[role="region"][aria-label="권한 증명서"]', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '결제 확인: [권한 보기]를 누르면 서버에서 받은 권한 증명서를 펼친다',
+    cert.includes('목업카드 ···· 4821') && cert.includes('"holderName": "여행자"'),
+    cert,
+  );
   await go(page, '**/pay/processing', () => page.click('a:has-text("패스키로 승인하고 결제")'));
   ok('결제 확인 → 결제 진행', at(page, '/pay/processing'));
   await page.waitForURL('**/pay/complete', { timeout: 9000 }).catch(() => {});
