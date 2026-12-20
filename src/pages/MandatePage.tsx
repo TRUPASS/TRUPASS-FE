@@ -116,7 +116,8 @@ export function MandatePage() {
     try {
       const mandate = await signMandate(signing);
       // 카드 목록을 다시 불러오지 못해도 연결된 카드가 맞게 보이도록 받아 둔 목록을 먼저 고친다
-      linkMethod(mandate.paymentMethod.paymentMethodId);
+      // (먼저 등록한 권한의 응답이 늦게 왔으면 고치지 않는다)
+      linkMethod(mandate);
       void refreshMethods();
       if (here.current) void navigate(routes.checkout);
     } catch (error) {

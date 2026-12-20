@@ -2,12 +2,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { startAuthentication } from '@simplewebauthn/browser';
-import { http, HttpResponse } from 'msw';
+import { getResponse, http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { routes } from '@/app/routes';
 import { RequireSession } from '@/features/auth/RequireSession';
 import { mockDb } from '@/mocks/db';
 import { failure } from '@/mocks/fixtures/auth';
+import { handlers } from '@/mocks/handlers';
 import type { PaymentMethodList } from '@/shared/api/paymentMethod';
 import { queryKeys } from '@/shared/api/queries/keys';
 import { ceremonyError, installFakePasskey } from '@/test/fakePasskey';
@@ -318,5 +319,50 @@ describe('결제 권한 등록', () => {
     await waitFor(() => expect(mockDb.mandatesOf(userId)).toHaveLength(1));
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(screen.getByText('장소 화면')).toBeInTheDocument();
+  });
+
+  it('먼저 등록한 권한의 응답이 늦게 와도 카드 연결은 마지막에 등록한 카드를 따른다', async () => {
+    const { userId, cards } = ready('1111', '2222');
+    // 첫 등록(2222)은 서버에서 처리하고 응답만 늦게 보낸다
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.post(
+        '*/mandates',
+        async ({ request }) => {
+          const response = await getResponse(handlers, request);
+          await held;
+          return response;
+        },
+        { once: true },
+      ),
+    );
+    const { router, client } = renderPage();
+    await userEvent.click(await reviewButton());
+    await userEvent.click(await signButton());
+    await waitFor(() => expect(mockDb.mandatesOf(userId)).toHaveLength(1));
+
+    // 응답을 기다리다 화면을 떠났다가 돌아와 다른 카드(1111)로 다시 등록한다
+    await act(() => router.navigate(routes.places));
+    await act(() => router.navigate(routes.mandate));
+    await userEvent.click(await screen.findByRole('button', { name: '결제수단 변경' }));
+    await userEvent.click(screen.getByRole('radio', { name: /1111/ }));
+    await userEvent.click(await reviewButton());
+    // 늦게 온 응답 뒤에 목록을 다시 불러오지 못하면 받아 둔 목록이 그대로 남는다
+    server.use(http.get('*/payment-methods', () => HttpResponse.error()));
+    await userEvent.click(await signButton());
+    expect(await screen.findByText('결제 확인 화면')).toBeInTheDocument();
+
+    release();
+    await waitFor(() =>
+      expect(mockDb.mandatesOf(userId)[0]?.paymentMethodId).toBe(cards[0]?.paymentMethodId),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    const list = client.getQueryData<PaymentMethodList>(queryKeys.paymentMethods);
+    expect(list?.paymentMethods.map((m) => [m.cardLast4, m.linkedToMandate])).toEqual([
+      ['2222', false],
+      ['1111', true],
+    ]);
   });
 });
