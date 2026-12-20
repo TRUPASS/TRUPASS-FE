@@ -9,6 +9,7 @@ import { RequireSession } from '@/features/auth/RequireSession';
 import { mockDb } from '@/mocks/db';
 import { failure } from '@/mocks/fixtures/auth';
 import { handlers } from '@/mocks/handlers';
+import type { Mandate } from '@/shared/api/mandate';
 import type { PaymentMethodList } from '@/shared/api/paymentMethod';
 import { queryKeys } from '@/shared/api/queries/keys';
 import { ceremonyError, installFakePasskey } from '@/test/fakePasskey';
@@ -251,6 +252,10 @@ describe('결제 권한 등록', () => {
     expect(mockDb.mandatesOf(userId)).toMatchObject([
       { status: 'ACTIVE', paymentMethodId: cards[1]?.paymentMethodId },
     ]);
+    expect(client.getQueryData<Mandate>(queryKeys.myMandate)).toMatchObject({
+      paymentMethod: { paymentMethodId: cards[1]?.paymentMethodId },
+      status: 'ACTIVE',
+    });
     const list = client.getQueryData<PaymentMethodList>(queryKeys.paymentMethods);
     expect(list?.paymentMethods.map((m) => [m.cardLast4, m.linkedToMandate])).toEqual([
       ['2222', true],

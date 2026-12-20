@@ -17,6 +17,7 @@ import { PayShell } from '@/features/pay/PayShell';
 import { ApiError } from '@/shared/api/client';
 import { prepareMandateSigning, type MandateSigning } from '@/shared/api/mandate';
 import type { PaymentMethod } from '@/shared/api/paymentMethod';
+import { useRefreshMyMandate, useSetMyMandate } from '@/shared/api/queries/mandates';
 import { usePasskeys, useRefreshPasskeys } from '@/shared/api/queries/passkeys';
 import {
   useLinkPaymentMethod,
@@ -75,6 +76,8 @@ export function MandatePage() {
   const passkeys = usePasskeys({ enabled: signedIn });
   const refreshMethods = useRefreshPaymentMethods();
   const linkMethod = useLinkPaymentMethod();
+  const setMyMandate = useSetMyMandate();
+  const refreshMyMandate = useRefreshMyMandate();
   const refreshPasskeys = useRefreshPasskeys();
 
   const [draft, setDraft] = useState<MandateDraft>(INITIAL_DRAFT);
@@ -115,10 +118,12 @@ export function MandatePage() {
     setFailure(null);
     try {
       const mandate = await signMandate(signing);
-      // 카드 목록을 다시 불러오지 못해도 연결된 카드가 맞게 보이도록 받아 둔 목록을 먼저 고친다
+      // 다시 불러오지 못해도 등록한 권한과 연결된 카드가 맞게 보이도록 받아 둔 값을 먼저 고친다
       // (먼저 등록한 권한의 응답이 늦게 왔으면 고치지 않는다)
       linkMethod(mandate);
+      setMyMandate(mandate);
       void refreshMethods();
+      void refreshMyMandate();
       if (here.current) void navigate(routes.checkout);
     } catch (error) {
       setFailure(mandateRegisterMessage(error));
@@ -130,6 +135,7 @@ export function MandatePage() {
       // 패스키나 카드가 지워졌거나, 응답을 받지 못했지만 등록됐을 수 있다
       void refreshPasskeys();
       void refreshMethods();
+      void refreshMyMandate();
     } finally {
       setRegistering(false);
     }

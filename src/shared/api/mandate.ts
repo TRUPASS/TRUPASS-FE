@@ -158,3 +158,21 @@ export async function registerMandate(
   if (!mandate) throw new ApiError(res.response.status, res.data);
   return mandate;
 }
+
+/** 내 결제 권한 조회 결과를 읽는다. 등록됐다는데 권한이 없거나, 없다는데 권한이 있으면 약속한 형식이 아니다 */
+function parseMyMandate(v: unknown): { mandate: Mandate | null } | null {
+  if (!isRecord(v) || typeof v.registered !== 'boolean') return null;
+  // 값이 없으면 null 로 온다. 키가 빠져 와도 없는 것으로 본다
+  const { mandate = null } = v;
+  if (!v.registered) return mandate === null ? { mandate: null } : null;
+  const parsed = parseMandate(mandate);
+  return parsed && parsed.status === 'ACTIVE' ? { mandate: parsed } : null;
+}
+
+/** 지금 유효한 내 결제 권한. 없으면(미등록 · 만료 · 폐기) null */
+export async function getMyMandate(): Promise<Mandate | null> {
+  const res = await apiClient.GET('/mandates/me');
+  const read = parseMyMandate(unwrapResult(res));
+  if (!read) throw new ApiError(res.response.status, res.data);
+  return read.mandate;
+}

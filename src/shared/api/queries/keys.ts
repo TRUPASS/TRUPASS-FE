@@ -21,4 +21,6 @@ export const queryKeys = {
   passkeys: ['passkeys'] as const,
   // 내 결제수단(카드) 목록과 고객 키
   paymentMethods: ['payment-methods'] as const,
+  // 지금 유효한 내 결제 권한
+  myMandate: ['mandates', 'me'] as const,
 };
