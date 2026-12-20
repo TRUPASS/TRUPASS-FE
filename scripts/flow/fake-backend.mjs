@@ -73,6 +73,21 @@ const DESTINATION = {
 };
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
+/** 이 시각의 한국 날짜 'YYYY-MM-DD'. 앱의 src/shared/lib/seoulDate.ts 와 같은 규칙이다 */
+const seoulDate = (ms) => new Date(ms + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+/**
+ * 이 시각에 서명하는 1년짜리 결제 권한의 유효기간: 오늘(한국 날짜)부터 1년 뒤의 하루 전까지.
+ * 그 달에 없는 날이면 말일로 본다 (앱의 lastDayOfTerm 과 같다)
+ */
+export function mandateTerm(ms = Date.now()) {
+  const validFrom = seoulDate(ms);
+  const [year, month, day] = validFrom.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year + 1, month, 0)).getUTCDate();
+  const end = new Date(Date.UTC(year + 1, month - 1, Math.min(day, lastDay) - 1));
+  return { validFrom, validUntil: end.toISOString().slice(0, 10) };
+}
+
 // 결과 목록: 항공권 3건(요청에 가까운 순)과 항공권마다 숙소 3곳(순위 순). 1순위 + 1순위가 기본 조합이다
 const leg = (flightNo, origin, destination, departingAt, arrivingAt, durationMinutes) => ({
   flightNo,
@@ -180,7 +195,8 @@ function phase(search, now) {
     : { status: 'COMPLETED', step: 'SUMMARY', endedAt: search.startedAt + STEP_AT.at(-1)[0] };
 }
 
-export function createFakeBackend() {
+/** now: 지금 시각(ms)을 주는 함수. 결제 권한의 유효기간과 만료를 이 시계로 정한다 */
+export function createFakeBackend({ now = Date.now } = {}) {
   const users = new Map(); // 계정 이름 → 사용자
   const access = new Map(); // access token → userId
   const refresh = new Map(); // refresh token → { userId, revoked }
@@ -292,15 +308,19 @@ export function createFakeBackend() {
         }
         const { email, name } = [...users.values()].find((u) => u.userId === userId);
         if (path === '/mandates/me') {
-          const mandate = mandates.get(userId) ?? null;
+          // 폐기됐거나 유효기간(한국 날짜 마지막 날까지)이 지난 권한은 없는 것으로 본다
+          const saved = mandates.get(userId);
+          const valid = saved?.status === 'ACTIVE' && saved.validUntil >= seoulDate(now());
+          const mandate = valid ? saved : null;
           return ok({ registered: mandate !== null, mandate });
         }
         if (path === '/mandates') {
           const signed = body.signingRequestId === 'msr_flow' && body.credential?.id === 'flow';
           if (!signed) return fail(400, 'MANDATE400_2', '서명을 확인하지 못했습니다.');
+          const term = mandateTerm(now());
           const result = {
             mandateId: 1,
-            mandateNo: 'TP-M-26120101',
+            mandateNo: `TP-M-${term.validFrom.slice(2).replaceAll('-', '')}01`,
             holderName: name,
             paymentMethod: { paymentMethodId: 1, cardCompany: '목업카드', cardLast4: '4821' },
             perPaymentLimit: 2000000,
@@ -309,11 +329,10 @@ export function createFakeBackend() {
             allowStay: true,
             allowExperience: false,
             termType: 'ONE_YEAR',
-            validFrom: '2026-12-01',
-            validUntil: '2027-11-30',
+            ...term,
             approvalMode: 'PASSKEY_EVERY_PAYMENT',
             status: 'ACTIVE',
-            signedAt: '2026-12-01T00:00:00Z',
+            signedAt: iso(now()),
             revokedAt: null,
             monthlyUsedAmount: 0,
           };
@@ -339,8 +358,7 @@ export function createFakeBackend() {
               ...(body.allowStay ? ['STAY'] : []),
               ...(body.allowExperience ? ['EXPERIENCE'] : []),
             ],
-            validFrom: '2026-12-01',
-            validUntil: '2027-11-30',
+            ...mandateTerm(now()),
             approvalMode: body.approvalMode,
           },
           signedPayload: '{}',

@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import * as vite from 'vite';
-import { createFakeBackend } from './flow/fake-backend.mjs';
+import { createFakeBackend, mandateTerm } from './flow/fake-backend.mjs';
 import { FAKE_GSI } from './flow/fake-google.mjs';
 
 const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3);
@@ -858,7 +858,9 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     .catch(() => '');
   ok(
     '새 검색: 등록한 결제 권한의 한도와 유효기간을 보여 준다',
-    box.includes('1회 2,000,000원') && box.includes('2027.11.30까지') && !box.includes('지금 등록'),
+    box.includes('1회 2,000,000원') &&
+      box.includes(`${mandateTerm().validUntil.replaceAll('-', '.')}까지`) &&
+      !box.includes('지금 등록'),
     box,
   );
   await page.focus('.ask input[name="flight"]');
