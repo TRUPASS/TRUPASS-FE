@@ -3,7 +3,7 @@ import { session } from '@/shared/auth/session';
 import { env } from '@/shared/lib/env';
 import { fakeAssertion } from '@/test/fakePasskey';
 import { signInMock } from '@/test/mockSession';
-import { mockDb } from './db';
+import { mockDb, type MockMandate } from './db';
 import { challengeOf, mandateView, validityOf } from './fixtures/mandate';
 
 vi.mock('@simplewebauthn/browser');
@@ -204,6 +204,50 @@ describe('Mock 결제 권한 등록 (POST /mandates)', () => {
     expect(mockDb.mandatesOf(userId).map((m) => m.status)).toEqual(['ACTIVE', 'REVOKED']);
     expect(mockDb.mandatesOf(userId)[1]?.revokedAt).not.toBeNull();
     expect(await links()).toEqual({ [paymentMethodId]: false, [second]: true });
+  });
+
+  describe('다른 탭에서 등록한 결제 권한', () => {
+    /** 다른 탭이 이 카드로 결제 권한을 등록해 저장소에 남겼다 */
+    function registeredElsewhere(userId: number, paymentMethodId: number) {
+      const other: MockMandate = {
+        mandateId: 1,
+        userId,
+        paymentMethodId,
+        termType: 'ONE_YEAR',
+        document: { validUntil: '2099-12-31' } as MockMandate['document'],
+        signedPayload: 'other-tab',
+        status: 'ACTIVE',
+        signedAt: new Date().toISOString(),
+        revokedAt: null,
+      };
+      localStorage.setItem('tp.mock.mandates', JSON.stringify([other]));
+    }
+
+    it('저장소가 바뀌었다는 알림을 받으면 다시 읽는다', async () => {
+      const { userId, paymentMethodId } = ready();
+      const second = mockDb.addPaymentMethod({ userId }).paymentMethodId;
+      expect(await links()).toEqual({ [paymentMethodId]: false, [second]: false });
+
+      registeredElsewhere(userId, paymentMethodId);
+      window.dispatchEvent(new StorageEvent('storage', { key: 'tp.mock.mandates' }));
+
+      expect(await links()).toEqual({ [paymentMethodId]: true, [second]: false });
+    });
+
+    it('알림이 오기 전에 이 탭에서 등록해도 다른 탭의 권한을 폐기하고 번호가 겹치지 않는다', async () => {
+      const { userId, paymentMethodId } = ready();
+      const second = mockDb.addPaymentMethod({ userId }).paymentMethodId;
+      expect(await links()).toEqual({ [paymentMethodId]: false, [second]: false });
+      registeredElsewhere(userId, paymentMethodId);
+
+      expect((await register(await signed(second))).outcome).toBe('201 COMMON201');
+
+      expect(mockDb.mandatesOf(userId).map((m) => [m.mandateId, m.status])).toEqual([
+        [2, 'ACTIVE'],
+        [1, 'REVOKED'],
+      ]);
+      expect(await links()).toEqual({ [paymentMethodId]: false, [second]: true });
+    });
   });
 
   it('서명 요청은 한 번만 쓸 수 있고, 새로 준비하면 이전 요청은 쓸 수 없다', async () => {

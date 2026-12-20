@@ -236,12 +236,13 @@ const allPaymentMethods = () => (paymentMethods ??= loadPaymentMethods());
 const MANDATES_KEY = 'tp.mock.mandates';
 let mandates: MockMandate[] | null = null;
 
-function loadMandates(): MockMandate[] {
+/** 저장소의 결제 권한들. 저장소를 읽지 못하면 null */
+function loadMandates(): MockMandate[] | null {
   try {
     const raw = localStorage.getItem(MANDATES_KEY);
     return raw ? (JSON.parse(raw) as MockMandate[]) : [];
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -253,7 +254,23 @@ function saveMandates(list: MockMandate[]) {
   }
 }
 
-const allMandates = () => (mandates ??= loadMandates());
+const allMandates = () => (mandates ??= loadMandates() ?? []);
+
+/**
+ * 등록하기 직전에 저장소에서 다시 읽는다. 다른 탭이 그사이 등록했어도 그 권한을 폐기하고 번호가 겹치지 않게 한다
+ * (다른 탭의 알림(storage 이벤트)은 늦게 온다). 저장소를 읽지 못하면 이 탭이 기억하는 목록을 쓴다
+ */
+function latestMandates(): MockMandate[] {
+  mandates = loadMandates() ?? allMandates();
+  return mandates;
+}
+
+// 다른 탭이 결제 권한을 바꾸면 다음 조회 때 저장소에서 다시 읽는다 (key 가 null 이면 저장소를 통째로 비웠다)
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === MANDATES_KEY || e.key === null) mandates = null;
+  });
+}
 
 // 진행 중인 challenge("종류.userId")와 재확인 토큰은 탭 메모리에만 둔다 (둘 다 5분짜리다)
 const challenges = new Map<string, MockChallenge>();
@@ -519,7 +536,7 @@ export const mockDb = {
     mandate: Omit<MockMandate, 'mandateId' | 'status' | 'signedAt' | 'revokedAt'>,
     now: number,
   ): MockMandate {
-    const list = allMandates();
+    const list = latestMandates();
     const signedAt = new Date(now).toISOString();
     const previous = list.find((m) => m.userId === mandate.userId && m.status === 'ACTIVE');
     if (previous) {
