@@ -250,6 +250,32 @@ describe('Mock 결제 권한 등록 (POST /mandates)', () => {
     });
   });
 
+  it('저장소에 쓰지 못해도 이 탭에서 등록한 권한을 잃지 않는다', async () => {
+    const { userId, paymentMethodId } = ready();
+    const second = mockDb.addPaymentMethod({ userId }).paymentMethodId;
+    // 저장 공간이 모자라 결제 권한만 쓰지 못한다. 읽기는 된다
+    const setItem = Storage.prototype.setItem;
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key === 'tp.mock.mandates') throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+    onTestFinished(() => write.mockRestore());
+
+    expect((await register(await signed(paymentMethodId))).outcome).toBe('201 COMMON201');
+    // 다른 탭의 알림이 와도 이 탭에만 있는 목록을 버리지 않는다
+    window.dispatchEvent(new StorageEvent('storage', { key: 'tp.mock.mandates' }));
+    expect((await register(await signed(second))).outcome).toBe('201 COMMON201');
+
+    expect(mockDb.mandatesOf(userId).map((m) => [m.mandateId, m.status])).toEqual([
+      [2, 'ACTIVE'],
+      [1, 'REVOKED'],
+    ]);
+  });
+
   it('서명 요청은 한 번만 쓸 수 있고, 새로 준비하면 이전 요청은 쓸 수 없다', async () => {
     const { userId, paymentMethodId } = ready();
     const first = await signed(paymentMethodId);

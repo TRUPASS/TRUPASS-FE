@@ -235,6 +235,8 @@ const allPaymentMethods = () => (paymentMethods ??= loadPaymentMethods());
 // 결제 권한도 카드처럼 새로고침해도 남도록 localStorage 에 둔다
 const MANDATES_KEY = 'tp.mock.mandates';
 let mandates: MockMandate[] | null = null;
+/** 메모리의 목록을 저장소에 쓰지 못했다. 그동안은 저장소의 목록이 낡았으므로 메모리의 목록을 버리지 않는다 */
+let mandatesUnsaved = false;
 
 /** 저장소의 결제 권한들. 저장소를 읽지 못하면 null */
 function loadMandates(): MockMandate[] | null {
@@ -249,8 +251,10 @@ function loadMandates(): MockMandate[] | null {
 function saveMandates(list: MockMandate[]) {
   try {
     localStorage.setItem(MANDATES_KEY, JSON.stringify(list));
+    mandatesUnsaved = false;
   } catch {
-    // 저장소를 쓸 수 없으면 이 탭에서만 기억한다
+    // 저장소를 쓸 수 없으면(저장 공간 부족 등) 이 탭에서만 기억한다
+    mandatesUnsaved = true;
   }
 }
 
@@ -258,17 +262,17 @@ const allMandates = () => (mandates ??= loadMandates() ?? []);
 
 /**
  * 등록하기 직전에 저장소에서 다시 읽는다. 다른 탭이 그사이 등록했어도 그 권한을 폐기하고 번호가 겹치지 않게 한다
- * (다른 탭의 알림(storage 이벤트)은 늦게 온다). 저장소를 읽지 못하면 이 탭이 기억하는 목록을 쓴다
+ * (다른 탭의 알림(storage 이벤트)은 늦게 온다). 저장소를 읽지 못하거나, 이 탭의 목록을 저장하지 못했으면 이 탭이 기억하는 목록을 쓴다
  */
 function latestMandates(): MockMandate[] {
-  mandates = loadMandates() ?? allMandates();
-  return mandates;
+  if (!mandatesUnsaved) mandates = loadMandates() ?? allMandates();
+  return allMandates();
 }
 
 // 다른 탭이 결제 권한을 바꾸면 다음 조회 때 저장소에서 다시 읽는다 (key 가 null 이면 저장소를 통째로 비웠다)
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
-    if (e.key === MANDATES_KEY || e.key === null) mandates = null;
+    if ((e.key === MANDATES_KEY || e.key === null) && !mandatesUnsaved) mandates = null;
   });
 }
 
@@ -579,6 +583,7 @@ export function resetMockDb() {
   passkeySeq = null;
   paymentMethods = null;
   mandates = null;
+  mandatesUnsaved = false;
   challenges.clear();
   stepUpGrants.clear();
   signingRequests.clear();
