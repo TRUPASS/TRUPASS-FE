@@ -288,6 +288,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mandates/{mandateId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 권한 증명서 조회 — 내 결제 권한 한 건
+         * @description 결제 확인 화면의 [권한 보기]와 결제 완료 화면의 승인 기록에서 쓴다. 폐기 · 만료된 권한도 조회된다(지난 주문의 승인 근거 확인용). status 는 조회 시점 기준이라 유효기간(한국 날짜 마지막 날까지)이 지났으면 EXPIRED, 폐기했으면 REVOKED 이고 revokedAt 이 있다. 결제 권한 등록 응답과 같은 필드에 signedPayload(서명한 원문)와 passkeyDeviceName 이 더해진다. 서명 값은 내려 주지 않는다.
+         */
+        get: operations["getMandateCertificate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mandates/signing-options": {
         parameters: {
             query?: never;
@@ -1034,6 +1054,18 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["Mandate"];
+        };
+        MandateCertificate: components["schemas"]["Mandate"] & {
+            /** @description 서명에 쓴 패스키의 기기 이름. 패스키에 이름을 저장하지 않아 지금은 항상 null */
+            passkeyDeviceName?: string | null;
+            /** @description 서명한 권한 내용 원문(정규화한 JSON). 서명 준비 응답의 signedPayload 와 같다 */
+            signedPayload: string;
+        };
+        ApiResponseMandateCertificate: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["MandateCertificate"];
         };
         MandateMe: {
             /** @description 지금 유효한 결제 권한이 있는가 */
@@ -1990,6 +2022,7 @@ export interface components {
         VersionNo: number;
         PasskeyId: number;
         PaymentMethodId: number;
+        MandateId: number;
         /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId})도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
         StepUpToken: string;
         /** @description 재확인 토큰. 패스키가 이미 1개 이상일 때만 필요하다(StepUpToken 과 같은 값). */
@@ -2465,6 +2498,37 @@ export interface operations {
                 };
             };
             /** @description 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getMandateCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandateId: components["parameters"]["MandateId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 권한 증명서 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMandateCertificate"];
+                };
+            };
+            /** @description MANDATE404_1(없거나 남의 권한) · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;

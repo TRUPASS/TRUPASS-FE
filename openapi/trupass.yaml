@@ -408,6 +408,31 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
+  /mandates/{mandateId}:
+    get:
+      tags: [mandates]
+      operationId: getMandateCertificate
+      summary: 권한 증명서 조회 — 내 결제 권한 한 건
+      description: >-
+        결제 확인 화면의 [권한 보기]와 결제 완료 화면의 승인 기록에서 쓴다.
+        폐기 · 만료된 권한도 조회된다(지난 주문의 승인 근거 확인용). status 는 조회 시점 기준이라
+        유효기간(한국 날짜 마지막 날까지)이 지났으면 EXPIRED, 폐기했으면 REVOKED 이고 revokedAt 이 있다.
+        결제 권한 등록 응답과 같은 필드에 signedPayload(서명한 원문)와 passkeyDeviceName 이 더해진다. 서명 값은 내려 주지 않는다.
+      parameters:
+        - $ref: '#/components/parameters/MandateId'
+      responses:
+        '200':
+          description: 권한 증명서
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseMandateCertificate'
+        default:
+          description: 'MANDATE404_1(없거나 남의 권한) · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
   /mandates/signing-options:
     post:
       tags: [mandates]
@@ -879,6 +904,13 @@ components:
         format: int64
     PaymentMethodId:
       name: paymentMethodId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    MandateId:
+      name: mandateId
       in: path
       required: true
       schema:
@@ -1554,6 +1586,30 @@ components:
           type: string
         result:
           $ref: '#/components/schemas/Mandate'
+    MandateCertificate:
+      allOf:
+        - $ref: '#/components/schemas/Mandate'
+        - type: object
+          required: [signedPayload]
+          properties:
+            passkeyDeviceName:
+              type: string
+              nullable: true
+              description: 서명에 쓴 패스키의 기기 이름. 패스키에 이름을 저장하지 않아 지금은 항상 null
+            signedPayload:
+              type: string
+              description: 서명한 권한 내용 원문(정규화한 JSON). 서명 준비 응답의 signedPayload 와 같다
+    ApiResponseMandateCertificate:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/MandateCertificate'
     MandateMe:
       type: object
       required: [registered]
