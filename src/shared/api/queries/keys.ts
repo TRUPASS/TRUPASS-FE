@@ -23,4 +23,6 @@ export const queryKeys = {
   paymentMethods: ['payment-methods'] as const,
   // 지금 유효한 내 결제 권한
   myMandate: ['mandates', 'me'] as const,
+  // 결제 권한 한 건의 권한 증명서. 내 결제 권한의 앞부분이 되지 않게 이름을 따로 둔다
+  mandateCertificate: (mandateId: number) => ['mandate-certificates', mandateId] as const,
 };

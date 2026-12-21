@@ -9,7 +9,7 @@ import { server } from '@/test/server';
 import { ApiError } from '../client';
 import type { Mandate } from '../mandate';
 import { queryKeys } from './keys';
-import { useMyMandate, useSetMyMandate } from './mandates';
+import { useMandateCertificate, useMyMandate, useSetMyMandate } from './mandates';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
 
@@ -145,5 +145,78 @@ describe('등록한 결제 권한 반영 (useSetMyMandate)', () => {
     act(() => void result.current.set(MANDATE));
 
     expect(client.getQueryData(queryKeys.myMandate)).toBeNull();
+  });
+});
+
+describe('권한 증명서 (useMandateCertificate)', () => {
+  const CERTIFICATE = {
+    ...MANDATE,
+    passkeyDeviceName: null,
+    signedPayload: '{"holderName":"여행자"}',
+  };
+
+  function render(mandateId: number | null, enabled?: boolean) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    return renderHook(() => useMandateCertificate(mandateId, { enabled }), { wrapper }).result;
+  }
+
+  const respond = (result: unknown) =>
+    server.use(http.get('*/mandates/:mandateId', () => HttpResponse.json(ok(result))));
+
+  it('권한 증명서를 받는다', async () => {
+    signInMock();
+    const asked: string[] = [];
+    server.use(
+      http.get('*/mandates/:mandateId', ({ params }) => {
+        asked.push(String(params.mandateId));
+        return HttpResponse.json(ok(CERTIFICATE));
+      }),
+    );
+    const result = render(2);
+    await waitFor(() => expect(result.current.data).toEqual(CERTIFICATE));
+    expect(asked).toEqual(['2']);
+  });
+
+  it('기기 이름이 빠져 와도 없는 것으로 본다', async () => {
+    signInMock();
+    // undefined 인 키는 JSON 에서 빠진다
+    respond({ ...CERTIFICATE, passkeyDeviceName: undefined });
+    const result = render(2);
+    await waitFor(() => expect(result.current.data?.passkeyDeviceName).toBeNull());
+  });
+
+  it.each([
+    ['서명한 원문 없음', { ...CERTIFICATE, signedPayload: '' }],
+    ['기기 이름이 글자가 아님', { ...CERTIFICATE, passkeyDeviceName: 3 }],
+    ['권한의 한도 없음', { ...CERTIFICATE, monthlyLimit: null }],
+  ])('응답이 약속한 형식이 아니면 실패로 본다: %s', async (_, result) => {
+    signInMock();
+    respond(result);
+    const hook = render(2);
+    // 형식이 틀린 응답은 한 번 더 물어본 뒤에 실패로 본다
+    await waitFor(() => expect(hook.current.isError).toBe(true), { timeout: 3000 });
+    expect(hook.current.error).toBeInstanceOf(ApiError);
+  });
+
+  it('없는 권한이면 다시 묻지 않고 실패한다 (Mock API)', async () => {
+    signInMock();
+    const result = render(99);
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error).toMatchObject({ status: 404, code: 'MANDATE404_1' });
+  });
+
+  it('번호가 없거나 enabled 가 false 면 묻지 않는다', async () => {
+    signInMock();
+    const asked = vi.fn();
+    server.use(http.get('*/mandates/:mandateId', () => void asked()));
+    const none = render(null);
+    const off = render(2, false);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(none.current.fetchStatus).toBe('idle');
+    expect(off.current.fetchStatus).toBe('idle');
+    expect(asked).not.toHaveBeenCalled();
   });
 });

@@ -3188,3 +3188,20 @@ body[data-stage='done'] .dots.live {
     font-size: 40px;
   }
 }
+
+/* 권한 증명서를 펼치면 줄 아래로 증명서가 이어지므로 줄의 아래 모서리를 둥글리지 않는다 */
+.addon:not(:last-child) {
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+}
+/* 권한 증명서의 서명한 원문: 줄을 나눠 칸 안에 담는다 */
+.cert-raw {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--surface-sub);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--tx-2);
+}

@@ -421,6 +421,55 @@ describe('Mock 내 결제 권한 조회 (GET /mandates/me)', () => {
   });
 });
 
+describe('Mock 권한 증명서 조회 (GET /mandates/{mandateId})', () => {
+  const certificate = async (mandateId: number | string) => {
+    const reply = await call('GET', `/mandates/${mandateId}`);
+    return { ...reply, result: reply.result as Schemas['MandateCertificate'] };
+  };
+
+  it('등록 응답과 같은 필드에 서명한 원문을 더해 준다', async () => {
+    const { paymentMethodId } = ready();
+    const signing = (await prepare(bodyOf(paymentMethodId))).result as Signing;
+    const options = signing.publicKey as unknown as Parameters<typeof fakeAssertion>[0];
+    const body = {
+      signingRequestId: signing.signingRequestId,
+      credential: fakeAssertion(options, 'cred-1'),
+    };
+    const registered = (await register(body)).result as Mandate;
+
+    expect(await certificate(registered.mandateId)).toEqual({
+      outcome: '200 COMMON200',
+      result: { ...registered, passkeyDeviceName: null, signedPayload: signing.signedPayload },
+    });
+  });
+
+  it('폐기했거나 유효기간이 지난 권한도 그때의 상태로 준다', async () => {
+    const { userId, paymentMethodId } = ready();
+    const second = mockDb.addPaymentMethod({ userId }).paymentMethodId;
+    await register(await signed(paymentMethodId));
+    await register(await signed(second));
+    const revoked = (await certificate(1)).result;
+    expect(revoked.status).toBe('REVOKED');
+    expect(revoked.revokedAt).toEqual(expect.any(String));
+
+    mockDb.mandatesOf(userId)[0]!.document.validUntil = '2020-01-01';
+    expect((await certificate(2)).result).toMatchObject({ status: 'EXPIRED', revokedAt: null });
+  });
+
+  it('없거나 남의 권한이면 MANDATE404_1, 로그인하지 않았으면 401', async () => {
+    const { paymentMethodId } = ready();
+    await register(await signed(paymentMethodId));
+    expect((await certificate(2)).outcome).toBe('404 MANDATE404_1');
+    expect((await certificate('abc')).outcome).toBe('404 MANDATE404_1');
+
+    signInMock({ sub: 'other', email: 'other@example.com', name: '다른 사람' });
+    expect((await certificate(1)).outcome).toBe('404 MANDATE404_1');
+
+    session.clear();
+    expect((await certificate(1)).outcome).toBe('401 COMMON401');
+  });
+});
+
 describe('결제 권한 유효기간 (validityOf)', () => {
   /** 한국 시간 2026-12-01 00:30 (UTC 로는 전날이다) */
   const NOW = Date.parse('2026-11-30T15:30:00Z');

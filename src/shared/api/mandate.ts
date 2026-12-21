@@ -176,3 +176,29 @@ export async function getMyMandate(): Promise<Mandate | null> {
   if (!read) throw new ApiError(res.response.status, res.data);
   return read.mandate;
 }
+
+/** 권한 증명서: 결제 권한에 서명한 원문과 서명에 쓴 패스키의 기기 이름이 더해진다. 서명 값은 오지 않는다 */
+export interface MandateCertificate extends Mandate {
+  /** 패스키에 기기 이름을 저장하지 않아 지금은 항상 null */
+  passkeyDeviceName: string | null;
+  /** 서명한 권한 내용 원문(정규화한 JSON). 서명 준비 응답의 signedPayload 와 같다 */
+  signedPayload: string;
+}
+
+function parseCertificate(v: unknown): MandateCertificate | null {
+  const mandate = parseMandate(v);
+  if (!mandate || !isRecord(v)) return null;
+  // 값이 없으면 null 로 온다. 키가 빠져 와도 없는 것으로 본다
+  const { passkeyDeviceName = null, signedPayload } = v;
+  if (passkeyDeviceName !== null && !isText(passkeyDeviceName)) return null;
+  if (!isText(signedPayload)) return null;
+  return { ...mandate, passkeyDeviceName, signedPayload };
+}
+
+/** 내 결제 권한 한 건의 권한 증명서. 폐기 · 만료된 권한도 조회 시점의 상태로 온다 */
+export async function getMandateCertificate(mandateId: number): Promise<MandateCertificate> {
+  const res = await apiClient.GET('/mandates/{mandateId}', { params: { path: { mandateId } } });
+  const certificate = parseCertificate(unwrapResult(res));
+  if (!certificate) throw new ApiError(res.response.status, res.data);
+  return certificate;
+}

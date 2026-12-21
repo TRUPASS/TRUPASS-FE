@@ -602,6 +602,23 @@ export function createHandlers({
       );
     }),
 
+    // 권한 증명서. 폐기 · 만료된 권한도 준다. 없거나 남의 권한이면 MANDATE404_1 (/mandates/me 뒤에 둔다)
+    http.get(api('/mandates/:mandateId'), ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const mandateId = Number(params.mandateId);
+      const mandate = mockDb.mandatesOf(user.userId).find((m) => m.mandateId === mandateId);
+      if (!mandate) return mandateFailure('MANDATE404_1');
+      return json(
+        ok({
+          ...mandateView(mandate, Date.now()),
+          // 패스키에 기기 이름을 저장하지 않아 백엔드도 지금은 항상 null 이다
+          passkeyDeviceName: null,
+          signedPayload: mandate.signedPayload,
+        }),
+      );
+    }),
+
     // 결제 권한 등록. 백엔드처럼 본문 → credential 모양 → 서명 요청 → 유효기간 → 서명 → 카드 순서로 검사한다.
     // 서명 요청은 꺼내는 순간 지우므로 뒤의 검사에서 걸려도 다시 쓸 수 없다. 서명 준비와 같은 로그인 세션인지는 보지 않는다.
     // MANDATE500_1 · MANDATE503_1 은 테스트에서 server.use(...) 로 덮어써서 낸다.
