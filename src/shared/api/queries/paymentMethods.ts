@@ -1,8 +1,9 @@
 // 결제수단(카드) 목록. 등록 · 삭제 뒤에는 받아 둔 목록을 먼저 고치고 다시 불러온다.
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Mandate } from '../mandate';
 import { listPaymentMethods, type PaymentMethod, type PaymentMethodList } from '../paymentMethod';
 import { queryKeys } from './keys';
+import { createMandateOrder } from './mandateOrder';
 import { retryOnce } from './searches';
 
 /** 내 카드 목록(최근 등록 순)과 고객 키. enabled 가 false 면 조회하지 않는다 */
@@ -43,8 +44,8 @@ export function useDropPaymentMethod() {
     );
 }
 
-/** 캐시마다 받아 둔 목록에 마지막으로 반영한 결제 권한 번호 */
-const linkedMandate = new WeakMap<QueryClient, number>();
+/** 받아 둔 목록에 마지막으로 반영한 결제 권한 번호 */
+const noteLinked = createMandateOrder();
 
 /**
  * 결제 권한을 등록한 카드를 '결제 권한에 연결됨'으로 바꾼다. 결제 권한은 하나뿐이라 다른 카드의 연결은 풀린다.
@@ -55,8 +56,7 @@ const linkedMandate = new WeakMap<QueryClient, number>();
 export function useLinkPaymentMethod() {
   const queryClient = useQueryClient();
   return ({ mandateId, paymentMethod }: Pick<Mandate, 'mandateId' | 'paymentMethod'>) => {
-    if (mandateId < (linkedMandate.get(queryClient) ?? 0)) return;
-    linkedMandate.set(queryClient, mandateId);
+    if (!noteLinked(queryClient, mandateId)) return;
     const { paymentMethodId } = paymentMethod;
     queryClient.setQueryData<PaymentMethodList>(queryKeys.paymentMethods, (list) => {
       if (!list?.paymentMethods.some((m) => m.paymentMethodId === paymentMethodId)) return list;
@@ -78,9 +78,9 @@ export function useLinkPaymentMethod() {
 export function useUnlinkPaymentMethod() {
   const queryClient = useQueryClient();
   return ({ mandateId, paymentMethod }: Pick<Mandate, 'mandateId' | 'paymentMethod'>) => {
-    if (mandateId < (linkedMandate.get(queryClient) ?? 0)) return;
+    if (!noteLinked(queryClient, mandateId)) return;
     // 폐기한 권한의 등록 응답이 늦게 와도 다시 연결하지 않게, 이 번호까지는 지나간 것으로 적는다
-    linkedMandate.set(queryClient, mandateId + 1);
+    noteLinked(queryClient, mandateId + 1);
     queryClient.setQueryData<PaymentMethodList>(
       queryKeys.paymentMethods,
       (list) =>

@@ -4,9 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { getResponse, http, HttpResponse } from 'msw';
 import { MemoryRouter } from 'react-router';
 import { mockDb } from '@/mocks/db';
-import { failure } from '@/mocks/fixtures/auth';
+import { failure, ok } from '@/mocks/fixtures/auth';
 import { handlers } from '@/mocks/handlers';
-import type { PaymentMethodList } from '@/shared/api/paymentMethod';
+import type { Mandate } from '@/shared/api/mandate';
+import type { PaymentMethod, PaymentMethodList } from '@/shared/api/paymentMethod';
 import { queryKeys } from '@/shared/api/queries/keys';
 import { usePaymentMethods } from '@/shared/api/queries/paymentMethods';
 import { signInMock } from '@/test/mockSession';
@@ -14,6 +15,42 @@ import { server } from '@/test/server';
 import { MandatePanel } from './MandatePanel';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
+
+const CARD: PaymentMethod = {
+  paymentMethodId: 7,
+  cardCompany: '목업카드',
+  cardType: 'CREDIT',
+  cardLast4: '4821',
+  expiryMonth: null,
+  expiryYear: null,
+  status: 'ACTIVE',
+  linkedToMandate: true,
+  createdAt: '2026-12-20T00:00:00Z',
+};
+
+const MANDATE: Mandate = {
+  mandateId: 1,
+  mandateNo: 'TP-M-26122001',
+  holderName: '여행자',
+  paymentMethod: { paymentMethodId: 7, cardCompany: '목업카드', cardLast4: '4821' },
+  perPaymentLimit: 2_000_000,
+  monthlyLimit: 5_000_000,
+  allowFlight: true,
+  allowStay: true,
+  allowExperience: false,
+  termType: 'ONE_YEAR',
+  validFrom: '2026-12-20',
+  validUntil: '2099-12-20',
+  approvalMode: 'PASSKEY_EVERY_PAYMENT',
+  status: 'ACTIVE',
+  signedAt: '2026-12-20T00:00:00Z',
+  revokedAt: null,
+  monthlyUsedAmount: 0,
+};
+
+/** 폐기 응답 */
+const revokedBody = (mandateId: number) =>
+  ok({ mandateId, status: 'REVOKED', revokedAt: '2026-12-21T00:00:00Z' });
 
 /** 결제수단 관리 화면처럼 카드 목록도 함께 받아 둔다 */
 function Screen({ enabled }: { enabled: boolean }) {
@@ -146,6 +183,82 @@ describe('결제수단 관리의 결제 권한 (MandatePanel)', () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(linked()).toEqual([false]);
     expect(client.getQueryState(queryKeys.paymentMethods)?.status).toBe('success');
+  });
+
+  describe('계정이 바뀔 때', () => {
+    const OTHER = { sub: 'other', email: 'other@example.com', name: '다른 사람' };
+
+    /** 번호가 mandateId 인 권한을 가진 것으로 응답한다. 폐기는 늘 성공한다 */
+    function respondWith(mandateId: number) {
+      const list = (linkedToMandate: boolean) => ({
+        customerKey: `key-${mandateId}`,
+        paymentMethods: [{ ...CARD, linkedToMandate }],
+      });
+      server.use(
+        http.get('*/mandates/me', () =>
+          HttpResponse.json(ok({ registered: true, mandate: { ...MANDATE, mandateId } })),
+        ),
+        http.get('*/payment-methods', () => HttpResponse.json(ok(list(true)))),
+        http.delete('*/mandates/:mandateId', () => HttpResponse.json(revokedBody(mandateId))),
+      );
+    }
+    /** 폐기 뒤의 재조회는 모두 실패한다. 받아 둔 값이 그대로 남는다 */
+    const failRefetch = () =>
+      server.use(
+        http.get('*/mandates/me', () => HttpResponse.error()),
+        http.get('*/payment-methods', () => HttpResponse.error()),
+      );
+
+    it('앞 사람이 번호가 더 큰 권한을 폐기했어도 다음 사람의 카드 연결을 푼다', async () => {
+      signInMock();
+      respondWith(10);
+      const { client, linked } = renderPanel();
+      await waitFor(() => expect(linked()).toEqual([true]));
+      await confirm();
+      expect(await screen.findByText('결제 권한을 폐기했습니다.')).toBeInTheDocument();
+
+      signInMock(OTHER);
+      respondWith(2);
+      await act(() => client.resetQueries());
+      await waitFor(() => expect(linked()).toEqual([true]));
+      await userEvent.click(await askButton());
+      failRefetch();
+      await userEvent.click(screen.getByRole('button', { name: '폐기 확인' }));
+
+      await waitFor(() => expect(linked()).toEqual([false]));
+    });
+
+    it('앞 사람의 폐기 응답이 늦게 와도 다음 사람의 카드 연결을 푸는 데 영향이 없다', async () => {
+      signInMock();
+      respondWith(10);
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      server.use(
+        http.delete(
+          '*/mandates/:mandateId',
+          async () => {
+            await held;
+            return HttpResponse.json(revokedBody(10));
+          },
+          { once: true },
+        ),
+      );
+      const { client, linked } = renderPanel();
+      await waitFor(() => expect(linked()).toEqual([true]));
+      await confirm();
+
+      signInMock(OTHER);
+      respondWith(2);
+      await act(() => client.resetQueries());
+      await waitFor(() => expect(linked()).toEqual([true]));
+      release();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      await userEvent.click(await askButton());
+      failRefetch();
+      await userEvent.click(screen.getByRole('button', { name: '폐기 확인' }));
+
+      await waitFor(() => expect(linked()).toEqual([false]));
+    });
   });
 
   it('물음에서 [취소]하면 그대로 둔다', async () => {

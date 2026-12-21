@@ -12,6 +12,7 @@ import {
   useRefreshPaymentMethods,
   useUnlinkPaymentMethod,
 } from '@/shared/api/queries/paymentMethods';
+import { session } from '@/shared/auth/session';
 import { formatKrw } from '@/shared/lib/format';
 import { Button } from '@/shared/ui/Button';
 import { Icon } from '@/shared/ui/Icon';
@@ -46,7 +47,10 @@ export function MandatePanel({ enabled }: { enabled: boolean }) {
   const revoke = async (target: Mandate) => {
     setRevoking(true);
     setNotice(null);
+    // 응답을 기다리는 사이 다른 사람으로 바뀌었으면 그 사람의 값을 고치지 않는다
+    const owner = session.get()?.user.userId;
     const drop = () => {
+      if (session.get()?.user.userId !== owner) return;
       clearMine(target.mandateId);
       unlink(target);
     };
