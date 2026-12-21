@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router';
+import { Navigate, useLocation, useNavigate } from 'react-router';
 import { routes } from '@/app/routes';
 import { mandateRegisterMessage, mandateSigningMessage } from '@/features/mandate/messages';
 import { MandateRegisterError, signMandate } from '@/features/mandate/register';
@@ -14,6 +14,7 @@ import { UNSUPPORTED_MESSAGE } from '@/features/passkey/messages';
 import { MandateForm } from '@/features/pay/MandateForm';
 import { MandateSide } from '@/features/pay/MandateSide';
 import { PayShell } from '@/features/pay/PayShell';
+import { readSearchKey, searchPaths } from '@/features/search/searchRef';
 import { ApiError } from '@/shared/api/client';
 import { prepareMandateSigning, type MandateSigning } from '@/shared/api/mandate';
 import type { PaymentMethod } from '@/shared/api/paymentMethod';
@@ -72,6 +73,10 @@ function Before({
  */
 export function MandatePage() {
   const navigate = useNavigate();
+  const { search } = useLocation();
+  // 장소 화면에서 검색 번호를 달고 왔으면 결제 확인에도 이어 준다 (검색 인원만큼 탑승객 · 투숙객을 고른다)
+  const searchKey = readSearchKey(new URLSearchParams(search));
+  const checkoutPath = searchKey ? searchPaths.checkout(searchKey) : routes.checkout;
   const signedIn = authMode !== 'off';
   const supported = isPasskeySupported();
   const methods = usePaymentMethods({ enabled: signedIn });
@@ -139,7 +144,7 @@ export function MandatePage() {
       setMyMandate(mandate);
       void refreshMethods();
       void refreshMyMandate();
-      if (here.current) void navigate(routes.checkout);
+      if (here.current) void navigate(checkoutPath);
     } catch (error) {
       setFailure(mandateRegisterMessage(error));
       // 패스키 창을 닫았으면 같은 증명서에 다시 서명할 수 있다
@@ -169,7 +174,7 @@ export function MandatePage() {
       return;
     }
     if (!signedIn) {
-      void navigate(routes.checkout);
+      void navigate(checkoutPath);
       return;
     }
     setPreparing(true);
@@ -186,7 +191,7 @@ export function MandatePage() {
     }
   };
 
-  if (skip) return <Navigate to={routes.checkout} replace />;
+  if (skip) return <Navigate to={checkoutPath} replace />;
   const checking = signedIn && skip === null;
 
   return (

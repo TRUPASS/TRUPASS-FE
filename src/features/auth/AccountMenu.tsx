@@ -41,7 +41,7 @@ function Avatar({ user, name }: { user: SessionUser; name: string }) {
   );
 }
 
-/** 로그인한 사람의 계정 단추와 메뉴(이름 · 이메일 · 결제수단 관리 · 패스키 관리 · 로그아웃). 데스크톱은 계정 단추, 모바일은 메뉴 단추로 연다 */
+/** 로그인한 사람의 계정 단추와 메뉴(이름 · 이메일 · 탑승객 · 투숙객 · 결제수단 관리 · 패스키 관리 · 로그아웃). 데스크톱은 계정 단추, 모바일은 메뉴 단추로 연다 */
 function SignedIn({ user }: { user: SessionUser }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -103,6 +103,17 @@ function SignedIn({ user }: { user: SessionUser }) {
           <span className="t-md w6">{name}</span>
           <span className="t-xs c3">{user.email}</span>
         </div>
+        <button
+          type="button"
+          className="me-it"
+          onClick={() => {
+            setOpen(false);
+            void navigate(routes.travelers);
+          }}
+        >
+          <Icon name="user--multiple" size={16} className="c2" />
+          탑승객 · 투숙객
+        </button>
         <button
           type="button"
           className="me-it"

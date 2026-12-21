@@ -60,6 +60,15 @@ import {
 import { PLACE_SCENARIO_ERRORS, placeRecommendationFor } from './fixtures/places';
 import { TERMS, agreementView, isProfileErrors, readProfile } from './fixtures/profile';
 import {
+  TRAVELER_ERRORS,
+  TRAVELER_LIMIT,
+  rangeError,
+  readPassport,
+  readProfile as readTraveler,
+  travelerView,
+  type TravelerErrorCode,
+} from './fixtures/travelers';
+import {
   combinationOf,
   offersOf,
   parseSearchScenario,
@@ -161,6 +170,18 @@ function signedInUser(request: Request): MockUser | Response {
 function passkeyFailure(code: PasskeyErrorCode): Response {
   const { status, message } = passkeyError(code);
   return json(failure(code, message), status);
+}
+
+/** 여행자 에러 응답 (백엔드 TravelerErrorCode 와 같은 상태 · 문구) */
+function travelerFailure(code: TravelerErrorCode): Response {
+  const { status, message } = TRAVELER_ERRORS[code];
+  return json(failure(code, message), status);
+}
+
+/** 주소의 여행자. 없거나 내 여행자가 아니면 TRAVELER404_1 */
+function ownTraveler(user: MockUser, travelerId: unknown) {
+  const found = mockDb.findTraveler(Number(travelerId));
+  return found && found.userId === user.userId ? found : travelerFailure('TRAVELER404_1');
 }
 
 /** 결제수단 에러 응답 (백엔드 PaymentErrorCode 와 같은 상태 · 문구) */
@@ -368,6 +389,87 @@ export function createHandlers({
     http.get(api('/terms'), ({ request }) => {
       const user = signedInUser(request);
       return user instanceof Response ? user : json(ok(TERMS));
+    }),
+
+    // ── 여행자(탑승객 · 투숙객). 백엔드 TravelerController 와 같은 검사 순서 · 코드 · 문구 ──
+    http.get(api('/travelers'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      return json(
+        ok({
+          maxCount: TRAVELER_LIMIT,
+          travelers: mockDb.travelersOf(user.userId).map(travelerView),
+        }),
+      );
+    }),
+
+    http.post(api('/travelers'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+      const profile = readTraveler(body);
+      const passport = body?.passport == null ? null : readPassport(body.passport, 'passport.');
+      const errors = {
+        ...('errors' in profile ? profile.errors : {}),
+        ...(passport && 'errors' in passport ? passport.errors : {}),
+      };
+      if (Object.keys(errors).length > 0 || !('ok' in profile)) return INVALID_INPUT(errors);
+      const pp = passport && 'ok' in passport ? passport.ok : null;
+      const range = rangeError(profile.ok.birthDate, pp?.expiresOn ?? null);
+      if (range) return travelerFailure(range);
+      const mine = mockDb.travelersOf(user.userId);
+      // 백엔드처럼 인원 한도를 본인 중복보다 먼저 본다
+      if (mine.length >= TRAVELER_LIMIT) return travelerFailure('TRAVELER409_2');
+      if (profile.ok.self && mine.some((t) => t.self)) return travelerFailure('TRAVELER409_1');
+      const added = mockDb.addTraveler({ userId: user.userId, ...profile.ok, passport: pp });
+      return json(created(travelerView(added)), 201);
+    }),
+
+    http.put(api('/travelers/:travelerId'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const found = ownTraveler(user, params.travelerId);
+      if (found instanceof Response) return found;
+      const profile = readTraveler(await request.json().catch(() => null));
+      if ('errors' in profile) return INVALID_INPUT(profile.errors);
+      const range = rangeError(profile.ok.birthDate, null);
+      if (range) return travelerFailure(range);
+      const otherSelf = mockDb
+        .travelersOf(user.userId)
+        .some((t) => t.self && t.travelerId !== found.travelerId);
+      if (profile.ok.self && otherSelf) return travelerFailure('TRAVELER409_1');
+      return json(ok(travelerView(mockDb.updateTraveler(found.travelerId, profile.ok)!)));
+    }),
+
+    http.put(api('/travelers/:travelerId/passport'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const found = ownTraveler(user, params.travelerId);
+      if (found instanceof Response) return found;
+      const passport = readPassport(await request.json().catch(() => null));
+      if ('errors' in passport) return INVALID_INPUT(passport.errors);
+      const range = rangeError(null, passport.ok.expiresOn);
+      if (range) return travelerFailure(range);
+      return json(
+        ok(travelerView(mockDb.updateTraveler(found.travelerId, { passport: passport.ok })!)),
+      );
+    }),
+
+    http.delete(api('/travelers/:travelerId/passport'), ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const found = ownTraveler(user, params.travelerId);
+      if (found instanceof Response) return found;
+      return json(ok(travelerView(mockDb.updateTraveler(found.travelerId, { passport: null })!)));
+    }),
+
+    http.delete(api('/travelers/:travelerId'), ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const found = ownTraveler(user, params.travelerId);
+      if (found instanceof Response) return found;
+      mockDb.deleteTraveler(found.travelerId);
+      return json(ok());
     }),
 
     // ── 패스키 · 재확인(step-up). 코드 · 상태 · 응답 모양은 백엔드 계약과 같다 ──

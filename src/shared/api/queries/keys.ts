@@ -21,6 +21,8 @@ export const queryKeys = {
   me: (userId: number) => ['me', userId] as const,
   // 약관마다 지금 판
   terms: ['terms'] as const,
+  // 내 여행자(탑승객 · 투숙객) 목록과 최대 인원
+  travelers: ['travelers'] as const,
   // 내 패스키 목록
   passkeys: ['passkeys'] as const,
   // 내 결제수단(카드) 목록과 고객 키

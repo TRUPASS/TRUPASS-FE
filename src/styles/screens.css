@@ -3205,3 +3205,9 @@ body[data-stage='done'] .dots.live {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--tx-2);
 }
+
+/* ───────── 탑승객 · 투숙객(여행자) ───────── */
+/* 결제 확인 화면에서 고른 여행자 줄은 선택된 줄 색으로 칠한다 */
+.doc.on {
+  background: var(--brand-tint);
+}

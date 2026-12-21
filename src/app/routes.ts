@@ -17,6 +17,8 @@ export const routes = {
   // 계정: 결제수단(카드) 관리, 패스키 등록 · 관리 (로그인해야 볼 수 있다)
   paymentMethods: '/account/payment-methods',
   passkeys: '/account/passkeys',
+  // 탑승객 · 투숙객(여행자) 관리 (로그인해야 볼 수 있다)
+  travelers: '/account/travelers',
   styleguide: '/styleguide',
   // API 연동 뼈대 (Mock API 로 동작한다)
   chat: '/chat',

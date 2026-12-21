@@ -96,8 +96,12 @@ export function useCancelSearch() {
   });
 }
 
-/** 결과 화면의 요청 표: 이 버전의 문장과 검색에 적용한 조건 */
-export function useSearchVersion(searchId: number, versionNo: number) {
+/** 결과 화면의 요청 표: 이 버전의 문장과 검색에 적용한 조건 (결제 확인 화면은 성인 수를 읽는다) */
+export function useSearchVersion(
+  searchId: number,
+  versionNo: number,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
   return useQuery({
     queryKey: queryKeys.searchVersion(searchId, versionNo),
     queryFn: async () =>
@@ -107,6 +111,7 @@ export function useSearchVersion(searchId: number, versionNo: number) {
           path({ searchId, versionNo }),
         ),
       ),
+    enabled,
     retry: retryOnce,
   });
 }

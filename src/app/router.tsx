@@ -22,6 +22,7 @@ import { SearchingPage } from '@/pages/SearchingPage';
 import { SearchPage } from '@/pages/SearchPage';
 import { SignupPage } from '@/pages/SignupPage';
 import { StyleGuidePage } from '@/pages/StyleGuidePage';
+import { TravelersPage } from '@/pages/TravelersPage';
 import { TripsPage } from '@/pages/TripsPage';
 import { DesignLayout } from './layout/DesignLayout';
 import { forgetScrollOnFreshVisit } from './layout/scrollMemory';
@@ -72,6 +73,14 @@ export const router = createBrowserRouter([
         element: (
           <RequireSession>
             <PasskeysPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.travelers,
+        element: (
+          <RequireSession>
+            <TravelersPage />
           </RequireSession>
         ),
       },

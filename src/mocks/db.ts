@@ -3,6 +3,7 @@ import { seoulDate } from '@/shared/lib/seoulDate';
 import type { MockScenario } from './fixtures/checkout';
 import type { MockPlaces } from './fixtures/places';
 import { nextAgreements, type MockProfile, type ProfileInput } from './fixtures/profile';
+import type { MockTraveler } from './fixtures/travelers';
 import type { MockSearch } from './fixtures/search';
 
 interface MockCheckout {
@@ -288,6 +289,9 @@ const signingRequests = new Map<number, MockSigningRequest>();
 
 // 장소 추천: 검색 한 버전("searchId.versionNo")마다 가장 최근 추천 하나. 탭 메모리에만 둔다
 const places = new Map<string, MockPlaces>();
+/** 여행자 · 여권은 메모리에만 둔다 (저장소에 남기지 않는다) */
+let travelers: MockTraveler[] = [];
+let travelerSeq = 0;
 const placesKey = (searchId: number, versionNo: number) => `${searchId}.${versionNo}`;
 
 export const mockDb = {
@@ -353,6 +357,33 @@ export const mockDb = {
       agreed: ['TERMS_OF_SERVICE', 'PRIVACY_COLLECTION'],
       ...change,
     });
+  },
+  /** 내 여행자: 본인이 맨 앞이고 나머지는 등록 순 (백엔드 findAllByUserIdOrderBySelfDescIdAsc) */
+  travelersOf(userId: number): MockTraveler[] {
+    return travelers
+      .filter((t) => t.userId === userId)
+      .sort((a, b) => Number(b.self) - Number(a.self) || a.travelerId - b.travelerId);
+  },
+  findTraveler(travelerId: number): MockTraveler | undefined {
+    return travelers.find((t) => t.travelerId === travelerId);
+  },
+  addTraveler(
+    traveler: Omit<MockTraveler, 'travelerId' | 'createdAt' | 'updatedAt'>,
+  ): MockTraveler {
+    const now = new Date().toISOString();
+    travelerSeq += 1;
+    const added = { ...traveler, travelerId: travelerSeq, createdAt: now, updatedAt: now };
+    travelers.push(added);
+    return added;
+  },
+  updateTraveler(travelerId: number, change: Partial<MockTraveler>): MockTraveler | undefined {
+    const found = travelers.find((t) => t.travelerId === travelerId);
+    if (!found) return undefined;
+    Object.assign(found, change, { updatedAt: new Date().toISOString() });
+    return found;
+  },
+  deleteTraveler(travelerId: number) {
+    travelers = travelers.filter((t) => t.travelerId !== travelerId);
   },
   /** 테스트 · 개발용: 약관 동의를 이전 판으로 바꿔 둔다 (재동의가 필요한 상태를 만든다) */
   setAgreementVersion(userId: number, type: keyof MockProfile['agreements'], version: string) {
@@ -646,6 +677,8 @@ export function resetMockDb() {
   users = null;
   searches = null;
   places.clear();
+  travelers = [];
+  travelerSeq = 0;
   passkeys = null;
   passkeySeq = null;
   paymentMethods = null;
