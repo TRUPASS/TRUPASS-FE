@@ -185,6 +185,70 @@ describe('결제수단 관리의 결제 권한 (MandatePanel)', () => {
     expect(client.getQueryState(queryKeys.paymentMethods)?.status).toBe('success');
   });
 
+  it.each([
+    ['같은 카드면 연결을 그대로 둔다', 7, [true, false]],
+    ['다른 카드면 폐기한 권한의 카드만 푼다', 8, [false, true]],
+  ])(
+    '폐기 응답을 기다리는 사이 새로 등록한 권한을 조회로 받았을 때: %s',
+    async (_, newCardId, expected) => {
+      signInMock();
+      const respond = (mandateId: number, paymentMethodId: number) =>
+        server.use(
+          http.get('*/mandates/me', () =>
+            HttpResponse.json(
+              ok({
+                registered: true,
+                mandate: {
+                  ...MANDATE,
+                  mandateId,
+                  paymentMethod: { ...MANDATE.paymentMethod, paymentMethodId },
+                },
+              }),
+            ),
+          ),
+          http.get('*/payment-methods', () =>
+            HttpResponse.json(
+              ok({
+                customerKey: 'key',
+                paymentMethods: [7, 8].map((id) => ({
+                  ...CARD,
+                  paymentMethodId: id,
+                  linkedToMandate: id === paymentMethodId,
+                })),
+              }),
+            ),
+          ),
+        );
+      respond(1, 7);
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      server.use(
+        http.delete('*/mandates/:mandateId', async () => {
+          await held;
+          return HttpResponse.json(revokedBody(1));
+        }),
+      );
+      const { client, linked } = renderPanel();
+      await waitFor(() => expect(linked()).toEqual([true, false]));
+      await confirm();
+
+      // 다른 탭에서 새 권한(2)을 등록했고, 이 탭이 조회로 받았다
+      respond(2, newCardId);
+      await act(() => client.refetchQueries());
+      expect(client.getQueryData<Mandate>(queryKeys.myMandate)?.mandateId).toBe(2);
+      // 폐기 뒤의 재조회가 실패하면 받아 둔 값이 그대로 남는다
+      server.use(
+        http.get('*/mandates/me', () => HttpResponse.error()),
+        http.get('*/payment-methods', () => HttpResponse.error()),
+      );
+      release();
+
+      expect(await screen.findByText('결제 권한을 폐기했습니다.')).toBeInTheDocument();
+      expect(client.getQueryData<Mandate>(queryKeys.myMandate)?.mandateId).toBe(2);
+      expect(linked()).toEqual(expected);
+    },
+  );
+
   describe('계정이 바뀔 때', () => {
     const OTHER = { sub: 'other', email: 'other@example.com', name: '다른 사람' };
 

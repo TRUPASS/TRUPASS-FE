@@ -73,7 +73,7 @@ export function useLinkPaymentMethod() {
 
 /**
  * 결제 권한을 폐기해 그 카드의 연결을 푼다. 목록을 다시 불러오지 못해도 카드를 삭제할 수 있게 보인다.
- * 그사이 새로 등록한 권한을 이미 반영했으면 고치지 않는다.
+ * 그사이 새로 등록한 권한을 이미 반영했거나, 조회로 받은 새 권한이 같은 카드를 쓰면 고치지 않는다.
  */
 export function useUnlinkPaymentMethod() {
   const queryClient = useQueryClient();
@@ -81,6 +81,14 @@ export function useUnlinkPaymentMethod() {
     if (!noteLinked(queryClient, mandateId)) return;
     // 폐기한 권한의 등록 응답이 늦게 와도 다시 연결하지 않게, 이 번호까지는 지나간 것으로 적는다
     noteLinked(queryClient, mandateId + 1);
+    const current = queryClient.getQueryData<Mandate | null>(queryKeys.myMandate);
+    if (
+      current &&
+      current.mandateId > mandateId &&
+      current.paymentMethod.paymentMethodId === paymentMethod.paymentMethodId
+    ) {
+      return;
+    }
     queryClient.setQueryData<PaymentMethodList>(
       queryKeys.paymentMethods,
       (list) =>
