@@ -421,6 +421,64 @@ describe('Mock 내 결제 권한 조회 (GET /mandates/me)', () => {
   });
 });
 
+describe('Mock 결제 권한 폐기 (DELETE /mandates/{mandateId})', () => {
+  const revoke = (mandateId: number | string) => call('DELETE', `/mandates/${mandateId}`);
+
+  it('폐기하면 REVOKED 와 폐기 시각을 주고, 내 결제 권한과 카드 연결에서 빠진다', async () => {
+    const { paymentMethodId } = ready();
+    await register(await signed(paymentMethodId));
+    expect(await links()).toEqual({ [paymentMethodId]: true });
+
+    const reply = await revoke(1);
+
+    expect(reply.outcome).toBe('200 COMMON200');
+    expect(reply.result).toEqual({
+      mandateId: 1,
+      status: 'REVOKED',
+      revokedAt: expect.any(String),
+    });
+    expect((await call('GET', '/mandates/me')).result).toEqual({
+      registered: false,
+      mandate: null,
+    });
+    expect(await links()).toEqual({ [paymentMethodId]: false });
+    // 폐기한 권한도 증명서로는 볼 수 있다
+    const certificate = (await call('GET', '/mandates/1')).result as Schemas['MandateCertificate'];
+    expect(certificate).toMatchObject({
+      status: 'REVOKED',
+      revokedAt: (reply.result as Schemas['MandateRevoked']).revokedAt,
+    });
+  });
+
+  it('이미 폐기했거나 유효기간이 지났으면 MANDATE409_1', async () => {
+    const { userId, paymentMethodId } = ready();
+    await register(await signed(paymentMethodId));
+    await revoke(1);
+    expect((await revoke(1)).outcome).toBe('409 MANDATE409_1');
+
+    await register(await signed(paymentMethodId));
+    // 폐기하기 직전에 저장소에서 다시 읽으므로 저장소의 유효기간을 고친다
+    const stored = JSON.parse(localStorage.getItem('tp.mock.mandates')!) as MockMandate[];
+    stored[1]!.document.validUntil = '2020-01-01';
+    localStorage.setItem('tp.mock.mandates', JSON.stringify(stored));
+    expect((await revoke(2)).outcome).toBe('409 MANDATE409_1');
+    expect(mockDb.mandatesOf(userId)[0]).toMatchObject({ mandateId: 2, status: 'ACTIVE' });
+  });
+
+  it('없거나 남의 권한이면 MANDATE404_1, 로그인하지 않았으면 401', async () => {
+    const { paymentMethodId } = ready();
+    await register(await signed(paymentMethodId));
+    expect((await revoke(2)).outcome).toBe('404 MANDATE404_1');
+    expect((await revoke('abc')).outcome).toBe('404 MANDATE404_1');
+
+    signInMock({ sub: 'other', email: 'other@example.com', name: '다른 사람' });
+    expect((await revoke(1)).outcome).toBe('404 MANDATE404_1');
+
+    session.clear();
+    expect((await revoke(1)).outcome).toBe('401 COMMON401');
+  });
+});
+
 describe('Mock 권한 증명서 조회 (GET /mandates/{mandateId})', () => {
   const certificate = async (mandateId: number | string) => {
     const reply = await call('GET', `/mandates/${mandateId}`);

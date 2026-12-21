@@ -37,8 +37,7 @@ export function cardRegisterMessage(error: unknown): string {
 // 삭제가 거절됐을 때 보여 줄 말. 결제사 오류면 카드는 그대로 남아 있다
 const REMOVE_BY_CODE: Record<string, string> = {
   PAYMENT404_2: '이미 삭제된 카드입니다.',
-  PAYMENT409_1:
-    '결제 권한에 연결된 카드는 삭제할 수 없습니다. 결제 권한을 먼저 폐기하거나 다른 카드로 결제 권한을 다시 등록해 주세요.',
+  PAYMENT409_1: '결제 권한에 연결된 카드는 삭제할 수 없습니다. 결제 권한을 먼저 폐기해 주세요.',
   PAYMENT502_1:
     '결제사 서버에 오류가 발생해 카드를 삭제하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
   PAYMENT504_1: '결제사 응답 시간이 초과돼 카드를 삭제하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',

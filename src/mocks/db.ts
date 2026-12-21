@@ -567,6 +567,25 @@ export const mockDb = {
     saveMandates(list);
     return added;
   },
+  /**
+   * 내 결제 권한을 폐기한다. 없거나 남의 권한이면 'NOT_FOUND', 이미 폐기했거나 유효기간이 지났으면 'CLOSED'.
+   * 카드 연결은 ACTIVE 권한을 보고 정하므로 저절로 풀린다
+   */
+  revokeMandate(
+    userId: number,
+    mandateId: number,
+    now: number,
+  ): MockMandate | 'NOT_FOUND' | 'CLOSED' {
+    // 다른 탭이 그사이 등록 · 폐기했을 수 있어 저장소에서 다시 읽는다
+    const list = latestMandates();
+    const target = list.find((m) => m.mandateId === mandateId && m.userId === userId);
+    if (!target) return 'NOT_FOUND';
+    if (target.status !== 'ACTIVE' || target.document.validUntil < seoulDate(now)) return 'CLOSED';
+    target.status = 'REVOKED';
+    target.revokedAt = new Date(now).toISOString();
+    saveMandates(list);
+    return target;
+  },
   /** 이미 쓴(폐기된) refresh token 인가 */
   refreshTokenUsed(token: string): boolean {
     return usedRefreshTokens.has(token);

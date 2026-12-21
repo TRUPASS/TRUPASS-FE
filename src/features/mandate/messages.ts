@@ -76,3 +76,23 @@ export function mandateCertificateMessage(error: unknown): string {
   // 성공 응답인데 내용을 읽지 못했거나, 그 밖의 서버 에러 · 연결 실패
   return CERTIFICATE_FAILED;
 }
+
+const REVOKE_BY_CODE: Record<string, string> = {
+  MANDATE404_1: '결제 권한을 찾을 수 없습니다. 결제 권한을 다시 확인해 주세요.',
+  MANDATE409_1: '이미 폐기되거나 만료된 결제 권한입니다.',
+};
+
+/** 폐기 요청은 보냈지만 결과를 받지 못했을 때. 결제 권한이 폐기됐을 수도 있다 */
+const UNKNOWN_REVOCATION =
+  '결제 권한이 폐기됐는지 확인하지 못했습니다. 결제 권한을 확인하고, 남아 있으면 다시 폐기해 주세요.';
+
+/** 결제 권한 폐기(revokeMandate)가 실패했을 때 화면에 보여 줄 문장 */
+export function mandateRevokeMessage(error: unknown): string {
+  // 응답이 오지 않았거나, 성공 응답인데 내용을 읽지 못했다
+  if (!(error instanceof ApiError) || error.status < 400) return UNKNOWN_REVOCATION;
+  return (
+    (error.code && REVOKE_BY_CODE[error.code]) ||
+    error.serverMessage ||
+    `결제 권한을 폐기하지 못했습니다 (오류 ${error.status}). 잠시 뒤 다시 시도해 주세요.`
+  );
+}

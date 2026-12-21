@@ -302,7 +302,11 @@ export interface paths {
         get: operations["getMandateCertificate"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * 결제 권한 폐기
+         * @description 내 결제 권한을 폐기한다(status 를 REVOKED 로 바꾸고 revokedAt 기록). 폐기하면 카드와의 연결도 풀려 그 카드를 삭제할 수 있다. 폐기한 뒤에는 새로 서명해 등록해야 결제할 수 있고, 이미 승인돼 진행 중인 결제에는 영향을 주지 않는다. 권한을 줄이는 동작이라 패스키 재확인(X-Step-Up-Token)은 받지 않는다.
+         */
+        delete: operations["revokeMandate"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1060,6 +1064,23 @@ export interface components {
             passkeyDeviceName?: string | null;
             /** @description 서명한 권한 내용 원문(정규화한 JSON). 서명 준비 응답의 signedPayload 와 같다 */
             signedPayload: string;
+        };
+        MandateRevoked: {
+            /** Format: int64 */
+            mandateId: number;
+            /** @description 폐기한 뒤의 상태. 항상 REVOKED */
+            status: components["schemas"]["MandateStatus"];
+            /**
+             * Format: date-time
+             * @description 폐기 시각
+             */
+            revokedAt: string;
+        };
+        ApiResponseMandateRevoked: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["MandateRevoked"];
         };
         ApiResponseMandateCertificate: {
             isSuccess?: boolean;
@@ -2529,6 +2550,37 @@ export interface operations {
                 };
             };
             /** @description MANDATE404_1(없거나 남의 권한) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    revokeMandate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandateId: components["parameters"]["MandateId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 폐기했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMandateRevoked"];
+                };
+            };
+            /** @description MANDATE404_1(없거나 남의 권한) · MANDATE409_1(이미 폐기했거나 유효기간이 지남) · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;
