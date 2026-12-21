@@ -1,4 +1,4 @@
-// 내 결제 권한. 등록한 뒤에는 받아 둔 값을 먼저 고치고 다시 불러온다.
+// 내 결제 권한. 등록 · 폐기한 뒤에는 받아 둔 값을 먼저 고치고 다시 불러온다.
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { getMandateCertificate, getMyMandate, type Mandate } from '../mandate';
 import { queryKeys } from './keys';
@@ -47,6 +47,23 @@ export function useSetMyMandate() {
   };
 }
 
+/**
+ * 폐기한 결제 권한을 내 결제 권한에서 뺀다. 다시 불러오지 못해도 폐기한 권한이 남아 보이지 않게 한다.
+ * 그사이 새로 등록한 권한은 그대로 둔다.
+ */
+export function useClearMyMandate() {
+  const queryClient = useQueryClient();
+  return (mandateId: number) => {
+    // 폐기한 권한의 등록 응답이 늦게 와도 되살리지 않게, 이 번호까지는 지나간 것으로 적는다
+    noteMandate(queryClient, mandateId + 1);
+    queryClient.setQueryData<Mandate | null>(queryKeys.myMandate, (current) =>
+      current?.mandateId === mandateId ? null : current,
+    );
+    // 받아 둔 증명서의 상태(유효)도 낡았다
+    void queryClient.invalidateQueries({ queryKey: queryKeys.mandateCertificate(mandateId) });
+  };
+}
+
 /** 결제 권한 한 건의 권한 증명서. mandateId 가 null 이거나 enabled 가 false 면 조회하지 않는다 */
 export function useMandateCertificate(
   mandateId: number | null,
@@ -60,7 +77,7 @@ export function useMandateCertificate(
   });
 }
 
-/** 등록 뒤에 내 결제 권한을 다시 불러오게 한다 */
+/** 등록 · 폐기 뒤에 내 결제 권한을 다시 불러오게 한다 */
 export function useRefreshMyMandate() {
   const queryClient = useQueryClient();
   return () => queryClient.invalidateQueries({ queryKey: queryKeys.myMandate });

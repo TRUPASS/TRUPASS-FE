@@ -7,9 +7,16 @@ import { ok } from '@/mocks/fixtures/auth';
 import { signInMock } from '@/test/mockSession';
 import { server } from '@/test/server';
 import { ApiError } from '../client';
-import type { Mandate } from '../mandate';
+import { revokeMandate, type Mandate } from '../mandate';
+import type { PaymentMethodList } from '../paymentMethod';
 import { queryKeys } from './keys';
-import { useMandateCertificate, useMyMandate, useSetMyMandate } from './mandates';
+import {
+  useClearMyMandate,
+  useMandateCertificate,
+  useMyMandate,
+  useSetMyMandate,
+} from './mandates';
+import { useLinkPaymentMethod, useUnlinkPaymentMethod } from './paymentMethods';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
 
@@ -218,5 +225,109 @@ describe('권한 증명서 (useMandateCertificate)', () => {
     expect(none.current.fetchStatus).toBe('idle');
     expect(off.current.fetchStatus).toBe('idle');
     expect(asked).not.toHaveBeenCalled();
+  });
+});
+
+describe('결제 권한 폐기 요청 (revokeMandate)', () => {
+  const REVOKED = { mandateId: 2, status: 'REVOKED', revokedAt: '2026-12-21T00:00:00Z' };
+  const respond = (result: unknown) =>
+    server.use(http.delete('*/mandates/:mandateId', () => HttpResponse.json(ok(result))));
+
+  it('폐기하고 폐기 시각을 받는다', async () => {
+    signInMock();
+    respond(REVOKED);
+    await expect(revokeMandate(2)).resolves.toEqual({ revokedAt: REVOKED.revokedAt });
+  });
+
+  it('없는 권한이면 서버의 에러 코드로 실패한다 (Mock API)', async () => {
+    signInMock();
+    await expect(revokeMandate(99)).rejects.toMatchObject({ status: 404, code: 'MANDATE404_1' });
+  });
+
+  it.each([
+    ['result 없음', undefined],
+    ['다른 권한', { ...REVOKED, mandateId: 3 }],
+    ['폐기되지 않음', { ...REVOKED, status: 'ACTIVE' }],
+    ['폐기 시각 없음', { ...REVOKED, revokedAt: null }],
+  ])('응답이 약속한 형식이 아니면 실패로 본다: %s', async (_, result) => {
+    signInMock();
+    respond(result);
+    await expect(revokeMandate(2)).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('폐기한 결제 권한 반영 (useClearMyMandate · useUnlinkPaymentMethod)', () => {
+  const LATER: Mandate = {
+    ...MANDATE,
+    mandateId: 3,
+    paymentMethod: { ...MANDATE.paymentMethod, paymentMethodId: 8 },
+  };
+
+  /** 카드 두 장(7, 8)과 이 결제 권한을 받아 둔 화면 */
+  function setup(mandate: Mandate) {
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(
+      () => ({
+        set: useSetMyMandate(),
+        link: useLinkPaymentMethod(),
+        clear: useClearMyMandate(),
+        unlink: useUnlinkPaymentMethod(),
+      }),
+      { wrapper },
+    );
+    client.setQueryData(queryKeys.paymentMethods, {
+      customerKey: 'cus',
+      paymentMethods: [7, 8].map((paymentMethodId) => ({
+        paymentMethodId,
+        linkedToMandate: false,
+      })),
+    });
+    const register = (m: Mandate) => {
+      result.current.set(m);
+      result.current.link(m);
+    };
+    const revoke = (m: Mandate) => {
+      result.current.clear(m.mandateId);
+      result.current.unlink(m);
+    };
+    const now = () => ({
+      mine: client.getQueryData<Mandate | null>(queryKeys.myMandate)?.mandateId ?? null,
+      linked: client
+        .getQueryData<PaymentMethodList>(queryKeys.paymentMethods)
+        ?.paymentMethods.filter((m) => m.linkedToMandate)
+        .map((m) => m.paymentMethodId),
+    });
+    register(mandate);
+    return { client, register, revoke, now };
+  }
+
+  it('내 결제 권한에서 빼고 카드 연결을 풀며, 받아 둔 증명서는 다시 받게 한다', () => {
+    const { client, revoke, now } = setup(MANDATE);
+    client.setQueryData(queryKeys.mandateCertificate(2), { status: 'ACTIVE' });
+    expect(now()).toEqual({ mine: 2, linked: [7] });
+
+    revoke(MANDATE);
+
+    expect(now()).toEqual({ mine: null, linked: [] });
+    expect(client.getQueryState(queryKeys.mandateCertificate(2))?.isInvalidated).toBe(true);
+  });
+
+  it('폐기한 권한의 등록 응답이 늦게 와도 되살리지 않고, 새로 등록한 권한은 반영한다', () => {
+    const { register, revoke, now } = setup(MANDATE);
+    revoke(MANDATE);
+    register(MANDATE);
+    expect(now()).toEqual({ mine: null, linked: [] });
+
+    register(LATER);
+    expect(now()).toEqual({ mine: 3, linked: [8] });
+  });
+
+  it('그사이 새로 등록한 권한은 건드리지 않는다', () => {
+    const { revoke, now } = setup(LATER);
+    revoke(MANDATE);
+    expect(now()).toEqual({ mine: 3, linked: [8] });
   });
 });

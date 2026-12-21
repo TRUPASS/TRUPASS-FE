@@ -202,3 +202,16 @@ export async function getMandateCertificate(mandateId: number): Promise<MandateC
   if (!certificate) throw new ApiError(res.response.status, res.data);
   return certificate;
 }
+
+/** 내 결제 권한을 폐기하고 폐기 시각을 받는다. 패스키 재확인은 필요 없다. 폐기하면 카드 연결도 풀린다 */
+export async function revokeMandate(mandateId: number): Promise<{ revokedAt: string }> {
+  const res = await apiClient.DELETE('/mandates/{mandateId}', { params: { path: { mandateId } } });
+  const result: unknown = unwrapResult(res);
+  const done =
+    isRecord(result) &&
+    result.mandateId === mandateId &&
+    result.status === 'REVOKED' &&
+    isTime(result.revokedAt);
+  if (!done) throw new ApiError(res.response.status, res.data);
+  return { revokedAt: result.revokedAt as string };
+}
