@@ -22,12 +22,16 @@ export function useTravelers({ enabled = true }: { enabled?: boolean } = {}) {
 /**
  * 저장 · 삭제 응답으로 받아 둔 목록을 고친다. 요청을 시작한 사람(owner)이 지금 로그인한 사람이 아니면 고치지 않는다
  * (그사이 로그아웃 · 다른 계정 로그인이면 앞 사람의 여행자가 다음 사람의 목록에 들어가지 않게).
+ * 고치기 전에 진행 중인 목록 조회를 멈춘다: 먼저 보낸 조회가 늦게 와서 고친 목록을 예전 값(지운 여행자 포함)으로 덮지 않게 한다.
  */
 export function useEditTravelers() {
   const client = useQueryClient();
   const write = useCallback(
-    (owner: number | undefined, edit: (list: Traveler[]) => Traveler[]) => {
+    async (owner: number | undefined, edit: (list: Traveler[]) => Traveler[]) => {
       if (owner === undefined || session.get()?.user.userId !== owner) return;
+      await client.cancelQueries({ queryKey: queryKeys.travelers });
+      // 멈추기를 기다리는 사이 계정이 바뀌었을 수 있다
+      if (session.get()?.user.userId !== owner) return;
       client.setQueryData<TravelerList>(queryKeys.travelers, (prev) =>
         prev ? { ...prev, travelers: edit(prev.travelers).sort(byListOrder) } : prev,
       );

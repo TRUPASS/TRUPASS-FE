@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { searchPaths } from '@/features/search/searchRef';
 import { passportLine, travelerFacts, travelerName } from '@/features/travelers/form';
 import { TravelerManager } from '@/features/travelers/TravelerManager';
 import type { SearchKey } from '@/shared/api/queries/searches';
@@ -61,6 +62,12 @@ function ChooseTravelers({ searchKey }: { searchKey: SearchKey | null }) {
 
   // 검색 번호가 있으면 그 검색의 성인 수, 없으면(예시 화면) 예시의 인원
   const need = searchKey ? (version.data?.adultCount ?? null) : SAMPLE_ADULTS;
+  // 인원을 알 수 없다: 조회가 실패했거나, 받은 검색에 성인 수가 없다(문장 해석 전 등)
+  const needUnknown =
+    searchKey !== null &&
+    need === null &&
+    !version.isFetching &&
+    (version.isError || version.isSuccess);
   const travelers = query.data?.travelers ?? [];
   // 그사이 지워진 여행자는 빼고, 인원보다 많이 고른 것은 앞에서부터 인원만큼만 쓴다
   const picked = (chosen ?? firstPick(travelers))
@@ -80,14 +87,37 @@ function ChooseTravelers({ searchKey }: { searchKey: SearchKey | null }) {
             탑승객 · 투숙객
           </h2>
           <span className="t-sm c3 num">
-            {need === null ? '인원 확인 중' : `성인 ${need}명 · ${picked.length}명 고름`}
+            {need !== null
+              ? `성인 ${need}명 · ${picked.length}명 고름`
+              : needUnknown
+                ? '인원 확인 못 함'
+                : '인원 확인 중'}
           </span>
         </div>
         <Button kind="txt" size="sm" disabled={need === null} onClick={() => setOpen(true)}>
           고르기 · 수정
         </Button>
       </div>
-      {query.isPending && (
+      {needUnknown && searchKey && (
+        <div className="pnl-b g8" role="alert">
+          <p className="t-md">
+            {version.isError
+              ? '검색 인원을 불러오지 못했습니다.'
+              : '이 검색의 인원을 알 수 없습니다. 검색 결과를 다시 확인해 주세요.'}
+          </p>
+          <div className="row g8">
+            {version.isError && (
+              <Button icon="renew" onClick={() => void version.refetch()}>
+                다시 시도
+              </Button>
+            )}
+            <Button kind="txt" to={searchPaths.results(searchKey)}>
+              검색 결과로
+            </Button>
+          </div>
+        </div>
+      )}
+      {query.isLoading && (
         <div className="pnl-b">
           <div className="row g8" role="status">
             <Spinner />

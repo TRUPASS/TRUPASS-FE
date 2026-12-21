@@ -101,8 +101,14 @@ export const draftOf = (t: Traveler): TravelerDraft => ({
   nationality: t.nationality,
 });
 
-/** 여권 칸을 하나라도 적었는가 (등록할 때 여권은 선택이다) */
-export const passportTouched = (p: PassportDraft) => strip(p.number) !== '' || p.expiresOn !== '';
+/**
+ * 여권 칸을 하나라도 바꿨는가. 번호 · 만료일을 적었거나 발급 국가를 처음 값(initialCountry)에서 바꿨으면 그렇다.
+ * 바꿨으면 여권 전체(번호 · 만료일 · 발급 국가)를 확인하고 보낸다. 아무것도 바꾸지 않았으면 보내지 않는다(등록할 때 여권은 선택이다)
+ */
+export const passportTouched = (p: PassportDraft, initialCountry: string = DEFAULT_COUNTRY) =>
+  strip(p.number) !== '' ||
+  p.expiresOn !== '' ||
+  normalizeCode(p.issuingCountry) !== initialCountry;
 
 function englishNameError(value: string, label: '성' | '이름'): string | undefined {
   const name = normalizeEnglishName(value);

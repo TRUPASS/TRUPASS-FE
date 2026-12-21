@@ -155,7 +155,7 @@ export function TravelerManager({ pick }: { pick?: TravelerPick }) {
     setNotice(null);
     try {
       await deleteTraveler(traveler.travelerId);
-      cache.drop(owner, traveler.travelerId);
+      await cache.drop(owner, traveler.travelerId);
       if (pick?.chosen.includes(traveler.travelerId)) {
         pick.onChange(pick.chosen.filter((id) => id !== traveler.travelerId));
       }
@@ -213,7 +213,7 @@ export function TravelerManager({ pick }: { pick?: TravelerPick }) {
           </Note>
         </div>
       )}
-      {query.isPending && (
+      {query.isLoading && (
         <div className="pnl-b">
           <div className="row g8" role="status">
             <Spinner />

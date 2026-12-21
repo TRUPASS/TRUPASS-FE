@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import {
   createTraveler,
   deletePassport,
@@ -58,11 +59,13 @@ function CountrySelect({
   id,
   value,
   invalid,
+  disabled,
   onChange,
 }: {
   id: string;
   value: string;
   invalid: boolean;
+  disabled: boolean;
   onChange: (code: string) => void;
 }) {
   return (
@@ -70,6 +73,7 @@ function CountrySelect({
       <select
         id={id}
         value={value}
+        disabled={disabled}
         aria-describedby={`${id}-h`}
         aria-invalid={invalid || undefined}
         onChange={(e) => onChange(e.target.value)}
@@ -114,9 +118,13 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
   const [draft, setDraft] = useState<TravelerDraft>(() =>
     traveler ? draftOf(traveler) : emptyTraveler(!selfTaken),
   );
+  // 발급 국가 칸의 처음 값: 등록한 여권이 있으면 그 나라, 없으면 기본값. 이 값에서 바꾸면 여권을 고친 것으로 본다
+  const [initialCountry] = useState(
+    () => traveler?.passport?.issuingCountry ?? emptyPassport().issuingCountry,
+  );
   const [passport, setPassport] = useState<PassportDraft>(() => ({
     ...emptyPassport(),
-    ...(traveler?.passport ? { issuingCountry: traveler.passport.issuingCountry } : {}),
+    issuingCountry: initialCountry,
   }));
   /** 지금 서버에 있는 여권 (여권을 지우거나 바꾸면 바뀐다) */
   const [current, setCurrent] = useState(traveler?.passport ?? null);
@@ -156,13 +164,15 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
     }
     setErrors(failure.fields);
     if (failure.message) setMessage({ tone: 'warn', text: failure.message });
+    // 잠금을 먼저 풀어 그린다: 잠긴 칸에는 커서를 옮길 수 없다
+    flushSync(() => setBusy(null));
     focusFirst(failure.fields);
   };
 
   const save = async () => {
     if (busy) return;
     setMessage(null);
-    const touched = passportTouched(passport);
+    const touched = passportTouched(passport, initialCountry);
     const now = seoulDate(Date.now());
     const found = {
       ...checkTraveler(draft, now),
@@ -184,7 +194,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
           fail(error);
           return;
         }
-        cache.put(owner, created);
+        await cache.put(owner, created);
         onDone(created);
         return;
       }
@@ -199,7 +209,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
           fail(error);
           return;
         }
-        cache.put(owner, saved);
+        await cache.put(owner, saved);
       }
       if (touched) {
         try {
@@ -214,7 +224,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
           }
           return;
         }
-        cache.put(owner, saved);
+        await cache.put(owner, saved);
       }
       onDone(saved);
     } finally {
@@ -229,7 +239,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
     setMessage(null);
     try {
       const saved = await deletePassport(traveler.travelerId);
-      cache.put(owner, saved);
+      await cache.put(owner, saved);
       setCurrent(saved.passport);
       setAskDrop(false);
       setMessage({ tone: 'ok', text: '여권 정보를 지웠습니다.' });
@@ -241,6 +251,8 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
     }
   };
 
+  // 저장 · 여권 지우기 중에는 칸을 모두 잠근다: 보낸 값과 화면의 값이 달라지지 않게 한다
+  const locked = busy !== null;
   const err = (f: TravelerField) => errors[f];
   const invalid = (f: TravelerField) => (errors[f] ? true : undefined);
   const section = (title: string, children: ReactNode, opt?: ReactNode) => (
@@ -281,6 +293,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
             <Checkbox
               id={FIELD_ID.self}
               checked={draft.self}
+              disabled={locked}
               aria-invalid={invalid('self')}
               aria-describedby="tv-self-h"
               onChange={(e) => change({ self: e.target.checked }, ['self'])}
@@ -307,6 +320,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
           >
             <Input
               id={FIELD_ID.nameKo}
+              disabled={locked}
               value={draft.nameKo}
               maxLength={NAME_KO_MAX}
               autoComplete="off"
@@ -324,6 +338,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
             >
               <Input
                 id={FIELD_ID.familyName}
+                disabled={locked}
                 value={draft.familyName}
                 maxLength={NAME_MAX}
                 autoComplete="off"
@@ -342,6 +357,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
             >
               <Input
                 id={FIELD_ID.givenName}
+                disabled={locked}
                 value={draft.givenName}
                 maxLength={NAME_MAX}
                 autoComplete="off"
@@ -362,6 +378,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
             >
               <Input
                 id={FIELD_ID.birthDate}
+                disabled={locked}
                 type="date"
                 min={BIRTH_MIN}
                 max={today}
@@ -379,6 +396,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
             >
               <CountrySelect
                 id={FIELD_ID.nationality}
+                disabled={locked}
                 value={draft.nationality}
                 invalid={Boolean(err('nationality'))}
                 onChange={(nationality) => change({ nationality }, ['nationality'])}
@@ -393,6 +411,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
                   id={`tv-gender-${g}`}
                   name="tv-gender"
                   checked={draft.gender === g}
+                  disabled={locked}
                   onChange={() => change({ gender: g }, ['gender'])}
                 >
                   {g === 'FEMALE' ? '여성' : '남성'}
@@ -463,6 +482,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
             >
               <Input
                 id={FIELD_ID['passport.number']}
+                disabled={locked}
                 value={passport.number}
                 maxLength={20}
                 autoComplete="off"
@@ -482,6 +502,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
             >
               <Input
                 id={FIELD_ID['passport.expiresOn']}
+                disabled={locked}
                 type="date"
                 min={today}
                 value={passport.expiresOn}
@@ -501,6 +522,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
           >
             <CountrySelect
               id={FIELD_ID['passport.issuingCountry']}
+              disabled={locked}
               value={passport.issuingCountry}
               invalid={Boolean(err('passport.issuingCountry'))}
               onChange={(issuingCountry) =>
