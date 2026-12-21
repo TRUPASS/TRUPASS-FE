@@ -58,6 +58,7 @@ import {
   type PaymentErrorCode,
 } from './fixtures/payment';
 import { PLACE_SCENARIO_ERRORS, placeRecommendationFor } from './fixtures/places';
+import { TERMS, agreementView, isProfileErrors, readProfile } from './fixtures/profile';
 import {
   combinationOf,
   offersOf,
@@ -123,11 +124,20 @@ function readToken(token: string, kind: 'access' | 'refresh'): number | null {
   return Number.isInteger(id) ? id : null;
 }
 
+/** 내 정보 (백엔드 UserResDTO.Me). 회원 정보 입력 전이면 닉네임 · 출생 연도가 null 이고 profileCompleted 가 false 다 */
 function me(user: MockUser) {
+  const profile = user.profile;
   return {
     userId: user.userId,
     email: user.email,
     name: user.name,
+    pictureUrl: null,
+    nickname: profile?.nickname ?? null,
+    birthYear: profile?.birthYear ?? null,
+    gender: profile?.gender ?? null,
+    interests: [...(profile?.interests ?? [])].sort(),
+    agreements: agreementView(profile),
+    profileCompleted: profile !== undefined,
     createdAt: user.createdAt,
   };
 }
@@ -337,6 +347,27 @@ export function createHandlers({
     http.get(api('/users/me'), ({ request }) => {
       const user = signedInUser(request);
       return user instanceof Response ? user : json(ok(me(user)));
+    }),
+
+    // 회원 정보 입력 · 수정 (백엔드 UserController.updateProfile 과 같은 검사 · 문구)
+    http.put(api('/users/me/profile'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const read = readProfile(await request.json().catch(() => null));
+      if (isProfileErrors(read)) return INVALID_INPUT(read);
+      if (read.birthYear > Number(seoulDate(Date.now()).slice(0, 4))) {
+        return json(failure('USER400_1', '출생 연도가 올바르지 않습니다.'), 400);
+      }
+      await delay();
+      const saved = mockDb.updateProfile(user.userId, read);
+      return saved
+        ? json(ok(me(saved)))
+        : json(failure('USER404_1', '사용자를 찾을 수 없습니다.'), 404);
+    }),
+
+    http.get(api('/terms'), ({ request }) => {
+      const user = signedInUser(request);
+      return user instanceof Response ? user : json(ok(TERMS));
     }),
 
     // ── 패스키 · 재확인(step-up). 코드 · 상태 · 응답 모양은 백엔드 계약과 같다 ──

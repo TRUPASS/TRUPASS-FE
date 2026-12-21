@@ -1,20 +1,24 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useLeave } from '@/app/layout/useLeave';
 import { routes } from '@/app/routes';
 import { loginWithGoogle } from '@/shared/api/auth';
+import { queryKeys } from '@/shared/api/queries/keys';
 import { useSession } from '@/shared/auth/session';
 import { loginErrorMessage } from './messages';
 import { afterLogin, authEntryQuery, startsSearch } from './next';
 
 /**
  * Google 이 준 ID 토큰으로 로그인하고 다음 화면으로 넘어간다.
- * 처음 온 계정(백엔드가 이번에 가입시킨 계정)은 회원 정보 입력으로, 이미 가입한 계정은 검색으로 간다.
+ * 회원 정보 입력을 마치지 않은 계정(profileCompleted = false)은 회원 정보 입력으로, 마친 계정은 검색으로 간다.
+ * 처음 온 계정(newUser)만 보면 가입만 하고 입력을 마치지 않은 채 나간 사람을 놓친다.
  * 로그인 화면을 열어 둔 사이에 다른 탭에서 로그인하면 이 탭도 따라서 다음 화면으로 간다(검색을 시작하는 경로는 빼고).
  */
 export function useGoogleLogin() {
   const leave = useLeave();
   const navigate = useNavigate();
+  const client = useQueryClient();
   const { search } = useLocation();
   const signedIn = useSession() !== null;
   const [busy, setBusy] = useState(false);
@@ -34,15 +38,17 @@ export function useGoogleLogin() {
       setBusy(true);
       setError('');
       try {
-        const { newUser } = await loginWithGoogle(idToken);
+        const { profileCompleted, me } = await loginWithGoogle(idToken);
+        // 로그인 응답의 user 가 GET /users/me 와 같은 모양이라 받아 둔다 (앱이 곧바로 다시 묻지 않는다)
+        if (me) client.setQueryData(queryKeys.me(me.user.userId), me);
         // 넘어가는 동안 버튼을 다시 누르지 못하게 busy 는 그대로 둔다
-        leave(newUser ? `${routes.signup}${authEntryQuery(search)}` : afterLogin(search));
+        leave(profileCompleted ? afterLogin(search) : `${routes.signup}${authEntryQuery(search)}`);
       } catch (e) {
         setError(loginErrorMessage(e));
         setBusy(false);
       }
     },
-    [leave, search],
+    [client, leave, search],
   );
 
   return { busy, error, login };

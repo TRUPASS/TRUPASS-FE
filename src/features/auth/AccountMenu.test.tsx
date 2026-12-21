@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -7,6 +7,7 @@ import { routes } from '@/app/routes';
 import { SignupPage } from '@/pages/SignupPage';
 import { session, sessionFrom } from '@/shared/auth/session';
 import { server } from '@/test/server';
+import { renderWithQuery } from '@/test/render';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'google' }));
 
@@ -37,7 +38,7 @@ function renderAt(path: string) {
     ],
     { initialEntries: [path] },
   );
-  render(<RouterProvider router={router} />);
+  renderWithQuery(<RouterProvider router={router} />);
 }
 
 describe('계정 메뉴 · 로그인이 필요한 화면', () => {

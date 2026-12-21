@@ -2,6 +2,7 @@ import type { Schemas } from '@/shared/api/client';
 import { seoulDate } from '@/shared/lib/seoulDate';
 import type { MockScenario } from './fixtures/checkout';
 import type { MockPlaces } from './fixtures/places';
+import { nextAgreements, type MockProfile, type ProfileInput } from './fixtures/profile';
 import type { MockSearch } from './fixtures/search';
 
 interface MockCheckout {
@@ -18,6 +19,8 @@ export interface MockUser {
   email: string;
   name: string;
   createdAt: string;
+  /** 회원 정보. 회원 정보 입력 전(또는 예전에 저장한 사람)이면 없다 */
+  profile?: MockProfile;
 }
 
 /** 브라우저 탭(또는 테스트) 메모리에만 있는 Mock 상태. 새로고침하면 초기화된다. */
@@ -320,6 +323,44 @@ export const mockDb = {
   },
   findUser(userId: number) {
     return allUsers().find((u) => u.userId === userId);
+  },
+  /** 회원 정보 입력 · 수정. 약관은 이번에 동의한 것으로 맞춘다(같은 판은 동의 시각을 그대로 둔다) */
+  updateProfile(userId: number, input: ProfileInput): MockUser | undefined {
+    const list = allUsers();
+    const user = list.find((u) => u.userId === userId);
+    if (!user) return undefined;
+    const now = new Date().toISOString();
+    user.profile = {
+      nickname: input.nickname,
+      birthYear: input.birthYear,
+      gender: input.gender,
+      interests: input.interests,
+      agreements: nextAgreements(user.profile?.agreements ?? {}, input.agreed, now),
+      completedAt: user.profile?.completedAt ?? now,
+    };
+    saveUsers(list);
+    return user;
+  },
+  /** 테스트 · 개발용: 회원 정보 입력을 마친 상태로 둔다 (닉네임은 이름, 필수 약관만 동의) */
+  completeProfile(userId: number, change: Partial<ProfileInput> = {}): MockUser | undefined {
+    const user = mockDb.findUser(userId);
+    if (!user) return undefined;
+    return mockDb.updateProfile(userId, {
+      nickname: Array.from(user.name).slice(0, 12).join('').padEnd(2, '님'),
+      birthYear: 1994,
+      gender: null,
+      interests: [],
+      agreed: ['TERMS_OF_SERVICE', 'PRIVACY_COLLECTION'],
+      ...change,
+    });
+  },
+  /** 테스트 · 개발용: 약관 동의를 이전 판으로 바꿔 둔다 (재동의가 필요한 상태를 만든다) */
+  setAgreementVersion(userId: number, type: keyof MockProfile['agreements'], version: string) {
+    const list = allUsers();
+    const agreement = list.find((u) => u.userId === userId)?.profile?.agreements[type];
+    if (!agreement) return;
+    agreement.version = version;
+    saveUsers(list);
   },
   /** 검색을 하나 만든다. 번호는 1부터 차례로 붙는다 */
   createSearch(search: Omit<MockSearch, 'searchId' | 'versionNo'>): MockSearch {

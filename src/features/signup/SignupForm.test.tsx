@@ -1,9 +1,13 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { routes } from '@/app/routes';
 import { prompts } from '@/shared/lib/prompts';
 import { SignupForm } from './SignupForm';
+
+// 로그인 없이 화면만 보는 설정(off)의 폼이다. 로컬 .env.local 에 로그인 설정이 있어도 같게 돈다
+vi.mock('@/shared/auth/mode', () => ({ authMode: 'off' }));
+import { renderWithQuery } from '@/test/render';
 
 function renderForm(nickname = 'OO', entry: string = routes.signup) {
   const router = createMemoryRouter(
@@ -17,7 +21,7 @@ function renderForm(nickname = 'OO', entry: string = routes.signup) {
     ],
     { initialEntries: [entry] },
   );
-  render(<RouterProvider router={router} />);
+  renderWithQuery(<RouterProvider router={router} />);
 }
 afterEach(() => {
   for (const k of ['flight', 'stay', 'exp'] as const) prompts.put(k, '');

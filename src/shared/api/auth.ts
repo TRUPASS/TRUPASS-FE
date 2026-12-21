@@ -1,7 +1,8 @@
-// 로그인 · 로그아웃 · 내 정보 (백엔드 AuthController, UserController)
+// 로그인 · 로그아웃 (백엔드 AuthController). 내 정보 · 회원 정보는 profile.ts
 import { parseLogin } from '@/shared/auth/payload';
-import { parseSessionUser, session, sessionFrom, type SessionUser } from '@/shared/auth/session';
+import { session, sessionFrom } from '@/shared/auth/session';
 import { ApiError, apiClient, unwrapResult } from './client';
+import { parseMe, type Me } from './profile';
 
 /** 응답이 약속한 형식이 아닐 때 (필수 값이 빠졌을 때) */
 function malformed(response: Response, body: unknown): ApiError {
@@ -11,21 +12,21 @@ function malformed(response: Response, body: unknown): ApiError {
 /**
  * Google 로그인. Google Identity Services 가 준 ID 토큰(credential)을 보내 Trupass 토큰을 받고 로그인 상태로 둔다.
  * 처음 온 계정이면 백엔드가 그 자리에서 가입시키고 newUser 가 true 다.
+ * 회원 정보 입력으로 보낼지는 newUser 가 아니라 profileCompleted 로 정한다: 가입만 하고 입력을 마치지 않고 나간 사람도 다시 보낸다.
+ * me 는 응답의 user 를 다 읽었을 때만 있다(예전 백엔드 응답이면 없다).
  */
-export async function loginWithGoogle(idToken: string): Promise<{ newUser: boolean }> {
+export async function loginWithGoogle(
+  idToken: string,
+): Promise<{ newUser: boolean; profileCompleted: boolean; me: Me | null }> {
   const res = await apiClient.POST('/auth/google', { body: { idToken } });
-  const login = parseLogin(unwrapResult(res));
+  const result = unwrapResult(res);
+  const login = parseLogin(result);
   if (!login) throw malformed(res.response, res.data);
-  session.set(sessionFrom(login.tokens, login.user));
-  return { newUser: login.newUser };
-}
-
-/** 로그인한 사람의 정보 (Authorization 은 API 클라이언트가 붙인다) */
-export async function fetchMe(): Promise<SessionUser> {
-  const res = await apiClient.GET('/users/me');
-  const user = parseSessionUser(unwrapResult(res));
-  if (!user) throw malformed(res.response, res.data);
-  return user;
+  const me = parseMe(result?.user);
+  session.set(sessionFrom(login.tokens, me?.user ?? login.user), { confirmed: true });
+  // profileCompleted 를 주지 않는 예전 백엔드면 예전처럼 newUser 로 정한다
+  const profileCompleted = me?.profileCompleted ?? login.user.profileCompleted ?? !login.newUser;
+  return { newUser: login.newUser, profileCompleted, me };
 }
 
 /**
