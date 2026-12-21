@@ -602,6 +602,18 @@ export function createHandlers({
       );
     }),
 
+    // 결제 권한 폐기. 권한을 줄이는 동작이라 패스키 재확인은 받지 않는다
+    http.delete(api('/mandates/:mandateId'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      const revoked = mockDb.revokeMandate(user.userId, Number(params.mandateId), Date.now());
+      if (revoked === 'NOT_FOUND') return mandateFailure('MANDATE404_1');
+      if (revoked === 'CLOSED') return mandateFailure('MANDATE409_1');
+      const { mandateId, status, revokedAt } = revoked;
+      return json(ok({ mandateId, status, revokedAt }));
+    }),
+
     // 권한 증명서. 폐기 · 만료된 권한도 준다. 없거나 남의 권한이면 MANDATE404_1 (/mandates/me 뒤에 둔다)
     http.get(api('/mandates/:mandateId'), ({ request, params }) => {
       const user = signedInUser(request);
