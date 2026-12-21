@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { AppFooter } from '@/app/layout/AppFooter';
 import { AppHeader } from '@/app/layout/AppHeader';
 import { routes } from '@/app/routes';
+import { MandatePanel } from '@/features/mandate/MandatePanel';
 import { UNSUPPORTED_MESSAGE } from '@/features/passkey/messages';
 import { cardFacts, cardName } from '@/features/paymentMethod/card';
 import {
@@ -130,6 +131,7 @@ function PaymentMethodRow({
  * - 등록 1단계: [카드 등록]으로 PG 카드 등록창을 연다. 마치면 인증 키가 붙은 이 화면 주소로 돌아온다.
  * - 등록 2단계: [본인 확인하고 등록]으로 패스키 창을 띄우고 등록한다. 패스키 창은 클릭해야 띄울 수 있어서 자동으로 이어 가지 않는다.
  * - 삭제: 한 번 더 묻고, 패스키로 본인을 확인한 뒤 삭제한다. 결제 권한에 연결된 카드는 삭제할 수 없다.
+ * - 결제 권한: 지금 유효한 결제 권한을 보여 주고 폐기할 수 있게 한다. 폐기하면 연결된 카드를 삭제할 수 있다.
  * 패스키가 없으면 카드를 등록 · 삭제할 수 없으므로, 등록창을 열기 전에 패스키부터 등록하도록 안내한다.
  */
 export function PaymentMethodsPage() {
@@ -395,10 +397,10 @@ export function PaymentMethodsPage() {
 
           {linked && (
             <Note>
-              결제 권한에 연결된 카드는 삭제할 수 없습니다. 결제 권한을 먼저 폐기하거나 다른 카드로
-              결제 권한을 다시 등록해 주세요.
+              결제 권한에 연결된 카드는 삭제할 수 없습니다. 아래에서 결제 권한을 먼저 폐기해 주세요.
             </Note>
           )}
+          <MandatePanel enabled={signedIn} />
           <Note>
             카드를 등록하는 것만으로는 결제되지 않습니다. 결제 권한에 연결한 카드로만 결제됩니다.
           </Note>

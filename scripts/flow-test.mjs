@@ -897,6 +897,26 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     '결제 권한이 있으면 [이 조합으로 결제]가 등록 화면을 건너뛰고 결제 확인으로 간다',
     at(page, '/pay/checkout'),
   );
+  await page.goto(url('/account/payment-methods'));
+  await page.click('button[aria-label="결제 권한 폐기"]');
+  await page.click('button:has-text("폐기 확인")');
+  const revoked = await page
+    .waitForSelector(
+      'section[aria-label="결제 권한"]:has-text("폐기했습니다"):has-text("미등록")',
+      {
+        timeout: 4000,
+      },
+    )
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok('결제수단 관리: 한 번 더 묻고 결제 권한을 폐기한다', revoked !== '', revoked);
+  await go(
+    page,
+    '**/pay/mandate',
+    () => page.click('section[aria-label="결제 권한"] a:has-text("결제 권한 등록")'),
+    '.su-form',
+  );
+  ok('폐기한 뒤에는 결제 권한을 다시 등록할 수 있다', at(page, '/pay/mandate'));
   await ctx.close();
 }
 

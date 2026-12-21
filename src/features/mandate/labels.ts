@@ -1,4 +1,9 @@
-import type { AllowedItem, MandateApprovalMode, MandateTermType } from '@/shared/api/mandate';
+import type {
+  AllowedItem,
+  Mandate,
+  MandateApprovalMode,
+  MandateTermType,
+} from '@/shared/api/mandate';
 
 // 결제 권한의 값을 화면에 적는 말. 입력 폼과 권한 증명서가 함께 쓴다
 export const ITEM_LABEL: Record<AllowedItem, string> = {
@@ -6,6 +11,16 @@ export const ITEM_LABEL: Record<AllowedItem, string> = {
   STAY: '숙소',
   EXPERIENCE: '체험 · 입장권',
 };
+
+/** 결제 권한이 허용한 항목 */
+export const allowedItemsOf = (m: Mandate): AllowedItem[] => [
+  ...(m.allowFlight ? (['FLIGHT'] as const) : []),
+  ...(m.allowStay ? (['STAY'] as const) : []),
+  ...(m.allowExperience ? (['EXPERIENCE'] as const) : []),
+];
+
+/** 항목들을 "항공권, 숙소" 로 적는다 */
+export const itemsText = (items: AllowedItem[]) => items.map((item) => ITEM_LABEL[item]).join(', ');
 
 export const TERM_LABEL: Record<MandateTermType, string> = {
   SIX_MONTHS: '6개월',

@@ -1,0 +1,189 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { MemoryRouter } from 'react-router';
+import { mockDb } from '@/mocks/db';
+import { failure } from '@/mocks/fixtures/auth';
+import type { PaymentMethodList } from '@/shared/api/paymentMethod';
+import { queryKeys } from '@/shared/api/queries/keys';
+import { usePaymentMethods } from '@/shared/api/queries/paymentMethods';
+import { signInMock } from '@/test/mockSession';
+import { server } from '@/test/server';
+import { MandatePanel } from './MandatePanel';
+
+vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
+
+/** 결제수단 관리 화면처럼 카드 목록도 함께 받아 둔다 */
+function Screen({ enabled }: { enabled: boolean }) {
+  usePaymentMethods({ enabled });
+  return <MandatePanel enabled={enabled} />;
+}
+
+function renderPanel(enabled = true) {
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <Screen enabled={enabled} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const linked = () =>
+    client
+      .getQueryData<PaymentMethodList>(queryKeys.paymentMethods)
+      ?.paymentMethods.map((m) => m.linkedToMandate);
+  return { client, linked };
+}
+
+/** 로그인하고 결제 권한을 등록해 둔다 */
+function registered() {
+  const { userId } = signInMock();
+  const { paymentMethodId } = mockDb.addPaymentMethod({ userId, cardLast4: '4821' });
+  mockDb.addMandate(
+    {
+      userId,
+      paymentMethodId,
+      termType: 'ONE_YEAR',
+      document: {
+        holderName: '여행자',
+        email: 'traveler@example.com',
+        cardCompany: '목업카드',
+        cardLast4: '4821',
+        perPaymentLimit: 2_000_000,
+        monthlyLimit: 5_000_000,
+        allowedItems: ['FLIGHT', 'STAY'],
+        validFrom: '2026-01-01',
+        validUntil: '2099-12-20',
+        approvalMode: 'PASSKEY_EVERY_PAYMENT',
+      },
+      signedPayload: '{}',
+    },
+    Date.now(),
+  );
+  return { userId, status: () => mockDb.mandatesOf(userId)[0]?.status };
+}
+
+const askButton = () => screen.findByRole('button', { name: '결제 권한 폐기' });
+const confirm = async () => {
+  await userEvent.click(await askButton());
+  await userEvent.click(screen.getByRole('button', { name: '폐기 확인' }));
+};
+
+describe('결제수단 관리의 결제 권한 (MandatePanel)', () => {
+  it('지금 유효한 결제 권한의 내용을 보여 준다', async () => {
+    registered();
+    renderPanel();
+    expect(await screen.findByText('등록됨')).toBeInTheDocument();
+    const panel = screen.getByRole('region', { name: '결제 권한' });
+    for (const text of ['목업카드 ···· 4821', '2,000,000원', '5,000,000원', '항공권, 숙소']) {
+      expect(panel).toHaveTextContent(text);
+    }
+    expect(panel).toHaveTextContent('2099.12.20까지');
+  });
+
+  it('유효한 권한이 없으면 등록으로 안내하고, 폐기는 없다', async () => {
+    signInMock();
+    renderPanel();
+    expect(await screen.findByText('미등록')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '결제 권한 등록' })).toHaveAttribute(
+      'href',
+      '/pay/mandate',
+    );
+    expect(screen.queryByRole('button', { name: '결제 권한 폐기' })).toBeNull();
+  });
+
+  it('로그인 없이 화면만 볼 때는 묻지 않고 미등록으로 그린다', () => {
+    const asked = vi.fn();
+    server.use(http.get('*/mandates/me', () => void asked()));
+    renderPanel(false);
+    expect(screen.getByText('미등록')).toBeInTheDocument();
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('한 번 더 물은 뒤 폐기하고, 카드 연결도 푼다', async () => {
+    const { status } = registered();
+    const { linked } = renderPanel();
+    await userEvent.click(await askButton());
+    expect(status()).toBe('ACTIVE');
+    await waitFor(() => expect(linked()).toEqual([true]));
+
+    await userEvent.click(screen.getByRole('button', { name: '폐기 확인' }));
+
+    expect(await screen.findByText('결제 권한을 폐기했습니다.')).toBeInTheDocument();
+    expect(screen.getByText('미등록')).toBeInTheDocument();
+    expect(status()).toBe('REVOKED');
+    expect(linked()).toEqual([false]);
+  });
+
+  it('물음에서 [취소]하면 그대로 둔다', async () => {
+    const { status } = registered();
+    renderPanel();
+    await userEvent.click(await askButton());
+    await userEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect(await askButton()).toBeInTheDocument();
+    expect(status()).toBe('ACTIVE');
+  });
+
+  it('다른 곳에서 이미 폐기했으면 알리고 화면에서 뺀다', async () => {
+    const { userId } = registered();
+    renderPanel();
+    await askButton();
+    mockDb.revokeMandate(userId, 1, Date.now());
+    await confirm();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '이미 폐기되거나 만료된 결제 권한입니다.',
+    );
+    expect(screen.getByText('미등록')).toBeInTheDocument();
+  });
+
+  it('서버가 폐기하지 못했으면 이유를 알리고 다시 폐기할 수 있다', async () => {
+    const { status } = registered();
+    server.use(
+      http.delete(
+        '*/mandates/:mandateId',
+        () => HttpResponse.json(failure('COMMON500', '서버 오류입니다.'), { status: 500 }),
+        { once: true },
+      ),
+    );
+    renderPanel();
+    await confirm();
+    expect(await screen.findByRole('alert')).toHaveTextContent('서버 오류입니다.');
+    expect(status()).toBe('ACTIVE');
+
+    await confirm();
+    expect(await screen.findByText('결제 권한을 폐기했습니다.')).toBeInTheDocument();
+  });
+
+  it('폐기 응답을 받지 못하면 결과를 모른다고 알리고 다시 불러온다', async () => {
+    const { userId } = registered();
+    server.use(
+      http.delete('*/mandates/:mandateId', () => {
+        mockDb.revokeMandate(userId, 1, Date.now());
+        return HttpResponse.error();
+      }),
+    );
+    renderPanel();
+    await confirm();
+    expect(await screen.findByRole('alert')).toHaveTextContent('폐기됐는지 확인하지 못했습니다');
+    expect(await screen.findByText('미등록')).toBeInTheDocument();
+  });
+
+  it('다시 확인하지 못하면 받아 둔 권한을 보여 주지 않고, 다시 시도할 수 있다', async () => {
+    registered();
+    const { client } = renderPanel();
+    await askButton();
+    server.use(
+      http.get('*/mandates/me', () =>
+        HttpResponse.json(failure('COMMON400', '잘못된 요청입니다.'), { status: 400 }),
+      ),
+    );
+    void client.invalidateQueries({ queryKey: queryKeys.myMandate });
+    expect(await screen.findByText('확인 못 함')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '결제 권한 폐기' })).toBeNull();
+
+    server.resetHandlers();
+    await userEvent.click(screen.getByRole('button', { name: '결제 권한 다시 확인' }));
+    expect(await screen.findByText('등록됨')).toBeInTheDocument();
+  });
+});

@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
 import { routes } from '@/app/routes';
-import { APPROVAL_LABEL, dotted, ITEM_LABEL } from '@/features/mandate/labels';
+import { allowedItemsOf, APPROVAL_LABEL, dotted, itemsText } from '@/features/mandate/labels';
 import { mandateCertificateMessage } from '@/features/mandate/messages';
 import { cardName } from '@/features/paymentMethod/card';
 import { stampText } from '@/features/search/progressText';
@@ -36,18 +36,11 @@ const STATUS_LABEL: Record<MandateStatus, string> = {
   REVOKED: '폐기',
 };
 
-const allowedOf = (m: Mandate): AllowedItem[] => [
-  ...(m.allowFlight ? (['FLIGHT'] as const) : []),
-  ...(m.allowStay ? (['STAY'] as const) : []),
-  ...(m.allowExperience ? (['EXPERIENCE'] as const) : []),
-];
-const itemsText = (items: AllowedItem[]) => items.map((item) => ITEM_LABEL[item]).join(', ');
-
 /** 내 결제 권한과 이번 결제(예시 금액 · 항목)를 대조한다 */
 function checksOf(m: Mandate, today: string): Check[] {
   const total = V1.total;
   const monthly = m.monthlyUsedAmount + total;
-  const allowed = allowedOf(m);
+  const allowed = allowedItemsOf(m);
   const coversItems = PAY_ITEMS.every((item) => allowed.includes(item));
   const inTerm = m.validFrom <= today && today <= m.validUntil;
   return [
@@ -177,7 +170,7 @@ function Certificate({ id, mandateId }: { id: string; mandateId: number }) {
       <Kv k="결제수단">{cardName(c.paymentMethod)}</Kv>
       <Kv k="1회 한도">{formatKrw(c.perPaymentLimit)}</Kv>
       <Kv k="월 누적 한도">{formatKrw(c.monthlyLimit)}</Kv>
-      <Kv k="허용 항목">{itemsText(allowedOf(c))}</Kv>
+      <Kv k="허용 항목">{itemsText(allowedItemsOf(c))}</Kv>
       <Kv k="유효기간">{`${dotted(c.validFrom)} ~ ${dotted(c.validUntil)}`}</Kv>
       <Kv k="승인 방식">{APPROVAL_LABEL[c.approvalMode]}</Kv>
       <Kv k="서명">{`${stampText(c.signedAt) ?? c.signedAt} · ${c.passkeyDeviceName ?? '기기 패스키'}`}</Kv>
