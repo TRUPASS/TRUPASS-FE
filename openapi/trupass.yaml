@@ -10,6 +10,7 @@ servers:
 tags:
   - name: auth
   - name: users
+  - name: travelers
   - name: trip-requests
   - name: checkouts
   - name: searches
@@ -99,7 +100,9 @@ paths:
       tags: [users]
       operationId: getMe
       summary: 내 정보
-      description: 'Authorization: Bearer {accessToken} 필요'
+      description: >-
+        Authorization: Bearer {accessToken} 필요. profileCompleted 가 false 면 회원 정보 입력을 아직 마치지 않았다.
+        로그인 응답의 user 도 같은 모양이다.
       responses:
         '200':
           description: 로그인한 사용자
@@ -108,7 +111,226 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiResponseMe'
         default:
-          description: COMMON401(토큰 없음) · COMMON401_1(토큰이 틀렸거나 만료됨) · USER404_1
+          description: COMMON401(토큰 없음) · COMMON401_1(토큰이 틀렸거나 만료됨 · 폐기됨) · USER401_1(탈퇴한 회원) · USER404_1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+    delete:
+      tags: [users]
+      operationId: withdraw
+      summary: 회원 탈퇴
+      description: >-
+        개인정보(이메일 · 이름 · 사진 · 닉네임 · 출생 연도 · 성별 · 관심사)와 여행자 · 패스키를 지우고 약관 동의를 모두 거두며,
+        이 회원의 refresh token 을 모두 폐기한다. FE 는 성공하면 이 기기의 로그인 상태도 지운다.
+        패스키 재확인이 필요하다: POST /step-up/options · /step-up/verify (action = USER_WITHDRAW, targetId 없음)로 받은 토큰을
+        X-Step-Up-Token 헤더에 싣는다. 패스키가 하나도 없는 회원은 헤더 없이 보내고, Google 로그인을 한 지 10분 이내면 탈퇴된다.
+        그보다 오래됐으면 PASSKEY403_6 (다시 로그인한 뒤 진행).
+      parameters:
+        - $ref: '#/components/parameters/StepUpTokenOptional'
+      responses:
+        '200':
+          description: 탈퇴했다. result 는 없다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseVoid'
+        default:
+          description: 'PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 없거나 만료됐거나 이미 썼거나 다른 동작의 것) · PASSKEY403_6(패스키가 없고 10분 이내의 검증된 로그인이 아님) · PASSKEY503_1 · PASSKEY503_2 · USER401_1 · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /users/me/profile:
+    put:
+      tags: [users]
+      operationId: updateProfile
+      summary: 회원 정보 입력 · 수정
+      description: >-
+        회원 정보 입력 화면(/signup)의 닉네임 · 출생 연도 · 성별 · 여행 관심사 · 약관 동의를 저장한다. 처음 저장하면
+        profileCompleted 가 true 가 된다. 설정에서 고칠 때도 같은 형식으로 전체를 보낸다(같은 값을 다시 보내도 결과가 같다).
+        약관을 true 로 보내면 지금 판으로 기록된다(재동의). 필수 약관에 동의하지 않았거나 칸이 틀리면 COMMON400_1
+        (result 에 {칸 경로: 메시지}), 출생 연도가 올해보다 뒤면 USER400_1.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Profile'
+      responses:
+        '200':
+          description: 저장한 뒤의 내 정보
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseMe'
+        default:
+          description: COMMON400_1(입력값 오류. result 에 칸별 메시지) · USER400_1(출생 연도가 올해보다 뒤) · USER401_1 · 401
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /terms:
+    get:
+      tags: [users]
+      operationId: getTerms
+      summary: 약관 판
+      description: >-
+        회원 정보 입력 · 재동의 화면에 쓴다. 약관마다 필수 여부와 지금 판(version)을 준다. 판이 올라가면 이전 판에 동의한 회원은
+        GET /users/me 의 agreements.outdated 에 그 약관이 실리고, 필수 약관이면 agreements.reconsentRequired 가 true 가 된다.
+        Authorization: Bearer {accessToken} 필요.
+      responses:
+        '200':
+          description: 약관마다 지금 판
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseListTermsInfo'
+        default:
+          description: 401
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  # 여행자(탑승객 · 투숙객): 백엔드 TravelerController · TravelerReqDTO · TravelerResDTO 와 맞췄다. 로그인이 필요하고 패스키 재확인은 없다.
+  # 영문 이름 · 여권번호 · 국가 코드는 서버가 앞뒤 공백을 지우고 대문자로 바꿔 검사한다. 여권번호 원문은 다시 내려주지 않는다(끝 4자리만).
+  /travelers:
+    get:
+      tags: [travelers]
+      operationId: listTravelers
+      summary: 여행자 목록
+      description: >-
+        결제 확인 화면의 [탑승객 · 투숙객]에 쓴다. 본인이 맨 앞이고 나머지는 등록 순이다. 없으면 빈 배열이다.
+        여권번호는 끝 4자리만 보이고(passport.numberMasked), 여권을 등록하지 않았으면 passport 가 null 이다.
+      responses:
+        '200':
+          description: 최대 인원과 여행자들
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseTravelers'
+        default:
+          description: 401
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+    post:
+      tags: [travelers]
+      operationId: createTraveler
+      summary: 여행자 등록
+      description: >-
+        201 COMMON201 을 돌려준다. 여권 정보는 선택이다(나중에 PUT /travelers/{travelerId}/passport 로 넣는다).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTraveler'
+      responses:
+        '201':
+          description: 등록한 여행자
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseTravelerInfo'
+        default:
+          description: 'COMMON400_1(칸 오류. result 에 {칸 경로: 메시지}) · TRAVELER400_1(생년월일이 1900-01-01 앞이거나 오늘 뒤) · TRAVELER400_2(여권 만료일이 오늘 앞) · TRAVELER409_1(이미 본인이 있음) · TRAVELER409_2(최대 인원) · USER401_1 · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /travelers/{travelerId}:
+    put:
+      tags: [travelers]
+      operationId: updateTraveler
+      summary: 여행자 기본 정보 수정
+      description: 본인 여부 · 한글 이름 · 영문 이름 · 생년월일 · 성별 · 국적을 전체 다시 보낸다. 여권 정보는 바뀌지 않는다.
+      parameters:
+        - $ref: '#/components/parameters/TravelerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTraveler'
+      responses:
+        '200':
+          description: 고친 여행자
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseTravelerInfo'
+        default:
+          description: 'TRAVELER404_1(없거나 내 여행자가 아님) · COMMON400_1 · TRAVELER400_1 · TRAVELER409_1(다른 여행자가 이미 본인. 기존 본인을 먼저 self = false 로 고친다) · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+    delete:
+      tags: [travelers]
+      operationId: deleteTraveler
+      summary: 여행자 삭제
+      parameters:
+        - $ref: '#/components/parameters/TravelerId'
+      responses:
+        '200':
+          description: 지웠다. result 는 없다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseVoid'
+        default:
+          description: TRAVELER404_1(없거나 내 여행자가 아님) · 401
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /travelers/{travelerId}/passport:
+    put:
+      tags: [travelers]
+      operationId: updateTravelerPassport
+      summary: 여권 정보 등록 · 변경
+      description: >-
+        응답은 여행자 전체이고 여권번호는 끝 4자리만 보인다. 등록한 번호는 다시 내려주지 않으므로, 수정 화면에서 번호를 바꾸지 않았으면
+        이 요청을 보내지 않는다.
+      parameters:
+        - $ref: '#/components/parameters/TravelerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TravelerPassport'
+      responses:
+        '200':
+          description: 여권을 넣은 여행자
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseTravelerInfo'
+        default:
+          description: TRAVELER404_1 · COMMON400_1 · TRAVELER400_2(만료일이 오늘 앞) · 401
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+    delete:
+      tags: [travelers]
+      operationId: deleteTravelerPassport
+      summary: 여권 정보 삭제
+      description: 이미 없어도 성공한다.
+      parameters:
+        - $ref: '#/components/parameters/TravelerId'
+      responses:
+        '200':
+          description: 여권을 지운 여행자
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseTravelerInfo'
+        default:
+          description: TRAVELER404_1 · 401
           content:
             application/json:
               schema:
@@ -932,6 +1154,13 @@ components:
       schema:
         type: integer
         format: int64
+    TravelerId:
+      name: travelerId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
     MandateId:
       name: mandateId
       in: path
@@ -1005,6 +1234,7 @@ components:
           description: 세션 절대 만료까지 남은 시간(초). 토큰을 바꿔도 늘지 않고, 지나면 다시 로그인해야 한다
     Me:
       type: object
+      description: 내 정보. GET /users/me 와 로그인 응답의 user 가 이 형식이다.
       properties:
         userId:
           type: integer
@@ -1013,13 +1243,131 @@ components:
           type: string
         name:
           type: string
-          description: Google 계정의 이름
+          nullable: true
+          description: Google 계정의 이름. 없을 수 있다
         pictureUrl:
           type: string
-          description: Google 계정의 프로필 사진 주소
+          nullable: true
+          description: Google 계정의 프로필 사진 주소. 없을 수 있다
+        nickname:
+          type: string
+          nullable: true
+          description: 닉네임. 회원 정보 입력 전에는 null
+        birthYear:
+          type: integer
+          format: int32
+          nullable: true
+          description: 출생 연도. 회원 정보 입력 전에는 null
+        gender:
+          allOf:
+            - $ref: '#/components/schemas/Gender'
+          nullable: true
+          description: 성별. 고르지 않았으면 null
+        interests:
+          type: array
+          description: 여행 관심사(0~3개)
+          items:
+            $ref: '#/components/schemas/TravelInterest'
+        agreements:
+          $ref: '#/components/schemas/AgreementStatus'
+        profileCompleted:
+          type: boolean
+          description: 회원 정보 입력을 마쳤는가. false 면 회원 정보 입력(/signup)으로 보낸다
         createdAt:
           type: string
           format: date-time
+    Gender:
+      type: string
+      description: 성별(여성 · 남성). 회원 정보에서는 선택 항목이라 "선택 안 함"이면 null 이다
+      enum: [FEMALE, MALE]
+    TravelInterest:
+      type: string
+      description: 여행 관심사. 화면 문구는 FE 가 정한다(미식 · 맛집, 관광 · 명소, …)
+      enum: [FOOD, SIGHTSEEING, SHOPPING, RELAXATION, CULTURE, ARCHITECTURE, NATURE, THEME_PARK]
+    TermsType:
+      type: string
+      description: 약관. TERMS_OF_SERVICE · PRIVACY_COLLECTION 은 필수, MARKETING 은 선택
+      enum: [TERMS_OF_SERVICE, PRIVACY_COLLECTION, MARKETING]
+    AgreementStatus:
+      type: object
+      description: 약관 동의 여부. 요청(Agreements)과 같은 모양에 마케팅 수신 동의 시각과 약관 판 확인을 더했다
+      properties:
+        termsOfService:
+          type: boolean
+        privacyCollection:
+          type: boolean
+        marketing:
+          type: boolean
+        marketingAgreedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 지금 유지 중인 마케팅(여행 혜택 · 알림) 수신 동의를 한 시각. 동의하지 않았으면 null
+        outdated:
+          type: array
+          description: 동의는 했지만 지금 판이 아닌 판에 동의한 약관. 없으면 빈 배열
+          items:
+            $ref: '#/components/schemas/TermsType'
+        reconsentRequired:
+          type: boolean
+          description: 회원 정보 입력을 마친 회원의 필수 약관 중 하나라도 outdated 면 true. 회원 정보 입력 전이면 false
+    Profile:
+      type: object
+      description: 회원 정보 입력 · 수정. 이메일은 Google 계정의 것이라 받지 않는다
+      required: [nickname, birthYear, agreements]
+      properties:
+        nickname:
+          type: string
+          description: 닉네임. 앞뒤 공백은 지운다. 2~12자, 제어 문자 불가
+          minLength: 2
+          maxLength: 12
+          example: 도쿄여행자
+        birthYear:
+          type: integer
+          format: int32
+          description: 출생 연도. 1900년부터 올해까지
+          minimum: 1900
+          example: 1994
+        gender:
+          allOf:
+            - $ref: '#/components/schemas/Gender'
+          nullable: true
+          description: 성별. "선택 안 함"이면 보내지 않거나 null
+        interests:
+          type: array
+          description: 여행 관심사. 0~3개. 빠뜨리면 빈 목록으로 본다
+          maxItems: 3
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/TravelInterest'
+        agreements:
+          $ref: '#/components/schemas/Agreements'
+    Agreements:
+      type: object
+      description: 약관 동의. termsOfService · privacyCollection 은 true 여야 한다
+      required: [termsOfService, privacyCollection]
+      properties:
+        termsOfService:
+          type: boolean
+          description: (필수) Trupass 이용약관
+        privacyCollection:
+          type: boolean
+          description: (필수) 개인정보 수집 · 이용
+        marketing:
+          type: boolean
+          description: (선택) 여행 혜택 · 알림 수신. 보내지 않으면 false
+    TermsInfo:
+      type: object
+      description: 약관 하나의 지금 판
+      properties:
+        type:
+          $ref: '#/components/schemas/TermsType'
+        required:
+          type: boolean
+        version:
+          type: string
+          description: 지금 약관의 판(예 v1). 바뀌면 이전 판에 동의한 회원은 다시 동의해야 한다
+          example: v1
     Login:
       type: object
       properties:
@@ -1063,6 +1411,19 @@ components:
           type: string
         result:
           $ref: '#/components/schemas/Me'
+    ApiResponseListTermsInfo:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          type: array
+          items:
+            $ref: '#/components/schemas/TermsInfo'
     ApiResponseVoid:
       type: object
       properties:
@@ -1241,6 +1602,186 @@ components:
           type: string
         result:
           $ref: '#/components/schemas/StepUpToken'
+    CreateTraveler:
+      type: object
+      description: 여행자 등록. 기본 정보와, 있으면 여권 정보를 함께 보낸다
+      required: [familyName, givenName, birthDate, gender, nationality]
+      properties:
+        self:
+          type: boolean
+          description: 회원 본인인지. 한 명만 본인일 수 있다. 보내지 않으면 false
+        nameKo:
+          type: string
+          nullable: true
+          maxLength: 20
+          description: 한글 이름(선택). 화면 표시용. 비우면 null 로 저장된다
+          example: 홍길동
+        familyName:
+          type: string
+          maxLength: 40
+          pattern: '[A-Z]+([ -][A-Z]+)*'
+          description: 영문 성(여권의 Surname). 영문 · 공백 · 하이픈. 대문자로 바꿔 저장한다
+          example: HONG
+        givenName:
+          type: string
+          maxLength: 40
+          pattern: '[A-Z]+([ -][A-Z]+)*'
+          description: 영문 이름(여권의 Given names). 영문 · 공백 · 하이픈. 대문자로 바꿔 저장한다
+          example: GILDONG
+        birthDate:
+          type: string
+          format: date
+          description: 생년월일. 1900-01-01부터 오늘(한국 날짜)까지
+          example: '1994-03-22'
+        gender:
+          $ref: '#/components/schemas/Gender'
+        nationality:
+          type: string
+          description: 국적. 두 글자 국가 코드(ISO 3166-1 alpha-2). 없는 코드는 COMMON400_1
+          example: KR
+        passport:
+          allOf:
+            - $ref: '#/components/schemas/TravelerPassport'
+          nullable: true
+          description: 여권 정보(선택)
+    UpdateTraveler:
+      type: object
+      description: 여행자 기본 정보 수정. 여권 정보는 바뀌지 않는다
+      required: [familyName, givenName, birthDate, gender, nationality]
+      properties:
+        self:
+          type: boolean
+          description: 회원 본인인지. 한 명만 본인일 수 있다. 보내지 않으면 false
+        nameKo:
+          type: string
+          nullable: true
+          maxLength: 20
+          description: 한글 이름(선택). 비우면 null 로 저장된다
+        familyName:
+          type: string
+          maxLength: 40
+          pattern: '[A-Z]+([ -][A-Z]+)*'
+          description: 영문 성(여권의 Surname)
+        givenName:
+          type: string
+          maxLength: 40
+          pattern: '[A-Z]+([ -][A-Z]+)*'
+          description: 영문 이름(여권의 Given names)
+        birthDate:
+          type: string
+          format: date
+          description: 생년월일. 1900-01-01부터 오늘(한국 날짜)까지
+        gender:
+          $ref: '#/components/schemas/Gender'
+        nationality:
+          type: string
+          description: 국적. 두 글자 국가 코드
+    TravelerPassport:
+      type: object
+      description: 여권 정보. 등록할 때와 PUT /travelers/{travelerId}/passport 에 쓴다
+      required: [number, expiresOn, issuingCountry]
+      properties:
+        number:
+          type: string
+          pattern: '[A-Z0-9]{6,20}'
+          description: 여권번호. 영문 · 숫자 6~20자. 대문자로 바꿔 암호화해 저장한다
+          example: M12345678
+        expiresOn:
+          type: string
+          format: date
+          description: 여권 만료일. 오늘(한국 날짜) 이후여야 한다(당일까지 유효)
+          example: '2032-05-31'
+        issuingCountry:
+          type: string
+          description: 발급 국가. 두 글자 국가 코드
+          example: KR
+    TravelerInfo:
+      type: object
+      description: 여행자 한 명. 여권번호는 끝 4자리만 보인다
+      properties:
+        travelerId:
+          type: integer
+          format: int64
+        self:
+          type: boolean
+          description: 회원 본인인지
+        nameKo:
+          type: string
+          nullable: true
+          description: 한글 이름. 없으면 null
+        familyName:
+          type: string
+          description: 영문 성(대문자)
+        givenName:
+          type: string
+          description: 영문 이름(대문자)
+        birthDate:
+          type: string
+          format: date
+        gender:
+          $ref: '#/components/schemas/Gender'
+        nationality:
+          type: string
+          description: 국적. 두 글자 국가 코드
+        passport:
+          allOf:
+            - $ref: '#/components/schemas/PassportInfo'
+          nullable: true
+          description: 여권 정보. 등록하지 않았으면 null(화면의 "여권 정보 입력됨"은 null 이 아닐 때)
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    PassportInfo:
+      type: object
+      description: 등록한 여권 정보. 번호 전체는 주지 않는다
+      properties:
+        numberMasked:
+          type: string
+          description: 끝 4자리만 남기고 가린 여권번호
+          example: '*****5678'
+        expiresOn:
+          type: string
+          format: date
+        issuingCountry:
+          type: string
+          description: 발급 국가. 두 글자 국가 코드
+    Travelers:
+      type: object
+      properties:
+        maxCount:
+          type: integer
+          format: int32
+          description: 등록할 수 있는 최대 인원. 다 채우면 [추가] 버튼을 막는다
+        travelers:
+          type: array
+          description: 본인이 맨 앞이고 나머지는 등록 순. 없으면 빈 배열
+          items:
+            $ref: '#/components/schemas/TravelerInfo'
+    ApiResponseTravelers:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/Travelers'
+    ApiResponseTravelerInfo:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/TravelerInfo'
     PaymentMethod:
       type: object
       description: 등록한 카드 한 건
