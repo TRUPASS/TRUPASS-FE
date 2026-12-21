@@ -5,8 +5,8 @@ Trupass — "말 한 번으로 떠나고, 결제는 서명 한 번" AI 여행 �
 > **화면**은 디자인까지 입혀져 있고, 지금은 예시 데이터로 채워져 있습니다
 > (랜딩 → 로그인 → 회원 정보 → 검색 → 결과 → 장소 → 결제 → 내 여행).
 > **Google 로그인**은 백엔드와 연동되어 있습니다 (아래 [로그인 (Google)](#로그인-google)).
-> **그 밖의 API 연동**은 뼈대가 따로 있습니다 (OpenAPI 타입 생성, MSW Mock, 요청 → 패키지 → 승인 → 진행 상태).
-> 디자인된 화면에 API 를 붙이면서 뼈대 페이지를 하나씩 합쳐 갑니다. 실제 패스키·토스 연동은 아직 없습니다.
+> 회원 정보 입력 · 약관 재동의 · 검색 · 장소 · 결제 권한 · 탑승객 · 투숙객 · 설정은 백엔드 API 에 붙어 있고, 결제 실행(주문)은 아직 예시 데이터입니다.
+> API 타입은 OpenAPI 스펙에서 생성하고, 백엔드 없이 개발할 때는 MSW Mock 으로 같은 계약을 흉내 냅니다.
 
 ## 5분 온보딩
 
@@ -47,22 +47,9 @@ pnpm dev
 http://localhost:5173 을 열면 랜딩부터 결제 완료 · 내 여행까지 디자인된 화면을 눌러 볼 수 있습니다.
 이 화면들은 예시 데이터로 그리므로 백엔드와 Mock 설정 없이도 동작합니다.
 
-**API 연동 뼈대 — Mock 모드** (백엔드 없이 개발) — `.env.local` 에 `VITE_USE_MOCK=true`
+**Mock 모드** (백엔드 없이 개발) — `.env.local` 에 `VITE_USE_MOCK=true`. Mock 로그인으로 들어가 회원 정보 입력부터 검색 · 결과 · 장소 · 설정까지 이어 볼 수 있습니다. 검색 Mock 시나리오는 아래 [검색 (API)](#검색-api)의 `?mockScenario=` 입니다.
 
-http://localhost:5173/chat → 대화 → 패키지 비교 → 승인 → 진행 상태 순서로 이동할 수 있고,
-진행 상태 페이지는 폴링할 때마다 Mock Saga 단계가 하나씩 진행됩니다.
-
-Mock 시나리오는 URL 쿼리로 바꿀 수 있습니다.
-
-| 쿼리                             | 결과                                             |
-| -------------------------------- | ------------------------------------------------ |
-| (없음) / `?mockScenario=SUCCESS` | 모든 단계 성공 → `COMPLETED`                     |
-| `?mockScenario=SOLD_OUT`         | 숙소 HOLD 실패(매진) → 항공 HOLD 보상 → `FAILED` |
-| `?mockScenario=MANUAL_REVIEW`    | 숙소 PAY 실패 → `NEEDS_MANUAL_REVIEW`            |
-
-예: `http://localhost:5173/checkout/demo?mockScenario=SOLD_OUT`
-
-**API 연동 뼈대 — 실서버 모드** — 백엔드를 `http://localhost:8080` 에 띄우고 `.env.local` 에 `VITE_USE_MOCK=false`
+**실서버 모드** — 백엔드를 `http://localhost:8080` 에 띄우고 `.env.local` 에 `VITE_USE_MOCK=false`
 
 > 백엔드에서 `http://localhost:5173` 에 대한 CORS 를 허용해야 합니다.
 
@@ -102,16 +89,12 @@ Mock 시나리오는 URL 쿼리로 바꿀 수 있습니다.
 
 검색 중 · 검색 결과는 주소에 `?searchId=12&versionNo=1` 이 붙으면 백엔드 검색 API 로 그리고, 없으면 예시 화면입니다. 아래 [검색 (API)](#검색-api).
 
-아래는 API 연동 뼈대 페이지입니다. 위 화면에 API 를 붙이면서 하나씩 합칩니다.
+아래는 디자인 틀 밖의 화면입니다. 예전 API 연동 뼈대(`/chat` · `/packages/:requestId` · `/checkout/:checkoutId` · `/checkout/:checkoutId/approve`)는 지금 흐름(검색 → 장소 → 결제)이 대신해 지웠습니다.
 
-| 경로                            | 페이지         |
-| ------------------------------- | -------------- |
-| `/chat`                         | 대화           |
-| `/packages/:requestId`          | 패키지 비교    |
-| `/checkout/:checkoutId/approve` | 승인           |
-| `/checkout/:checkoutId`         | 진행·결과      |
-| `/payments/success`             | 토스 결제 성공 |
-| `/payments/fail`                | 토스 결제 실패 |
+| 경로                | 페이지                                  |
+| ------------------- | --------------------------------------- |
+| `/payments/success` | 토스 결제 성공 (`toss.ts` 의 성공 주소) |
+| `/payments/fail`    | 토스 결제 실패                          |
 
 ## 디자인 시스템
 
@@ -417,8 +400,9 @@ FE 가 배포본 결과 화면에 맞춰 먼저 적은 계약입니다(아래 [�
 
 API 타입은 손으로 쓰지 않고 OpenAPI 스펙에서 **생성**합니다.
 
-- 지금은 `openapi/trupass.yaml` 에 스펙을 둡니다. 로그인 · 사용자(`/auth/*`, `/users/me`)는 백엔드 코드에 맞춰 적었고, 검색(`/searches/...`)의 시작 · 진행 상태 · 취소 · 요청 표 · 선택한 조합은 팀 Notion "엔드포인트" DB 의 계약(B1 · B2)과 백엔드 코드에, 결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록은 배포본 결과 화면에 맞춰 FE 가 먼저 적었습니다. 나머지(`/api/...`)는 FE 가 먼저 쓴 초안입니다(백엔드에는 아직 없고, 백엔드 경로에는 `/api` 가 붙지 않습니다).
-- 백엔드가 준비되면 `pnpm gen:api --remote` 로 생성하고, 필요하면 `openapi/trupass.yaml` 을 백엔드 스펙으로 교체합니다.
+- 지금은 `openapi/trupass.yaml` 에 스펙을 둡니다. 로그인 · 사용자(`/auth/*`, `/users/me`)는 백엔드 코드에 맞춰 적었고, 검색(`/searches/...`)의 시작 · 진행 상태 · 취소 · 요청 표 · 선택한 조합은 팀 Notion "엔드포인트" DB 의 계약(B1 · B2)과 백엔드 코드에, 결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록은 배포본 결과 화면에 맞춰 FE 가 먼저 적었습니다. 회원 정보 · 약관 판 · 여행자 · 회원 탈퇴(`/users/me/profile` · `DELETE /users/me` · `/terms` · `/travelers`)는 백엔드 `/v3/api-docs` 를 옮겨 적었습니다(스키마 이름도 백엔드와 같습니다). 예전 초안의 `/api/...` 경로는 백엔드에 없어 지웠습니다.
+- `pnpm gen:api --remote` 는 `schema.d.ts` 를 백엔드 스펙으로 바로 덮습니다. 지금은 검색 · 결제 권한 스키마 이름이 FE 초안과 달라(예: `SearchOffers` ↔ `Offers`) 덮으면 타입 오류가 수백 개 납니다.
+  그래서 새 API 는 백엔드 `/v3/api-docs` 의 정의를 `openapi/trupass.yaml` 에 옮겨 적고 `pnpm gen:api` 로 만든 뒤, `--remote` 로 만든 결과(다른 파일로 뽑아)와 칸을 대조합니다. 스키마 이름을 백엔드와 맞추면 그때 `openapi/trupass.yaml` 을 백엔드 스펙으로 교체합니다.
 - 호출은 `src/shared/api/client.ts` 의 `apiClient`(openapi-fetch)로 하고, 쿼리 훅은 `src/shared/api/queries/` 에 둡니다.
 - 스펙을 바꾸면 `src/mocks/handlers.ts` 의 Mock 도 함께 맞춰주세요.
 
@@ -435,10 +419,10 @@ src/
 │   └── layout/ # DesignLayout(디자인된 화면의 틀), AppHeader, AppFooter, 화면 전환
 ├── pages/      # 라우트 단위 페이지 (조립만 합니다)
 ├── features/   # 기능별 컴포넌트·훅
-│               #   화면: landing, auth(Google 로그인 · 계정 메뉴), signup, search, results, places, pay, trips, styleguide
-│               #   API 뼈대: chat, packages, approval, checkout
+│               #   화면: landing, auth(Google 로그인 · 계정 메뉴), signup · profile(회원 정보 · 재동의), search, results, places,
+│               #         pay, travelers(탑승객 · 투숙객), account(설정 · 탈퇴), mandate · passkey · paymentMethod, trips, styleguide
 ├── shared/
-│   ├── api/    # client.ts, auth.ts(로그인 · 로그아웃 · 내 정보), schema.d.ts(생성물), queries/
+│   ├── api/    # client.ts, auth.ts(로그인 · 로그아웃), profile.ts(내 정보 · 회원 정보 · 약관 · 탈퇴), travelers.ts, schema.d.ts(생성물), queries/
 │   ├── auth/   # 로그인 상태(session), 토큰을 붙이고 바꾸는 fetch(authFetch), 로그인 방식(mode)
 │   ├── lib/    # env, format, cx, prompts(적어 둔 검색 문장), passkey, toss(카드 등록창, 결제 요청은 스텁)
 │   ├── sample/ # 화면을 채우는 예시 데이터

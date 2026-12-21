@@ -1,17 +1,9 @@
 import type { Schemas } from '@/shared/api/client';
 import { seoulDate } from '@/shared/lib/seoulDate';
-import type { MockScenario } from './fixtures/checkout';
 import type { MockPlaces } from './fixtures/places';
 import { nextAgreements, type MockProfile, type ProfileInput } from './fixtures/profile';
 import type { MockTraveler } from './fixtures/travelers';
 import type { MockSearch } from './fixtures/search';
-
-interface MockCheckout {
-  packageId: string;
-  scenario: MockScenario;
-  /** GET /api/checkouts/{id} 호출 횟수 */
-  ticks: number;
-}
 
 /** Mock 로그인으로 가입한 사람 */
 export interface MockUser {
@@ -27,8 +19,6 @@ export interface MockUser {
 }
 
 /** 브라우저 탭(또는 테스트) 메모리에만 있는 Mock 상태. 새로고침하면 초기화된다. */
-const checkouts = new Map<string, MockCheckout>();
-let sequence = 0;
 /** 이미 쓴 refresh token (한 번만 쓸 수 있다) */
 const usedRefreshTokens = new Set<string>();
 
@@ -297,17 +287,6 @@ let travelerSeq = 0;
 const placesKey = (searchId: number, versionNo: number) => `${searchId}.${versionNo}`;
 
 export const mockDb = {
-  nextId(prefix: string) {
-    sequence += 1;
-    return `${prefix}-${Date.now().toString(36)}-${sequence}`;
-  },
-  getCheckout(id: string) {
-    return checkouts.get(id);
-  },
-  saveCheckout(id: string, checkout: MockCheckout) {
-    checkouts.set(id, checkout);
-    return checkout;
-  },
   /** Google 계정(sub)으로 찾고, 없으면 가입시킨다. 백엔드 UserService.loginWithGoogle 과 같다 */
   signIn(account: { sub: string; email: string; name: string }): {
     user: MockUser;
@@ -690,8 +669,6 @@ export const mockDb = {
 };
 
 export function resetMockDb() {
-  checkouts.clear();
-  sequence = 0;
   usedRefreshTokens.clear();
   users = null;
   searches = null;
