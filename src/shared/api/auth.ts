@@ -1,4 +1,5 @@
 // 로그인 · 로그아웃 (백엔드 AuthController). 내 정보 · 회원 정보는 profile.ts
+import { afterRefresh } from '@/shared/auth/authFetch';
 import { parseLogin } from '@/shared/auth/payload';
 import { session, sessionFrom } from '@/shared/auth/session';
 import { ApiError, apiClient, unwrapResult } from './client';
@@ -30,7 +31,10 @@ export async function loginWithGoogle(
 }
 
 /**
- * 로그아웃. 이 기기의 로그인 상태를 먼저 지우고, 백엔드에 refresh token 폐기를 알린다.
+ * 로그아웃. 이 기기의 로그인 상태를 먼저 지우고, 백엔드에 refresh token 폐기를 알린다(백엔드는 그 토큰이 속한 세션의 토큰을 모두 폐기한다).
+ * - 진행 중인 재발급이 있으면 그 결과는 버린다(새 토큰을 저장하지 않는다 · authFetch). 그 응답이 AUTH401_3 이어도 이미 로그아웃한 것으로 본다.
+ * - 알리는 요청은 진행 중인 재발급(다른 탭 포함)이 끝난 뒤에 보낸다(afterRefresh). 로그아웃이 먼저 서버에 닿고 같은 토큰의 재발급이
+ *   뒤따르면 백엔드가 탈취로 보고 다른 기기의 세션까지 폐기한다. 이미 재발급에 쓴 토큰을 보내도 백엔드가 세션째 폐기한다.
  * 알리지 못해도(네트워크 오류 등) 이 기기에서는 로그아웃된 상태다. access token 은 만료될 때까지(30분) 유효하다.
  */
 export async function logout(): Promise<void> {
@@ -38,7 +42,9 @@ export async function logout(): Promise<void> {
   session.end('signed-out'); // 직접 끝냈다: 이 탭에도 다른 탭에도 만료 안내를 띄우지 않는다
   if (!current) return;
   try {
-    await apiClient.POST('/auth/logout', { body: { refreshToken: current.refreshToken } });
+    await afterRefresh(() =>
+      apiClient.POST('/auth/logout', { body: { refreshToken: current.refreshToken } }),
+    );
   } catch {
     // 이미 이 기기의 로그인 상태는 지웠다
   }

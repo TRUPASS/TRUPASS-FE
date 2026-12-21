@@ -2,10 +2,13 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
+import { RouterProvider as DomRouterProvider } from 'react-router/dom';
 import { AppHeader } from '@/app/layout/AppHeader';
 import { routes } from '@/app/routes';
 import { SignupPage } from '@/pages/SignupPage';
+import { RequireSession } from './RequireSession';
 import { session, sessionFrom } from '@/shared/auth/session';
+import { signInMock } from '@/test/mockSession';
 import { server } from '@/test/server';
 import { renderWithQuery } from '@/test/render';
 
@@ -116,4 +119,45 @@ describe('계정 메뉴 · 로그인이 필요한 화면', () => {
     expect(screen.getByLabelText('닉네임')).toHaveValue('김하림');
     expect(screen.getAllByText('harim@example.com').length).toBeGreaterThan(0);
   });
+
+  it.each([
+    ['계정 메뉴', routes.travelers],
+    ['회원 정보 입력 화면의 [로그아웃]', routes.signup],
+  ])(
+    '로그인이 필요한 화면에서 %s 로 로그아웃해도 로그인 화면으로 튀지 않고 랜딩으로 간다',
+    async (_, path) => {
+      // Mock API 가 받아 주는 토큰으로 로그인한다 (화면이 보내는 요청이 401 로 세션을 끝내지 않게)
+      signInMock({ sub: 'harim', email: 'harim@example.com', name: '김하림' }, { profile: false });
+      const router = createMemoryRouter(
+        [
+          { path: routes.landing, element: <p>랜딩</p> },
+          { path: routes.login, element: <p>로그인 화면</p> },
+          {
+            path: routes.travelers,
+            element: (
+              <RequireSession>
+                <AppHeader />
+              </RequireSession>
+            ),
+          },
+          { path: routes.signup, element: <SignupPage /> },
+        ],
+        { initialEntries: [path] },
+      );
+      // 앱(App.tsx)처럼 react-router/dom 의 RouterProvider 로 그린다. 이동을 미뤄 그리는 사이 로그인 상태가 먼저 지워져
+      // 로그인 화면으로 튀는 경합은 jsdom 에서 재현되지 않아 브라우저로 확인했다(useLogout 의 flushSync). 여기서는 도착 화면만 본다
+      renderWithQuery(<DomRouterProvider router={router} />);
+
+      if (path === routes.signup) {
+        await userEvent.click(await screen.findByRole('button', { name: '로그아웃' }));
+      } else {
+        await userEvent.click(screen.getByRole('button', { name: '김하림님 계정 메뉴' }));
+        await userEvent.click(screen.getByRole('button', { name: '로그아웃' }));
+      }
+
+      await waitFor(() => expect(session.get()).toBeNull());
+      expect(await screen.findByText('랜딩')).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe(routes.landing);
+    },
+  );
 });

@@ -1,4 +1,5 @@
 import { http, HttpResponse } from 'msw';
+import { logout } from '@/shared/api/auth';
 import { apiClient } from '@/shared/api/client';
 import { env } from '@/shared/lib/env';
 import { server } from '@/test/server';
@@ -438,6 +439,51 @@ describe('authFetch (API 클라이언트)', () => {
       held.open();
       await pending;
 
+      expect(session.get()).toBeNull();
+      expect(session.ended()).toBe('signed-out');
+    });
+
+    it('직접 로그아웃한 뒤 늦게 온 AUTH401_3(로그아웃으로 폐기됨)은 이미 로그아웃한 것으로 본다 (폐기 안내를 띄우지 않는다)', async () => {
+      backend();
+      const held = heldRefresh({ revoked: true, code: 'AUTH401_3' });
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+
+      const pending = apiClient.GET('/users/me');
+      await held.started;
+      session.end('signed-out');
+      held.open();
+      await pending;
+
+      expect(session.get()).toBeNull();
+      expect(session.ended()).toBe('signed-out');
+    });
+
+    it('로그아웃 요청은 진행 중인 재발급이 끝난 뒤에 보내고, 재발급이 받은 새 토큰은 저장하지 않는다', async () => {
+      backend();
+      const held = heldRefresh();
+      const sent: string[] = [];
+      server.use(
+        http.post('*/auth/logout', async ({ request }) => {
+          sent.push(((await request.json()) as { refreshToken: string }).refreshToken);
+          return ok(undefined);
+        }),
+      );
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+
+      const pending = apiClient.GET('/users/me');
+      await held.started;
+      const out = logout();
+      // 이 기기의 로그인 상태는 바로 지운다
+      expect(session.get()).toBeNull();
+      await new Promise((r) => setTimeout(r, 50));
+      // 재발급이 서버에 닿기 전에 로그아웃이 먼저 가면, 백엔드가 늦게 온 재발급을 탈취로 보고 다른 기기 세션까지 폐기한다
+      expect(sent).toEqual([]);
+
+      held.open();
+      await pending;
+      await out;
+      // 로그아웃은 원래 토큰으로 보낸다. 백엔드가 그 세션의 토큰(재발급이 받은 새 토큰 포함)을 모두 폐기한다
+      expect(sent).toEqual(['refresh-1']);
       expect(session.get()).toBeNull();
       expect(session.ended()).toBe('signed-out');
     });

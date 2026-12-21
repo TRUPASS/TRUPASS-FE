@@ -76,6 +76,16 @@ export function refreshSession(used: string): Promise<Session | null> {
   return inflight;
 }
 
+/**
+ * 진행 중인 토큰 재발급이 끝난 뒤에 work 를 한다. 같은 탭의 재발급은 끝날 때까지 기다리고, 다른 탭과는 Web Locks 로 차례를 맞춘다.
+ * 로그아웃이 쓴다: 백엔드는 로그아웃으로 폐기된 refresh token 으로 재발급이 오면 탈취로 보고 그 사람의 다른 기기 세션까지 모두 폐기한다.
+ * 재발급이 서버에 먼저 닿게 한 뒤 로그아웃을 보내면, 로그아웃이 그 재발급이 받은 새 토큰까지 세션 단위로 폐기한다.
+ */
+export function afterRefresh<T>(work: () => Promise<T>): Promise<T> {
+  const pending = inflight ?? Promise.resolve(null);
+  return pending.catch(() => null).then(() => inTurn(work));
+}
+
 function inTurn<T>(work: () => Promise<T>): Promise<T> {
   const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
   if (!locks) return work();
