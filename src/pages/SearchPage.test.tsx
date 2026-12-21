@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { withNotice } from '@/features/search/notice';
 import { mockDb } from '@/mocks/db';
-import { failure } from '@/mocks/fixtures/auth';
+import { failure, ok } from '@/mocks/fixtures/auth';
 import type { MockSearch } from '@/mocks/fixtures/search';
 import { createHandlers } from '@/mocks/handlers';
 import { session, sessionFrom } from '@/shared/auth/session';
@@ -383,6 +383,26 @@ describe('새 검색: 최근 검색', () => {
     expect(within(box()).getByText(EMPTY)).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 100));
     expect(asked).toEqual([]);
+  });
+
+  it('받는 동안에는 빈 목록 문구 대신 불러오는 중이라고 한다 (빈 문구는 빈 배열일 때만)', async () => {
+    signInMock();
+    let answer: () => void = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.get('*/searches', async () => {
+        await answered;
+        return HttpResponse.json(ok([]));
+      }),
+    );
+    renderSearchApp('/search');
+
+    expect(await within(box()).findByText('최근 검색을 불러오고 있습니다.')).toBeInTheDocument();
+    expect(within(box()).queryByText(EMPTY)).not.toBeInTheDocument();
+    answer();
+    expect(await within(box()).findByText(EMPTY)).toBeInTheDocument();
   });
 
   it('불러오지 못하면 그렇게 알린다', async () => {

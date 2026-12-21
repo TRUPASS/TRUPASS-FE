@@ -113,7 +113,8 @@ export function SearchPage() {
   const [notice, setNotice] = useState(() => readNotice(location.state));
   // 최근 검색은 로그인한 회원에게만 있다
   const signedIn = useSignedInUser() !== null;
-  const recent = useRecentSearches({ enabled: searchApiOn && signedIn });
+  const recentOn = searchApiOn && signedIn;
+  const recent = useRecentSearches({ enabled: recentOn });
   const recents = recent.data ?? [];
 
   const submit = () => {
@@ -226,11 +227,12 @@ export function SearchPage() {
               </ul>
             ) : (
               <p className="t-sm c3">
-                {recent.isLoading
-                  ? '최근 검색을 불러오고 있습니다.'
-                  : recent.isError
-                    ? '최근 검색을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.'
-                    : '아직 검색 내역이 없습니다. 검색한 조건은 여기에 남아 다시 불러올 수 있습니다.'}
+                {/* 빈 목록 문구는 받은 목록이 비었을 때만 쓴다 (로그인 없이 화면만 볼 때는 디자인 그대로) */}
+                {recent.isError && !recent.data
+                  ? '최근 검색을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.'
+                  : recent.data || !recentOn
+                    ? '아직 검색 내역이 없습니다. 검색한 조건은 여기에 남아 다시 불러올 수 있습니다.'
+                    : '최근 검색을 불러오고 있습니다.'}
               </p>
             )}
           </div>
