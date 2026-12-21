@@ -273,6 +273,14 @@ TRUPASS 용 OAuth 2.0 클라이언트(웹 애플리케이션)는 발급되어 �
   기기에 남은 값은 낡았을 수 있어(다른 기기에서 입력을 마쳤을 수 있다) 이 탭에서 서버로 확인한 값(로그인 응답 · `GET /users/me` · 저장 응답)일 때만 막습니다(`session.confirmed()`). 이미 입력을 마친 사람이 `/signup` 을 열면 다음 화면으로 보냅니다.
 - 화면에 부르는 이름은 닉네임이 먼저이고, 없으면 Google 계정의 이름입니다. 입력한 관심사 · 연령대는 백엔드가 AI 조합 추천과 장소 추천에 씁니다(FE 는 저장만 합니다).
 
+### 약관 재동의
+
+- `GET /users/me`(로그인 응답 `user` 도 같음)의 `agreements.outdated` 는 지금 판이 아닌 판에 동의한 약관, `reconsentRequired` 는 회원 정보 입력을 마친 회원의 필수 약관 중 하나라도 `outdated` 면 `true` 입니다. 약관마다 지금 판은 `GET /terms`(`[{type, required, version}]`)이고 회원 정보 입력 · 재동의 화면의 약관 옆에 적습니다.
+- `reconsentRequired` 가 `true` 면 앱에 들어올 때(로그인 · 회원 정보 입력 화면 제외) 닫을 수 없는 재동의 창을 띄웁니다(`src/features/profile/ReconsentGate.tsx`). 동의하거나 로그아웃합니다.
+  동의하면 `PUT /users/me/profile` 에 지금 `Me` 의 닉네임 · 출생 연도 · 성별 · 관심사를 그대로 넣고 약관을 `true` 로 보냅니다. 응답의 `reconsentRequired` 가 `false` 가 되면 창이 닫힙니다.
+- 마케팅(선택)도 지난 판이면 창에서 체크하지 않은 채 함께 묻습니다. 보지 않은 새 판에 동의한 것으로 적지 않기 위해서이고, 체크하지 않으면 수신이 해제된다고 알립니다. 마케팅만 지난 판이면 창을 띄우지 않고 설정의 마케팅 수신 옆에 "새 약관 동의 필요"만 표시합니다.
+- 지금 판은 모두 `v1` 이라 실제로 재동의가 뜨는 회원은 없습니다. 확인하려면 로컬 DB 에서 `UPDATE user_agreements SET version='v0' WHERE terms_type='TERMS_OF_SERVICE';` 를 실행합니다. Mock 에서는 `mockDb.setAgreementVersion(userId, 'TERMS_OF_SERVICE', 'v0')` 입니다.
+
 ## 탑승객 · 투숙객 (여행자 API)
 
 결제 확인 화면의 [탑승객 · 투숙객]과 설정의 `/account/travelers` 가 같은 목록 · 편집(`src/features/travelers/TravelerManager.tsx`)을 씁니다. 결제 확인 화면에서는 창(`Modal`)으로 띄웁니다. 패스키 재확인은 없습니다.

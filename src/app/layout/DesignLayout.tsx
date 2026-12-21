@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Navigate, Outlet, ScrollRestoration, useLocation } from 'react-router';
 import { routes } from '@/app/routes';
 import { authEntryQuery, needsProfileFirst } from '@/features/auth/next';
+import { ReconsentGate } from '@/features/profile/ReconsentGate';
 import { useSignedInUser } from '@/shared/auth/member';
 import { session } from '@/shared/auth/session';
 import { useBodyClass } from '@/shared/hooks/useBodyClass';
@@ -16,6 +17,7 @@ import { needsVeil, useLeave } from './useLeave';
  * - 회원 정보 입력을 마치지 않은 사람이 회원 화면(검색 · 결제 · 내 여행 · 계정)으로 오면 회원 정보 입력으로 보낸다.
  *   로그인 화면을 거치지 않는 이동(랜딩의 [새 검색], 북마크, 새로고침)도 여기서 막는다. 기기에 남아 있던 값은 낡았을 수 있어
  *   (다른 기기에서 입력을 마쳤을 수 있다) 이 탭에서 서버로 확인한 값일 때만 막는다. 앱을 막 열었으면 SessionSync 가 확인한 뒤 막는다.
+ * - 필수 약관이 지난 판이면(reconsentRequired) 재동의 창을 띄운다(ReconsentGate).
  */
 export function DesignLayout() {
   useBodyClass('tp');
@@ -60,7 +62,10 @@ export function DesignLayout() {
       {needsProfile ? (
         <Navigate to={`${routes.signup}${authEntryQuery(search)}`} replace />
       ) : (
-        <Outlet />
+        <>
+          <Outlet />
+          <ReconsentGate />
+        </>
       )}
       <div className="veil" aria-hidden="true">
         <i />
