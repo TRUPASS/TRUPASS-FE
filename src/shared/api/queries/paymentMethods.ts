@@ -96,8 +96,18 @@ export function useUnlinkPaymentMethod() {
   };
 }
 
-/** 등록 · 삭제 뒤에 목록을 다시 불러오게 한다 */
+/**
+ * 카드 등록 · 삭제나 결제 권한 등록 · 폐기 뒤에 목록을 다시 불러오게 한다.
+ * 처음 불러오는 중이면 그 조회부터 멈춘다. 받아 둔 목록이 없으면 invalidateQueries 가 진행 중인 조회를 그대로 써서,
+ * 바뀌기 전에 읽은 목록이 남을 수 있다. 받아 둔 목록이 있으면 invalidateQueries 가 알아서 멈추고 다시 묻는다.
+ */
 export function useRefreshPaymentMethods() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: queryKeys.paymentMethods });
+  return async () => {
+    const filter = { queryKey: queryKeys.paymentMethods };
+    if (queryClient.getQueryData(queryKeys.paymentMethods) === undefined) {
+      await queryClient.cancelQueries(filter);
+    }
+    await queryClient.invalidateQueries(filter);
+  };
 }

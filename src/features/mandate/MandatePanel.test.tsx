@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
+import { getResponse, http, HttpResponse } from 'msw';
 import { MemoryRouter } from 'react-router';
 import { mockDb } from '@/mocks/db';
 import { failure } from '@/mocks/fixtures/auth';
+import { handlers } from '@/mocks/handlers';
 import type { PaymentMethodList } from '@/shared/api/paymentMethod';
 import { queryKeys } from '@/shared/api/queries/keys';
 import { usePaymentMethods } from '@/shared/api/queries/paymentMethods';
@@ -114,6 +115,37 @@ describe('결제수단 관리의 결제 권한 (MandatePanel)', () => {
     expect(screen.getByText('미등록')).toBeInTheDocument();
     expect(status()).toBe('REVOKED');
     expect(linked()).toEqual([false]);
+  });
+
+  it('카드 목록을 처음 불러오는 사이 폐기하면 폐기 전 목록을 쓰지 않고 다시 불러온다', async () => {
+    registered();
+    // 첫 조회는 서버가 폐기 전에 읽고 응답만 늦게 보낸다
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const sent = vi.fn();
+    server.use(
+      http.get(
+        '*/payment-methods',
+        async ({ request }) => {
+          const response = await getResponse(handlers, request);
+          await held;
+          sent();
+          return response;
+        },
+        { once: true },
+      ),
+    );
+    const { client, linked } = renderPanel();
+    await confirm();
+    expect(await screen.findByText('결제 권한을 폐기했습니다.')).toBeInTheDocument();
+    expect(client.getQueryState(queryKeys.paymentMethods)?.status).not.toBe('error');
+
+    release();
+    await waitFor(() => expect(sent).toHaveBeenCalled());
+    await waitFor(() => expect(linked()).toBeDefined());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(linked()).toEqual([false]);
+    expect(client.getQueryState(queryKeys.paymentMethods)?.status).toBe('success');
   });
 
   it('물음에서 [취소]하면 그대로 둔다', async () => {
