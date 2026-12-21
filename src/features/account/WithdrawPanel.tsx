@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { routes } from '@/app/routes';
 import { forgetGoogleSelection } from '@/features/auth/gis';
-import { loginPathFrom } from '@/features/auth/next';
+import { signOutToLogin } from '@/features/auth/relogin';
 import { logout } from '@/shared/api/auth';
 import { usePasskeys } from '@/shared/api/queries/passkeys';
 import { session } from '@/shared/auth/session';
@@ -31,11 +31,13 @@ export function WithdrawPanel() {
   const hasPasskeys = passkeys.data ? passkeys.data.length > 0 : undefined;
 
   const run = async () => {
-    if (!agreed || busy) return;
+    // 탈퇴를 시작한 사람. 보내는 요청과 끝난 뒤의 정리를 이 사람에게만 한다
+    const owner = session.get()?.user.userId;
+    if (!agreed || busy || owner === undefined) return;
     setBusy(true);
     setFailure(null);
     try {
-      await withdraw(hasPasskeys);
+      await withdraw(hasPasskeys, owner);
     } catch (error) {
       const cancelled = error instanceof StepUpError && error.reason === 'cancelled';
       setFailure({
@@ -46,19 +48,23 @@ export function WithdrawPanel() {
       setBusy(false);
       return;
     }
+    // 응답을 기다리는 사이 다른 탭에서 다른 계정으로 로그인했으면 그 사람의 로그인 상태는 건드리지 않는다
+    if (session.get()?.user.userId !== owner) return;
     // 서버가 토큰을 모두 폐기했다. 화면을 먼저 옮긴 뒤 이 기기의 로그인 상태를 지운다.
     // 이동을 바로 그려 둔다(flushSync): 미뤄 그리는 사이 로그인 상태가 먼저 지워지면 이 화면(RequireSession)이 로그인 화면으로 보낸다
     forgetGoogleSelection();
     await navigate(routes.landing, { replace: true, flushSync: true });
-    session.end('signed-out');
+    if (session.get()?.user.userId === owner) session.end('signed-out');
   };
 
-  /** 다시 로그인하러 간다. 로그인을 마치면 이 화면으로 돌아온다 */
+  /**
+   * 다시 로그인하러 간다. 로그인 상태를 지우는 순간 이 화면(RequireSession)이 돌아올 곳(/account)을 붙여 로그인 화면으로 보낸다.
+   * 서버 폐기(진행 중인 재발급을 기다릴 수 있다)를 기다리는 동안에도 돌아올 곳이 붙어 있다. 로그인을 마치면 이 화면으로 돌아온다
+   */
   const signInAgain = async () => {
     setBusy(true);
     forgetGoogleSelection();
-    await logout();
-    await navigate(loginPathFrom(routes.account), { replace: true });
+    await signOutToLogin(routes.account, logout);
   };
 
   return (

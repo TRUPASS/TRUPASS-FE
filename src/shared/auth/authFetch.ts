@@ -80,10 +80,38 @@ export function refreshSession(used: string): Promise<Session | null> {
  * 진행 중인 토큰 재발급이 끝난 뒤에 work 를 한다. 같은 탭의 재발급은 끝날 때까지 기다리고, 다른 탭과는 Web Locks 로 차례를 맞춘다.
  * 로그아웃이 쓴다: 백엔드는 로그아웃으로 폐기된 refresh token 으로 재발급이 오면 탈취로 보고 그 사람의 다른 기기 세션까지 모두 폐기한다.
  * 재발급이 서버에 먼저 닿게 한 뒤 로그아웃을 보내면, 로그아웃이 그 재발급이 받은 새 토큰까지 세션 단위로 폐기한다.
+ * 기다리는 것은 각각 10초까지다: 재발급 응답이 오지 않아도 로그아웃(서버 폐기)은 보낸다.
  */
 export function afterRefresh<T>(work: () => Promise<T>): Promise<T> {
-  const pending = inflight ?? Promise.resolve(null);
-  return pending.catch(() => null).then(() => inTurn(work));
+  const waited = inflight
+    ? Promise.race([inflight.catch(() => null), delay(AFTER_REFRESH_LIMIT_MS)])
+    : Promise.resolve(null);
+  return waited.then(() => inTurnWithin(work, AFTER_REFRESH_LIMIT_MS));
+}
+
+const delay = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null), ms));
+
+/** 재발급을 기다리는 한도. 넘기면 기다리지 않고 work 를 한다 (재발급이 끝나지 않아도 로그아웃은 보내야 한다) */
+const AFTER_REFRESH_LIMIT_MS = 10_000;
+
+/** 차례(Web Locks)를 limitMs 까지만 기다린다. 넘기면 차례 없이 한다 */
+function inTurnWithin<T>(work: () => Promise<T>, limitMs: number): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (!locks) return work();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), limitMs);
+  return new Promise<T>((resolve, reject) => {
+    locks
+      .request('tp.auth.refresh', { signal: controller.signal }, () => {
+        clearTimeout(timer);
+        return work().then(resolve, reject);
+      })
+      .catch((error: unknown) => {
+        clearTimeout(timer);
+        if (controller.signal.aborted) work().then(resolve, reject);
+        else reject(error);
+      });
+  });
 }
 
 function inTurn<T>(work: () => Promise<T>): Promise<T> {
@@ -122,7 +150,8 @@ async function rotate(used: string): Promise<Session | null> {
   );
   if (!tokens) return null;
   if (replacedSince(current)) return sameUserNow(current);
-  const next = sessionFrom(tokens, current.user);
+  // 같은 세션이다. 응답을 기다리는 사이 회원 정보 저장 등으로 사용자 정보가 바뀌었을 수 있으니 지금 값을 쓴다
+  const next = sessionFrom(tokens, session.get()?.user ?? current.user);
   session.set(next);
   return next;
 }

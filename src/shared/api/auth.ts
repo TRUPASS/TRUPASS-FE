@@ -43,7 +43,11 @@ export async function logout(): Promise<void> {
   if (!current) return;
   try {
     await afterRefresh(() =>
-      apiClient.POST('/auth/logout', { body: { refreshToken: current.refreshToken } }),
+      // keepalive: 보낸 뒤 탭을 닫아도 요청은 끝까지 간다
+      apiClient.POST('/auth/logout', {
+        body: { refreshToken: current.refreshToken },
+        keepalive: true,
+      }),
     );
   } catch {
     // 이미 이 기기의 로그인 상태는 지웠다

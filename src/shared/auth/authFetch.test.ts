@@ -458,6 +458,58 @@ describe('authFetch (API 클라이언트)', () => {
       expect(session.ended()).toBe('signed-out');
     });
 
+    it('재발급을 기다리는 사이 회원 정보를 저장했으면 새 토큰과 함께 저장한 회원 정보를 유지한다', async () => {
+      backend();
+      const held = heldRefresh();
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+
+      const pending = apiClient.GET('/users/me');
+      await held.started;
+      // 같은 세션에서 회원 정보 저장 응답이 먼저 왔다 (refresh token 은 그대로)
+      session.setUser(
+        { ...USER, nickname: '새닉네임', profileCompleted: true },
+        { confirmed: true },
+      );
+      held.open();
+      await pending;
+
+      expect(session.get()).toMatchObject({
+        refreshToken: 'refresh-late',
+        user: { nickname: '새닉네임', profileCompleted: true },
+      });
+      expect(session.confirmed()).toBe(true);
+    });
+
+    it('재발급이 끝나지 않아도 10초가 지나면 로그아웃 요청을 보낸다', async () => {
+      backend();
+      const held = heldRefresh();
+      const sent: string[] = [];
+      server.use(
+        http.post('*/auth/logout', async ({ request }) => {
+          sent.push(((await request.json()) as { refreshToken: string }).refreshToken);
+          return ok(undefined);
+        }),
+      );
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+      const pending = apiClient.GET('/users/me');
+      await held.started;
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const out = logout();
+        await vi.advanceTimersByTimeAsync(9_000);
+        expect(sent).toEqual([]);
+        await vi.advanceTimersByTimeAsync(1_500);
+        vi.useRealTimers();
+        await out;
+        expect(sent).toEqual(['refresh-1']);
+      } finally {
+        vi.useRealTimers();
+        held.open();
+        await pending;
+      }
+    });
+
     it('로그아웃 요청은 진행 중인 재발급이 끝난 뒤에 보내고, 재발급이 받은 새 토큰은 저장하지 않는다', async () => {
       backend();
       const held = heldRefresh();
