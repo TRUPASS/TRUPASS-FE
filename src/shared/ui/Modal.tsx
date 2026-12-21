@@ -13,9 +13,12 @@ interface ModalProps {
   children: ReactNode;
 }
 
+/** 열려 있는 창 수. 바탕 스크롤 잠금(html.mdl-open)은 마지막 창이 닫힐 때만 푼다 */
+let openCount = 0;
+
 /**
  * 화면 위에 띄우는 창. 브라우저의 <dialog>(showModal)를 써서 뒤의 화면을 누를 수 없게 하고 초점을 창 안에 둔다.
- * 연 동안에는 바탕 화면의 스크롤을 막고, 닫으면 연 곳으로 초점을 돌려준다.
+ * 연 동안에는 바탕 화면의 스크롤을 막고(창이 여럿이면 마지막 창이 닫힐 때 푼다), 닫으면 연 곳으로 초점을 돌려준다.
  * showModal 이 없는 환경(테스트의 jsdom)에서는 open 속성으로 연다.
  */
 export function Modal({ title, sub, onClose, foot, children }: ModalProps) {
@@ -35,6 +38,7 @@ export function Modal({ title, sub, onClose, foot, children }: ModalProps) {
     } else {
       dialog.setAttribute('open', '');
     }
+    openCount += 1;
     document.documentElement.classList.add('mdl-open');
     // Esc: 닫을 수 있는 창이면 닫고, 아니면 막는다
     const onCancel = (e: Event) => {
@@ -45,7 +49,8 @@ export function Modal({ title, sub, onClose, foot, children }: ModalProps) {
     return () => {
       dialog.removeEventListener('cancel', onCancel);
       if (typeof dialog.close === 'function' && dialog.open) dialog.close();
-      document.documentElement.classList.remove('mdl-open');
+      openCount -= 1;
+      if (openCount === 0) document.documentElement.classList.remove('mdl-open');
       opener?.focus?.();
     };
   }, []);

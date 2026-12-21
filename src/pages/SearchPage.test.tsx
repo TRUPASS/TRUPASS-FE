@@ -420,6 +420,31 @@ describe('새 검색: 최근 검색', () => {
     expect(rows()).toHaveLength(0);
   });
 
+  it('받아 둔 빈 목록이 있어도 다시 받다가 실패하면 실패를 알린다', async () => {
+    signInMock();
+    const router = renderSearchApp('/search', { staleTime: 30_000 });
+    expect(await within(box()).findByText(EMPTY)).toBeInTheDocument();
+
+    await router.navigate('/pay/mandate');
+    expect(await screen.findByText('결제 권한 화면')).toBeInTheDocument();
+    server.use(
+      http.get('*/searches', () =>
+        HttpResponse.json(failure('COMMON500', '서버 오류입니다.'), { status: 500 }),
+      ),
+    );
+    await router.navigate('/search');
+    await screen.findByRole('heading', { name: '최근 검색' });
+
+    await waitFor(
+      () =>
+        expect(
+          within(box()).getByText('최근 검색을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.'),
+        ).toBeInTheDocument(),
+      { timeout: 3000 },
+    );
+    expect(within(box()).queryByText(EMPTY)).not.toBeInTheDocument();
+  });
+
   it('다른 화면에 다녀오면 받아 둔 목록을 그대로 두지 않고 다시 받는다', async () => {
     const user = signInMock();
     // 앱처럼 받은 값을 30초 동안 다시 묻지 않는 설정
