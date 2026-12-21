@@ -22,6 +22,8 @@ export interface MockUser {
   createdAt: string;
   /** 회원 정보. 회원 정보 입력 전(또는 예전에 저장한 사람)이면 없다 */
   profile?: MockProfile;
+  /** 탈퇴한 때. 탈퇴하면 Google 계정과의 연결이 끊겨 같은 계정으로 다시 로그인하면 새 회원이 된다 */
+  withdrawnAt?: string;
 }
 
 /** 브라우저 탭(또는 테스트) 메모리에만 있는 Mock 상태. 새로고침하면 초기화된다. */
@@ -312,7 +314,7 @@ export const mockDb = {
     newUser: boolean;
   } {
     const list = allUsers();
-    const found = list.find((u) => u.sub === account.sub);
+    const found = list.find((u) => u.sub === account.sub && !u.withdrawnAt);
     if (found) return { user: found, newUser: false };
     const user: MockUser = {
       userId: list.reduce((max, u) => Math.max(max, u.userId), 0) + 1,
@@ -357,6 +359,23 @@ export const mockDb = {
       agreed: ['TERMS_OF_SERVICE', 'PRIVACY_COLLECTION'],
       ...change,
     });
+  },
+  /**
+   * 회원 탈퇴 (백엔드 UserService.withdraw). 개인정보 · 회원 정보 · 약관 동의를 지우고 여행자 · 패스키를 지운다.
+   * 같은 Google 계정으로 다시 로그인하면 새 회원이 된다. 이 회원의 토큰으로 오는 요청은 USER401_1 이다
+   */
+  withdrawUser(userId: number) {
+    const list = allUsers();
+    const user = list.find((u) => u.userId === userId);
+    if (!user) return;
+    user.withdrawnAt = new Date().toISOString();
+    user.sub = `withdrawn:${userId}`;
+    user.email = `withdrawn-${userId}@invalid`;
+    user.name = '';
+    delete user.profile;
+    saveUsers(list);
+    travelers = travelers.filter((t) => t.userId !== userId);
+    for (const p of mockDb.passkeysOf(userId)) mockDb.deletePasskey(p.passkeyId);
   },
   /** 내 여행자: 본인이 맨 앞이고 나머지는 등록 순 (백엔드 findAllByUserIdOrderBySelfDescIdAsc) */
   travelersOf(userId: number): MockTraveler[] {

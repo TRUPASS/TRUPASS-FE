@@ -1,6 +1,7 @@
 import { createBrowserRouter, type RouteObject } from 'react-router';
 import { RequireSession } from '@/features/auth/RequireSession';
 import { SessionEndGate } from '@/features/auth/SessionEndGate';
+import { AccountPage } from '@/pages/AccountPage';
 import { ApprovalPage } from '@/pages/ApprovalPage';
 import { ChatPage } from '@/pages/ChatPage';
 import { CheckoutPage } from '@/pages/CheckoutPage';
@@ -60,6 +61,14 @@ export const router = createBrowserRouter([
       { path: routes.paying, element: <PayingPage /> },
       { path: routes.complete, element: <CompletePage /> },
       { path: routes.trips, element: <TripsPage /> },
+      {
+        path: routes.account,
+        element: (
+          <RequireSession>
+            <AccountPage />
+          </RequireSession>
+        ),
+      },
       {
         path: routes.paymentMethods,
         element: (

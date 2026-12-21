@@ -163,7 +163,11 @@ function signedInUser(request: Request): MockUser | Response {
   if (userId === null) {
     return json(failure('COMMON401_1', 'access token이 올바르지 않거나 만료됐습니다.'), 401);
   }
-  return mockDb.findUser(userId) ?? json(failure('USER404_1', '사용자를 찾을 수 없습니다.'), 404);
+  const user = mockDb.findUser(userId);
+  if (!user) return json(failure('USER404_1', '사용자를 찾을 수 없습니다.'), 404);
+  // 탈퇴한 회원의 access token 은 만료까지 남지만 백엔드처럼 USER401_1 로 거절한다
+  if (user.withdrawnAt) return json(failure('USER401_1', '탈퇴한 계정입니다.'), 401);
+  return user;
 }
 
 /** 패스키 · 재확인 에러 응답 (백엔드 PasskeyErrorCode 와 같은 상태 · 문구) */
@@ -345,8 +349,8 @@ export function createHandlers({
       const token = body?.refreshToken ?? '';
       const read = readRefreshToken(token);
       const user = read ? mockDb.findUser(read.userId) : undefined;
-      // 모르는 토큰이거나 이미 쓴(폐기된) 토큰. 백엔드처럼 만료보다 먼저 본다
-      if (!read || !user || mockDb.refreshTokenUsed(token)) {
+      // 모르는 토큰이거나 이미 쓴(폐기된) 토큰. 탈퇴하면 그 회원의 토큰은 모두 폐기된다. 백엔드처럼 만료보다 먼저 본다
+      if (!read || !user || user.withdrawnAt || mockDb.refreshTokenUsed(token)) {
         return json(failure('AUTH401_3', 'refresh token이 올바르지 않습니다.'), 401);
       }
       // 세션 만료: 오래 쓰지 않아 토큰이 만료됐거나, 세션 절대 만료가 지났거나 곧 지난다.
@@ -384,6 +388,19 @@ export function createHandlers({
       return saved
         ? json(ok(me(saved)))
         : json(failure('USER404_1', '사용자를 찾을 수 없습니다.'), 404);
+    }),
+
+    // 회원 탈퇴 (백엔드 UserController.withdraw). 패스키가 있으면 재확인 토큰(USER_WITHDRAW)이 있어야 한다.
+    // 패스키가 없으면 헤더 없이 통과한다(첫 패스키 등록처럼 "최근 로그인" 관문은 늘 통과. PASSKEY403_6 은 테스트에서 덮어써서 낸다)
+    http.delete(api('/users/me'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      if (mockDb.passkeysOf(user.userId).length > 0 || request.headers.get('X-Step-Up-Token')) {
+        const denied = consumeStepUp(request, user, 'USER_WITHDRAW');
+        if (denied) return denied;
+      }
+      mockDb.withdrawUser(user.userId);
+      return json(ok());
     }),
 
     http.get(api('/terms'), ({ request }) => {

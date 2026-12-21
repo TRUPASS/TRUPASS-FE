@@ -97,6 +97,7 @@ Mock 시나리오는 URL 쿼리로 바꿀 수 있습니다.
 | `/pay/complete`      | 결제 완료                                                       |
 | `/trips`             | 내 여행                                                         |
 | `/account/travelers` | 탑승객 · 투숙객(여행자) 관리 — 결제 전에 미리 등록해 둔다       |
+| `/account`           | 설정 — 회원 정보 수정 · 여행 혜택 · 알림 수신 · 회원 탈퇴       |
 | `/styleguide`        | 디자인 기준 — 색 · 글꼴 · 컴포넌트 · 움직임을 한 장에 모은 문서 |
 
 검색 중 · 검색 결과는 주소에 `?searchId=12&versionNo=1` 이 붙으면 백엔드 검색 API 로 그리고, 없으면 예시 화면입니다. 아래 [검색 (API)](#검색-api).
@@ -260,7 +261,7 @@ TRUPASS 용 OAuth 2.0 클라이언트(웹 애플리케이션)는 발급되어 �
   `returnTo` 는 앱 안의 경로만 받습니다(`/` 로 시작, `//` · `/\` · 스킴 · 로그인 · 회원 정보 입력 화면 제외. `src/features/auth/next.ts` 의 `safeReturnTo`). 처음 가입하는 계정은 지금처럼 회원 정보 입력을 거칩니다.
 - 앱을 열 때 `GET /users/me` 로 로그인이 유효한지 확인하고 이름 · 사진을 최신으로 맞춥니다 (`src/app/SessionSync.tsx`).
 - 로그아웃은 상단 바의 계정 메뉴(모바일은 메뉴 단추), 회원 정보 입력 화면의 [로그아웃], 랜딩 푸터(로그인한 상태면 [로그인] 자리가 같은 모양의 [로그아웃]이 됩니다)에 있습니다. `POST /auth/logout` 으로 refresh token 을 폐기합니다.
-- 로그인하지 않고 열면 막는 화면은 지금 회원 정보 입력, 탑승객 · 투숙객(`/account/travelers`), 결제수단 관리(`/account/payment-methods`), 패스키 관리(`/account/passkeys`), 결제 권한 등록(`/pay/mandate`)입니다(`RequireSession`). 검색은 화면을 막지 않고, 로그인 전에 검색을 시작하면 적은 문장을 남겨 둔 채 로그인으로 보냅니다(아래 [검색 (API)](#검색-api)). 결제 확인부터의 화면은 아직 예시 데이터라 막지 않았습니다.
+- 로그인하지 않고 열면 막는 화면은 지금 회원 정보 입력, 설정(`/account`), 탑승객 · 투숙객(`/account/travelers`), 결제수단 관리(`/account/payment-methods`), 패스키 관리(`/account/passkeys`), 결제 권한 등록(`/pay/mandate`)입니다(`RequireSession`). 검색은 화면을 막지 않고, 로그인 전에 검색을 시작하면 적은 문장을 남겨 둔 채 로그인으로 보냅니다(아래 [검색 (API)](#검색-api)). 결제 확인부터의 화면은 아직 예시 데이터라 막지 않았습니다.
 
 ### 회원 정보 입력 (`PUT /users/me/profile`)
 
@@ -280,6 +281,16 @@ TRUPASS 용 OAuth 2.0 클라이언트(웹 애플리케이션)는 발급되어 �
   동의하면 `PUT /users/me/profile` 에 지금 `Me` 의 닉네임 · 출생 연도 · 성별 · 관심사를 그대로 넣고 약관을 `true` 로 보냅니다. 응답의 `reconsentRequired` 가 `false` 가 되면 창이 닫힙니다.
 - 마케팅(선택)도 지난 판이면 창에서 체크하지 않은 채 함께 묻습니다. 보지 않은 새 판에 동의한 것으로 적지 않기 위해서이고, 체크하지 않으면 수신이 해제된다고 알립니다. 마케팅만 지난 판이면 창을 띄우지 않고 설정의 마케팅 수신 옆에 "새 약관 동의 필요"만 표시합니다.
 - 지금 판은 모두 `v1` 이라 실제로 재동의가 뜨는 회원은 없습니다. 확인하려면 로컬 DB 에서 `UPDATE user_agreements SET version='v0' WHERE terms_type='TERMS_OF_SERVICE';` 를 실행합니다. Mock 에서는 `mockDb.setAgreementVersion(userId, 'TERMS_OF_SERVICE', 'v0')` 입니다.
+
+### 설정 (`/account`)
+
+계정 메뉴의 [설정]으로 옵니다. 여행자 · 결제수단 · 패스키 화면으로 가는 줄과 아래 세 패널을 둡니다(`src/features/account/`).
+
+- **회원 정보 수정**: 회원 정보 입력 폼(`ProfileForm`)을 약관 칸 없이 그대로 쓰고 `PUT /users/me/profile` 로 전체를 다시 보냅니다. 약관은 지금 동의를 그대로 보내되, 마케팅 약관이 지난 판이면 수신 동의를 이어 보내지 않습니다(보내면 보지 않은 새 판에 동의한 것으로 기록되므로, 그 경우 미리 알립니다).
+- **여행 혜택 · 알림 수신**: 같은 API 에 `agreements.marketing` 만 바꿔 보냅니다. 켜 있으면 `agreements.marketingAgreedAt`(지금 유지 중인 동의 시각)을 보입니다. 마케팅 약관이 지난 판이면 "새 약관 동의 필요"와 [새 약관에 동의]를 둡니다. 체크 상태는 서버 응답으로만 바뀝니다.
+- **회원 탈퇴(`DELETE /users/me`)**: "여행자(여권) 정보와 패스키가 함께 삭제된다"는 확인을 받은 뒤, 패스키가 있으면 기존 재확인 흐름(`withStepUp`: `POST /step-up/options {action: "USER_WITHDRAW"}` → 패스키 → `POST /step-up/verify`)으로 받은 토큰을 `X-Step-Up-Token` 에 싣습니다.
+  패스키가 없으면 헤더 없이 보냅니다(목록이 낡아 재확인에서 `PASSKEY403_1` 이 오면 헤더 없이 다시 보냅니다). Google 로그인한 지 10분이 지났으면 `PASSKEY403_6` 이고 [다시 로그인](돌아올 곳 `/account`)을 보입니다. 헤더가 없거나(`PASSKEY403_2`) 토큰이 만료됐거나 이미 썼으면(`PASSKEY403_3`) 재확인부터 다시 하라고 합니다(패스키 창을 저절로 다시 띄우지 않습니다).
+  성공하면 첫 화면으로 옮긴 뒤 이 기기의 로그인 상태를 지웁니다. 이동을 `flushSync` 로 바로 그려, 지우는 순간 이 화면(`RequireSession`)이 로그인 화면으로 보내지 않게 합니다. 탈퇴한 회원의 남은 access token 은 `USER401_1`(401)이라 기존 처리(재발급 실패 → 로그아웃)를 따릅니다.
 
 ## 탑승객 · 투숙객 (여행자 API)
 
