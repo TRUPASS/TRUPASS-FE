@@ -1,5 +1,6 @@
 // 회원 정보 폼(회원 정보 입력 · 설정의 회원 정보 수정)의 값 · 검사 · 보내는 모양. 규칙과 문구는 백엔드(UserReqDTO.Profile)와 같다.
 import { ApiError } from '@/shared/api/client';
+import { AccountChangedError } from '@/shared/api/queries/me';
 import {
   TRAVEL_INTERESTS,
   fieldErrorsOf,
@@ -200,6 +201,7 @@ export function bodyFromMe(me: Me, terms: Partial<Record<TermsType, boolean>>): 
  * 칸 오류(COMMON400_1)는 서버 문구를 그 칸 아래에 그대로, 출생 연도가 올해보다 뒤면(USER400_1) 출생 연도 칸 아래에 둔다.
  */
 export function saveFailure(error: unknown): { fields: ProfileErrors; message: string | null } {
+  if (error instanceof AccountChangedError) return { fields: {}, message: error.message };
   if (error instanceof ApiError && error.code === 'USER400_1') {
     return {
       fields: { birthYear: error.serverMessage ?? '출생 연도가 올바르지 않습니다.' },

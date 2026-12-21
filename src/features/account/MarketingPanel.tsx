@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { bodyFromMe, saveFailure } from '@/features/profile/form';
 import type { Me } from '@/shared/api/profile';
-import { useSaveProfile } from '@/shared/api/queries/me';
+import { useSaveProfile, useSavingProfile } from '@/shared/api/queries/me';
 import { Button } from '@/shared/ui/Button';
 import { Checkbox } from '@/shared/ui/Check';
 import { Icon } from '@/shared/ui/Icon';
@@ -16,12 +16,15 @@ function day(iso: string): string {
 }
 
 /**
- * 마케팅(여행 혜택 · 알림) 수신. PUT /users/me/profile 에 지금 회원 정보를 그대로 넣고 agreements.marketing 만 바꿔 보낸다.
+ * 마케팅(여행 혜택 · 알림) 수신. PUT /users/me/profile 에 저장 직전의 최신 회원 정보를 그대로 넣고 agreements.marketing 만 바꿔 보낸다.
+ * 회원 정보 저장과 한 줄로 차례를 지키고, 어느 쪽이든 저장 중이면 토글을 잠근다.
  * 동의 중이면 지금 유지 중인 동의 시각(marketingAgreedAt)을 보인다.
  * 마케팅 약관이 지난 판(outdated)이면 "새 약관 동의 필요"를 붙이고 [새 약관에 동의]로 다시 동의를 받는다(강제하지 않는다).
  */
 export function MarketingPanel({ me }: { me: Me }) {
   const save = useSaveProfile();
+  // 회원 정보 저장(다른 패널)이 진행 중이면 그 결과가 반영될 때까지 기다린다
+  const saving = useSavingProfile();
   const [error, setError] = useState<string | null>(null);
   const { marketing, marketingAgreedAt, outdated } = me.agreements;
   const stale = outdated.includes('MARKETING');
@@ -29,7 +32,7 @@ export function MarketingPanel({ me }: { me: Me }) {
   const change = async (next: boolean) => {
     setError(null);
     try {
-      await save.mutateAsync(bodyFromMe(me, { MARKETING: next }));
+      await save.mutateAsync((latest) => bodyFromMe(latest, { MARKETING: next }));
     } catch (e) {
       const failed = saveFailure(e);
       setError(failed.message ?? Object.values(failed.fields)[0] ?? '바꾸지 못했습니다.');
@@ -51,7 +54,7 @@ export function MarketingPanel({ me }: { me: Me }) {
           <div className="row g8 wrap">
             <Checkbox
               checked={marketing}
-              disabled={save.isPending}
+              disabled={saving}
               onChange={(e) => void change(e.target.checked)}
             >
               (선택) 여행 혜택 · 알림 수신에 동의합니다
@@ -59,14 +62,14 @@ export function MarketingPanel({ me }: { me: Me }) {
             {marketing && stale && <Tag tone="y">새 약관 동의 필요</Tag>}
           </div>
           {marketing && stale && (
-            <Button size="sm" disabled={save.isPending} onClick={() => void change(true)}>
+            <Button size="sm" disabled={saving} onClick={() => void change(true)}>
               새 약관에 동의
             </Button>
           )}
         </div>
         <p className="t-sm c3" role="status">
-          {save.isPending
-            ? '바꾸는 중입니다.'
+          {saving
+            ? '저장하는 중입니다.'
             : marketing && marketingAgreedAt
               ? `${day(marketingAgreedAt)}에 동의했습니다. 언제든 끌 수 있습니다.`
               : '동의하면 항공권 · 숙소 할인과 여행 알림을 보내 드립니다.'}

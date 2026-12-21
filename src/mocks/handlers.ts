@@ -375,6 +375,10 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         return json(failure('USER400_1', '출생 연도가 올바르지 않습니다.'), 400);
       }
       await delay();
+      // 기다리는 사이 탈퇴했으면 지운 개인정보를 다시 저장하지 않는다 (백엔드는 회원 행을 잠가 탈퇴와 한 줄로 세운다)
+      if (mockDb.findUser(user.userId)?.withdrawnAt) {
+        return json(failure('USER401_1', '탈퇴한 계정입니다.'), 401);
+      }
       const saved = mockDb.updateProfile(user.userId, read);
       return saved
         ? json(ok(me(saved)))

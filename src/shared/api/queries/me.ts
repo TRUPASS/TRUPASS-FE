@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { authMode } from '@/shared/auth/mode';
 import { session, useSession } from '@/shared/auth/session';
@@ -37,29 +37,61 @@ export function useApplyMe() {
   );
 }
 
+/** 회원 정보 저장을 한 줄로 세우는 이름 (useIsMutating 으로 저장 중인지 볼 때도 쓴다) */
+export const SAVE_PROFILE_KEY = ['save-profile'] as const;
+
+/** 보낼 본문을 만드는 함수. 저장 직전에 받은 최신 내 정보(latest)로 만든다 */
+export type ProfileBuilder = (latest: Me) => ProfileBody;
+
 /**
- * 회원 정보 입력 · 수정 · 재동의 · 마케팅 수신 변경(PUT /users/me/profile). 전체를 다시 보낸다.
+ * 회원 정보 입력 · 수정 · 재동의 · 마케팅 수신 변경(PUT /users/me/profile). 본문은 전체를 다시 보낸다.
+ * - 저장은 화면이 여러 곳(회원 정보 · 마케팅 수신 · 재동의)이어도 한 번에 하나씩 차례로 보낸다(mutation scope).
+ * - 본문은 저장 직전에 GET /users/me 로 받은 최신 값으로 만든다: 앞선 저장(다른 탭의 저장 포함)이 바꾼 칸을 오래된 값으로 되돌리지 않는다.
  * 성공하면 응답(Me)으로 받아 둔 값과 로그인 상태를 바꾼다. 저장하는 사이 다른 사람으로 바뀌었으면 바꾸지 않는다(applied 가 false).
  */
 export function useSaveProfile() {
   const apply = useApplyMe();
   return useMutation({
-    mutationFn: async (body: ProfileBody) => {
+    mutationKey: SAVE_PROFILE_KEY,
+    scope: { id: SAVE_PROFILE_KEY[0] },
+    mutationFn: async (build: ProfileBuilder) => {
       const owner = session.get()?.user.userId;
-      const me = await saveProfile(body);
+      const latest = await fetchMe();
+      if (latest.user.userId !== owner) throw new AccountChangedError();
+      const me = await saveProfile(build(latest));
       const applied = me.user.userId === owner && (await apply(me));
       return { me, applied };
     },
   });
 }
 
-/** 약관마다 지금 판 (회원 정보 입력 · 재동의 화면의 약관 옆에 보인다). 자주 바뀌지 않아 한 번 받으면 다시 묻지 않는다 */
-export function useTerms({ enabled = true }: { enabled?: boolean } = {}) {
+/** 회원 정보 저장이 진행 중이거나 차례를 기다리는가 (설정의 두 패널이 서로의 저장을 기다린다) */
+export function useSavingProfile(): boolean {
+  return useIsMutating({ mutationKey: SAVE_PROFILE_KEY }) > 0;
+}
+
+/** 저장하려는 사이 로그인한 사람이 바뀌었다 */
+export class AccountChangedError extends Error {
+  constructor() {
+    super('로그인한 계정이 바뀌었습니다. 화면을 새로 열어 주세요.');
+    this.name = 'AccountChangedError';
+  }
+}
+
+/**
+ * 약관마다 지금 판 (회원 정보 입력 · 재동의 화면의 약관 옆에 보인다). 자주 바뀌지 않아 한 번 받으면 다시 묻지 않는다.
+ * fresh: 창을 열 때마다 새로 받는다(재동의). 같은 탭에서 앞서 받은 판이 그사이 올라갔을 수 있어서다
+ */
+export function useTerms({
+  enabled = true,
+  fresh = false,
+}: { enabled?: boolean; fresh?: boolean } = {}) {
   const signedIn = useSession() !== null;
   return useQuery({
     queryKey: queryKeys.terms,
     queryFn: fetchTerms,
     enabled: enabled && authMode !== 'off' && signedIn,
-    staleTime: Infinity,
+    staleTime: fresh ? 0 : Infinity,
+    refetchOnMount: fresh ? 'always' : true,
   });
 }

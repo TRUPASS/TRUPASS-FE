@@ -60,7 +60,7 @@ export function SignupForm({ email, nickname }: SignupFormProps) {
           return null;
         }
         try {
-          await save.mutateAsync(toProfileBody(draft));
+          await save.mutateAsync(() => toProfileBody(draft));
           return null;
         } catch (error) {
           return saveFailure(error);

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { TermsType } from '@/shared/api/profile';
 import { Button } from '@/shared/ui/Button';
 import { Checkbox, OptionTile, Radio } from '@/shared/ui/Check';
@@ -44,12 +45,15 @@ interface ProfileFormProps {
   footnote?: ReactNode;
   /** 버튼 옆에 더 둘 것 (취소 등) */
   extra?: ReactNode;
+  /** 다른 저장이 끝나기를 기다리는 중이라 [저장]을 잠근다 (설정의 마케팅 수신 저장) */
+  locked?: boolean;
 }
 
 /**
  * 회원 정보 폼. 입력 순서: 이메일(확인) → 닉네임 → 출생 연도 → 성별(선택) → 여행 관심사 → 약관(회원 정보 입력에만).
  * 칸은 전부 실제 input · select · checkbox · radio 다. 보내기 전에 백엔드와 같은 규칙으로 확인하고, 서버가 거절하면
  * 그 칸 아래에 서버 문구를 그대로 보여 준다. 고치는 대로 그 칸의 에러를 지운다.
+ * 저장하는 동안에는 칸을 모두 잠근다: 보낸 값과 화면의 값이 달라지지 않게 한다.
  */
 export function ProfileForm({
   email,
@@ -62,6 +66,7 @@ export function ProfileForm({
   busyLabel,
   footnote,
   extra,
+  locked = false,
 }: ProfileFormProps) {
   const [draft, setDraft] = useState(initial);
   const [errors, setErrors] = useState<ProfileErrors>({});
@@ -94,7 +99,7 @@ export function ProfileForm({
   };
 
   const submit = async () => {
-    if (busy) return;
+    if (busy || locked) return;
     setMessage(null);
     const found = checkDraft(draft, thisYear, { checkTerms: withTerms });
     setErrors(found);
@@ -103,15 +108,17 @@ export function ProfileForm({
       return;
     }
     setBusy(true);
+    let failed: SaveResult;
     try {
-      const failed = await onSave(draft);
-      if (failed) {
-        setErrors(failed.fields);
-        setMessage(failed.message);
-        focus(failed.fields);
-      }
+      failed = await onSave(draft);
     } finally {
-      setBusy(false);
+      // 잠금을 먼저 풀어 그린다: 잠긴 칸에는 커서를 옮길 수 없다
+      flushSync(() => setBusy(false));
+    }
+    if (failed) {
+      setErrors(failed.fields);
+      setMessage(failed.message);
+      focus(failed.fields);
     }
   };
 
@@ -156,6 +163,7 @@ export function ProfileForm({
               required
               maxLength={NICK_MAX}
               autoComplete="nickname"
+              disabled={busy}
               hinted
               aria-invalid={errors.nickname ? true : undefined}
               onChange={(e) => change({ nickname: e.target.value }, ['nickname'])}
@@ -174,6 +182,7 @@ export function ProfileForm({
               <select
                 id="su-birth"
                 required
+                disabled={busy}
                 value={draft.birthYear ?? ''}
                 aria-describedby="su-birth-h"
                 aria-invalid={errors.birthYear ? true : undefined}
@@ -200,6 +209,7 @@ export function ProfileForm({
                 id={`su-gender-${g.value ?? 'NONE'}`}
                 name="gender"
                 checked={draft.gender === g.value}
+                disabled={busy}
                 onChange={() => change({ gender: g.value }, ['gender'])}
               >
                 {g.label}
@@ -222,7 +232,7 @@ export function ProfileForm({
                   id={`su-int-${value}`}
                   checked={on}
                   // 정한 개수만큼 고르면 나머지 칸을 잠근다 (하나를 풀면 다시 열린다)
-                  disabled={!on && full}
+                  disabled={busy || (!on && full)}
                   onChange={(e) =>
                     change(
                       {
@@ -248,6 +258,7 @@ export function ProfileForm({
             <Checkbox
               textClassName="w6"
               checked={TERMS_ORDER.every((t) => draft.terms[t])}
+              disabled={busy}
               onChange={(e) =>
                 setTerms({
                   TERMS_OF_SERVICE: e.target.checked,
@@ -265,6 +276,7 @@ export function ProfileForm({
                   id={`su-terms-${type}`}
                   checked={draft.terms[type]}
                   required={REQUIRED_TERMS.includes(type)}
+                  disabled={busy}
                   onChange={(e) => setTerms({ [type]: e.target.checked })}
                 >
                   {TERMS_LABEL[type]}
@@ -297,7 +309,7 @@ export function ProfileForm({
         {footnote ? <span className="t-sm c3 dt-only">{footnote}</span> : <span />}
         <div className="acts">
           {extra}
-          <Button kind="pri" size="lg" type="submit" disabled={busy}>
+          <Button kind="pri" size="lg" type="submit" disabled={busy || locked}>
             {busy ? busyLabel : submitLabel}
           </Button>
         </div>

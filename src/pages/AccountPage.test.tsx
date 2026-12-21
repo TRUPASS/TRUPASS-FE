@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { createMemoryRouter } from 'react-router';
 // 앱(App.tsx)처럼 react-router/dom 의 RouterProvider 를 쓴다 (navigate 의 flushSync 를 지원한다)
 import { RouterProvider } from 'react-router/dom';
@@ -12,7 +12,7 @@ import { failure } from '@/mocks/fixtures/auth';
 import { passkeyError } from '@/mocks/fixtures/passkey';
 import { session } from '@/shared/auth/session';
 import { installFakePasskey, type FakePasskey } from '@/test/fakePasskey';
-import { signInMock } from '@/test/mockSession';
+import { signInMock, signInMockElsewhere } from '@/test/mockSession';
 import { renderWithQuery } from '@/test/render';
 import { server } from '@/test/server';
 import { AccountPage } from './AccountPage';
@@ -59,6 +59,22 @@ function record() {
     }),
   );
   return { profiles, withdrawals };
+}
+
+/** 다음 회원 정보 저장(PUT /users/me/profile) 응답을 붙잡아 둔다. open() 을 부르면 원래 Mock 이 답한다 */
+function holdProfileSave() {
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  server.use(
+    http.put(
+      '*/users/me/profile',
+      async () => {
+        await gate;
+      },
+      { once: true },
+    ),
+  );
+  return { open };
 }
 
 const TRAVELER = { sub: 'traveler', email: 'traveler@example.com', name: '여행자' };
@@ -120,6 +136,61 @@ describe('설정: 회원 정보 수정', () => {
     await userEvent.click(screen.getByRole('button', { name: '저장' }));
     await screen.findByText('회원 정보를 저장했습니다.');
     expect(profiles).toMatchObject([{ agreements: { marketing: false } }]);
+  });
+});
+
+describe('설정: 두 패널의 저장 순서', () => {
+  it('회원 정보를 저장하는 동안에는 칸과 마케팅 수신을 잠그고, 끝난 뒤 바꾸면 저장된 새 닉네임을 그대로 보낸다', async () => {
+    member(false);
+    const { profiles } = record();
+    const held = holdProfileSave();
+    open();
+
+    const nick = await screen.findByLabelText('닉네임');
+    await userEvent.clear(nick);
+    await userEvent.type(nick, '새닉네임');
+    await userEvent.click(screen.getByRole('button', { name: '저장' }));
+
+    const toggle = screen.getByRole('checkbox', {
+      name: '(선택) 여행 혜택 · 알림 수신에 동의합니다',
+    });
+    // 저장 중: 보낸 값과 화면이 달라지지 않게 칸을 잠그고, 다른 패널의 저장도 기다리게 한다
+    await waitFor(() => expect(nick).toBeDisabled());
+    expect(toggle).toBeDisabled();
+
+    held.open();
+    expect(await screen.findByText('회원 정보를 저장했습니다.')).toBeInTheDocument();
+    await waitFor(() => expect(toggle).toBeEnabled());
+    await userEvent.click(toggle);
+    await waitFor(() => expect(toggle).toBeChecked());
+
+    expect(profiles).toMatchObject([
+      { nickname: '새닉네임', agreements: { marketing: false } },
+      { nickname: '새닉네임', agreements: { marketing: true } },
+    ]);
+  });
+
+  it('본문은 저장 직전에 받은 최신 값으로 만든다 (다른 탭에서 끈 마케팅 수신을 되살리지 않는다)', async () => {
+    const user = member(true);
+    const { profiles } = record();
+    open();
+
+    const nick = await screen.findByLabelText('닉네임');
+    // 이 화면을 연 뒤 다른 탭에서 마케팅 수신을 껐다
+    mockDb.completeProfile(user.userId, {
+      nickname: '도쿄여행자',
+      gender: 'FEMALE',
+      interests: ['CULTURE'],
+      agreed: ['TERMS_OF_SERVICE', 'PRIVACY_COLLECTION'],
+    });
+    await userEvent.clear(nick);
+    await userEvent.type(nick, '오사카여행자');
+    await userEvent.click(screen.getByRole('button', { name: '저장' }));
+
+    expect(await screen.findByText('회원 정보를 저장했습니다.')).toBeInTheDocument();
+    expect(profiles).toMatchObject([
+      { nickname: '오사카여행자', agreements: { marketing: false } },
+    ]);
   });
 });
 
@@ -223,6 +294,51 @@ describe('설정: 회원 탈퇴 (DELETE /users/me)', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(routes.login));
     expect(router.state.location.search).toBe(`?returnTo=${encodeURIComponent(routes.account)}`);
     expect(session.get()).toBeNull();
+  });
+
+  it('본인 확인을 마친 사이 다른 탭에서 다른 계정으로 로그인했으면 탈퇴 요청을 보내지 않는다', async () => {
+    const user = member();
+    mockDb.addPasskey({
+      userId: user.userId,
+      credentialId: 'cred-1',
+      transports: ['internal'],
+      backedUp: false,
+    });
+    const { withdrawals } = record();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let asked!: () => void;
+    const started = new Promise<void>((r) => (asked = r));
+    server.use(
+      http.post('*/step-up/verify', async () => {
+        asked();
+        await gate;
+      }),
+    );
+    open();
+
+    await confirmAndWithdraw();
+    await started;
+    const other = signInMockElsewhere({
+      sub: 'other',
+      email: 'other@example.com',
+      name: '다른사람',
+    });
+    release();
+
+    // 화면은 새 사람의 것으로 다시 그려진다(RequireSession). 확인 체크는 풀려 있다
+    await waitFor(() =>
+      expect(
+        screen.getByRole('checkbox', {
+          name: '여행자(여권) 정보와 패스키가 함께 삭제되는 것을 확인했습니다',
+        }),
+      ).not.toBeChecked(),
+    );
+    await delay(100);
+    expect(withdrawals).toEqual([]);
+    expect(mockDb.findUser(user.userId)?.withdrawnAt).toBeUndefined();
+    expect(mockDb.findUser(other.userId)?.withdrawnAt).toBeUndefined();
+    expect(session.get()?.user.userId).toBe(other.userId);
   });
 
   it('재확인 토큰이 만료됐거나 이미 썼으면(PASSKEY403_3) 재확인부터 다시 하라고 한다', async () => {

@@ -1,11 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { DesignLayout } from '@/app/layout/DesignLayout';
 import { routes } from '@/app/routes';
 import { SessionSync } from '@/app/SessionSync';
 import { mockDb } from '@/mocks/db';
+import { failure, ok } from '@/mocks/fixtures/auth';
+import { queryKeys } from '@/shared/api/queries/keys';
 import { session } from '@/shared/auth/session';
 import { signInMock } from '@/test/mockSession';
 import { renderWithQuery } from '@/test/render';
@@ -26,13 +28,13 @@ function open(entry: string = routes.search) {
     ],
     { initialEntries: [entry] },
   );
-  renderWithQuery(
+  const { client } = renderWithQuery(
     <>
       <SessionSync />
       <RouterProvider router={router} />
     </>,
   );
-  return router;
+  return Object.assign(router, { client });
 }
 
 /** 보낸 회원 정보 저장 본문 */
@@ -144,5 +146,60 @@ describe('약관 재동의', () => {
 
     await waitFor(() => expect(session.get()).toBeNull());
     expect(router.state.location.pathname).toBe(routes.landing);
+  });
+
+  it('창을 열 때 약관 판을 새로 받는다: 앞서 받아 둔 판이 있어도 지금 판을 보이고, 받기 전에는 동의를 받지 않는다', async () => {
+    const user = signInMock();
+    mockDb.setAgreementVersion(user.userId, 'TERMS_OF_SERVICE', 'v0');
+    let version = 'v1';
+    let release: () => void = () => {};
+    server.use(
+      http.get('*/terms', async () => {
+        await new Promise<void>((r) => (release = r));
+        return HttpResponse.json(
+          ok([
+            { type: 'TERMS_OF_SERVICE', required: true, version },
+            { type: 'PRIVACY_COLLECTION', required: true, version: 'v1' },
+            { type: 'MARKETING', required: false, version: 'v1' },
+          ]),
+        );
+      }),
+    );
+    const { client } = open();
+    // 같은 탭에서 예전에 받아 둔 판 (회원 정보 입력 화면 등)
+    client.setQueryData(queryKeys.terms, [
+      { type: 'TERMS_OF_SERVICE', required: true, version: 'v1' },
+    ]);
+    version = 'v2';
+
+    const dialog = await screen.findByRole('dialog', { name: '약관이 바뀌었습니다' });
+    await userEvent.click(
+      within(dialog).getByRole('checkbox', { name: '(필수) Trupass 이용약관' }),
+    );
+    // 새로 받는 동안에는 동의를 받지 않는다
+    expect(within(dialog).getByRole('button', { name: '동의하고 계속' })).toBeDisabled();
+    release();
+    expect(await within(dialog).findByText('v2 (새 판)')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: '동의하고 계속' })).toBeEnabled();
+  });
+
+  it('약관 판을 받지 못하면 동의 대신 다시 시도를 둔다', async () => {
+    const user = signInMock();
+    mockDb.setAgreementVersion(user.userId, 'TERMS_OF_SERVICE', 'v0');
+    server.use(
+      http.get('*/terms', () =>
+        HttpResponse.json(failure('COMMON500', '서버 오류입니다.'), { status: 500 }),
+      ),
+    );
+    open();
+
+    const dialog = await screen.findByRole('dialog', { name: '약관이 바뀌었습니다' });
+    expect(
+      await within(dialog).findByText('약관 판을 확인하지 못했습니다. 다시 시도해 주세요.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: '동의하고 계속' })).toBeDisabled();
+    server.resetHandlers();
+    await userEvent.click(within(dialog).getByRole('button', { name: '다시 시도' }));
+    expect(await within(dialog).findByText('v1 (새 판)')).toBeInTheDocument();
   });
 });

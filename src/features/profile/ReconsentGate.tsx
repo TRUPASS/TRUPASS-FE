@@ -1,8 +1,10 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useLocation } from 'react-router';
 import { routes } from '@/app/routes';
 import { useLogout } from '@/features/auth/useLogout';
 import type { Me, TermsType } from '@/shared/api/profile';
+import { queryKeys } from '@/shared/api/queries/keys';
 import { useMe, useSaveProfile, useTerms } from '@/shared/api/queries/me';
 import { Button } from '@/shared/ui/Button';
 import { Checkbox } from '@/shared/ui/Check';
@@ -10,12 +12,22 @@ import { Modal } from '@/shared/ui/Modal';
 import { Note } from '@/shared/ui/Status';
 import { REQUIRED_TERMS, TERMS_LABEL, bodyFromMe, saveFailure } from './form';
 
+/** 창을 연 뒤 다른 필수 약관도 지난 판이 됐다 */
+class TermsChangedError extends Error {
+  constructor() {
+    super('약관이 다시 바뀌었습니다. 새로 불러온 약관을 확인하고 다시 동의해 주세요.');
+    this.name = 'TermsChangedError';
+  }
+}
+
 /** 재동의 창을 띄우지 않는 화면: 로그인 · 회원 정보 입력(입력 전이면 재동의할 것이 없다) */
 const SKIP: string[] = [routes.login, routes.signup];
 
 /** 재동의 창. 지난 판에 동의한 필수 약관을 다시 받는다. 마케팅(선택)도 지난 판이면 함께 묻는다(체크하지 않은 채) */
 function ReconsentDialog({ me }: { me: Me }) {
-  const terms = useTerms();
+  // 창을 열 때마다 약관 판을 새로 받는다: 같은 탭에서 앞서 받은 판이 그사이 올라갔을 수 있다
+  const terms = useTerms({ fresh: true });
+  const client = useQueryClient();
   const save = useSaveProfile();
   const logout = useLogout();
   const outdatedRequired = REQUIRED_TERMS.filter((t) => me.agreements.outdated.includes(t));
@@ -23,25 +35,41 @@ function ReconsentDialog({ me }: { me: Me }) {
   const [checked, setChecked] = useState<Partial<Record<TermsType, boolean>>>({});
   const [error, setError] = useState<string | null>(null);
   const version = (type: TermsType) => terms.data?.find((t) => t.type === type)?.version;
+  // 보이는 판이 방금 받은 것일 때만 동의를 받는다 (판을 보여 주지 못한 채 동의한 것으로 적지 않는다)
+  const termsReady = terms.isSuccess && !terms.isFetching;
   const ready = outdatedRequired.every((t) => checked[t]);
 
   const agree = async () => {
+    if (!termsReady) return;
     if (!ready) {
       setError('필수 약관에 다시 동의해 주세요.');
       return;
     }
     setError(null);
     try {
-      // 지금 내 정보(닉네임 · 출생 연도 · 성별 · 관심사)를 그대로 보내고 약관만 지금 판으로 다시 동의한다.
+      // 저장 직전의 최신 내 정보(닉네임 · 출생 연도 · 성별 · 관심사)를 그대로 보내고 약관만 지금 판으로 다시 동의한다.
       // 마케팅은 지난 판이면 이번에 고른 대로, 아니면 지금 동의 그대로 보낸다 (보지 않은 새 판에 동의한 것으로 적지 않는다)
-      await save.mutateAsync(
-        bodyFromMe(me, {
+      await save.mutateAsync((latest) => {
+        const outdated = latest.agreements.outdated;
+        // 창을 연 뒤 다른 필수 약관도 지난 판이 됐다: 보여 주지 않은 약관에 동의한 것으로 적지 않는다
+        if (REQUIRED_TERMS.some((t) => outdated.includes(t) && !checked[t])) {
+          throw new TermsChangedError();
+        }
+        return bodyFromMe(latest, {
           TERMS_OF_SERVICE: true,
           PRIVACY_COLLECTION: true,
-          MARKETING: marketingOutdated ? Boolean(checked.MARKETING) : me.agreements.marketing,
-        }),
-      );
+          MARKETING: outdated.includes('MARKETING')
+            ? Boolean(checked.MARKETING)
+            : latest.agreements.marketing,
+        });
+      });
     } catch (e) {
+      if (e instanceof TermsChangedError) {
+        setError(e.message);
+        void client.invalidateQueries({ queryKey: queryKeys.me(me.user.userId) });
+        void terms.refetch();
+        return;
+      }
       const failed = saveFailure(e);
       setError(failed.message ?? Object.values(failed.fields)[0] ?? '동의를 저장하지 못했습니다.');
     }
@@ -76,7 +104,7 @@ function ReconsentDialog({ me }: { me: Me }) {
           <Button kind="txt n" disabled={save.isPending} onClick={() => void logout()}>
             로그아웃
           </Button>
-          <Button kind="pri" disabled={save.isPending} onClick={() => void agree()}>
+          <Button kind="pri" disabled={save.isPending || !termsReady} onClick={() => void agree()}>
             {save.isPending ? '저장하는 중' : '동의하고 계속'}
           </Button>
         </>
@@ -93,6 +121,18 @@ function ReconsentDialog({ me }: { me: Me }) {
                 : '여행 혜택 · 알림 수신은 선택입니다.'}
             </p>
           </>
+        )}
+        {terms.isError && !terms.isFetching && (
+          <div className="g8" role="alert">
+            <Note tone="y" icon="warning--alt">
+              약관 판을 확인하지 못했습니다. 다시 시도해 주세요.
+            </Note>
+            <div className="row">
+              <Button size="sm" icon="renew" onClick={() => void terms.refetch()}>
+                다시 시도
+              </Button>
+            </div>
+          </div>
         )}
         {error && (
           <div role="alert">
