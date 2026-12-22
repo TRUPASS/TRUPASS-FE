@@ -47,22 +47,35 @@ export type ProfileBuilder = (latest: Me) => ProfileBody;
  * 회원 정보 입력 · 수정 · 재동의 · 마케팅 수신 변경(PUT /users/me/profile). 본문은 전체를 다시 보낸다.
  * - 저장은 화면이 여러 곳(회원 정보 · 마케팅 수신 · 재동의)이어도 한 번에 하나씩 차례로 보낸다(mutation scope).
  * - 본문은 저장 직전에 GET /users/me 로 받은 최신 값으로 만든다: 앞선 저장(다른 탭의 저장 포함)이 바꾼 칸을 오래된 값으로 되돌리지 않는다.
+ * - 저장을 누른 사람(owner)에게 묶는다. 차례를 기다리거나 최신 값을 받는 사이 다른 탭에서 다른 계정으로 로그인했으면 보내지 않는다:
+ *   요청에는 보내는 때의 토큰이 실려, 앞 사람의 회원 정보가 다음 사람에게 저장될 수 있다.
  * 성공하면 응답(Me)으로 받아 둔 값과 로그인 상태를 바꾼다. 저장하는 사이 다른 사람으로 바뀌었으면 바꾸지 않는다(applied 가 false).
  */
 export function useSaveProfile() {
   const apply = useApplyMe();
-  return useMutation({
+  const save = useMutation({
     mutationKey: SAVE_PROFILE_KEY,
     scope: { id: SAVE_PROFILE_KEY[0] },
-    mutationFn: async (build: ProfileBuilder) => {
-      const owner = session.get()?.user.userId;
+    mutationFn: async ({ build, owner }: { build: ProfileBuilder; owner: number | undefined }) => {
+      const check = (userId: number | undefined) => {
+        if (owner === undefined || userId !== owner) throw new AccountChangedError();
+      };
+      check(session.get()?.user.userId);
       const latest = await fetchMe();
-      if (latest.user.userId !== owner) throw new AccountChangedError();
-      const me = await saveProfile(build(latest));
+      check(latest.user.userId);
+      const body = build(latest);
+      check(session.get()?.user.userId); // 응답은 앞 사람 것이어도 지금 로그인한 사람은 바뀌었을 수 있다
+      const me = await saveProfile(body);
       const applied = me.user.userId === owner && (await apply(me));
       return { me, applied };
     },
   });
+  const { mutateAsync } = save;
+  return {
+    isPending: save.isPending,
+    mutateAsync: (build: ProfileBuilder) =>
+      mutateAsync({ build, owner: session.get()?.user.userId }),
+  };
 }
 
 /** 회원 정보 저장이 진행 중이거나 차례를 기다리는가 (설정의 두 패널이 서로의 저장을 기다린다) */

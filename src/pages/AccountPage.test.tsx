@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { createMemoryRouter } from 'react-router';
@@ -7,13 +8,15 @@ import { RouterProvider } from 'react-router/dom';
 import { clearOnSignOut } from '@/app/clearOnSignOut';
 import { routes } from '@/app/routes';
 import { RequireSession } from '@/features/auth/RequireSession';
+import { bodyFromMe } from '@/features/profile/form';
 import { mockDb } from '@/mocks/db';
 import { failure } from '@/mocks/fixtures/auth';
 import { passkeyError } from '@/mocks/fixtures/passkey';
+import { AccountChangedError, useSaveProfile } from '@/shared/api/queries/me';
 import { session } from '@/shared/auth/session';
 import { installFakePasskey, type FakePasskey } from '@/test/fakePasskey';
 import { signInMock, signInMockElsewhere } from '@/test/mockSession';
-import { renderWithQuery } from '@/test/render';
+import { newQueryClient, renderWithQuery } from '@/test/render';
 import { server } from '@/test/server';
 import { AccountPage } from './AccountPage';
 
@@ -65,16 +68,19 @@ function record() {
 function holdProfileSave() {
   let open!: () => void;
   const gate = new Promise<void>((r) => (open = r));
+  let asked!: () => void;
+  const started = new Promise<void>((r) => (asked = r));
   server.use(
     http.put(
       '*/users/me/profile',
       async () => {
+        asked();
         await gate;
       },
       { once: true },
     ),
   );
-  return { open };
+  return { open, started };
 }
 
 const TRAVELER = { sub: 'traveler', email: 'traveler@example.com', name: '여행자' };
@@ -191,6 +197,70 @@ describe('설정: 두 패널의 저장 순서', () => {
     expect(profiles).toMatchObject([
       { nickname: '오사카여행자', agreements: { marketing: false } },
     ]);
+  });
+});
+
+describe('설정: 저장하는 사이 계정이 바뀌면', () => {
+  const OTHER = { sub: 'other', email: 'other@example.com', name: '다른사람' };
+
+  it('최신 값을 받는 동안 다른 탭에서 다른 계정으로 로그인했으면 앞 사람의 회원 정보를 보내지 않는다', async () => {
+    const user = member();
+    const { profiles } = record();
+    open();
+    const nick = await screen.findByLabelText('닉네임');
+    await userEvent.clear(nick);
+    await userEvent.type(nick, '새닉네임');
+
+    // 저장 직전의 GET /users/me 를 붙잡아 둔다. 응답은 앞 사람의 것이다
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let asked!: () => void;
+    const started = new Promise<void>((r) => (asked = r));
+    server.use(
+      http.get(
+        '*/users/me',
+        async () => {
+          asked();
+          await gate;
+        },
+        { once: true },
+      ),
+    );
+    await userEvent.click(screen.getByRole('button', { name: '저장' }));
+    await started;
+    const other = signInMockElsewhere(OTHER);
+    release();
+
+    await delay(150);
+    expect(profiles).toEqual([]);
+    expect(session.get()?.user.userId).toBe(other.userId);
+    expect(mockDb.findUser(user.userId)?.profile?.nickname).toBe('도쿄여행자');
+  });
+
+  it('앞선 저장을 기다리는 동안 바뀌었으면 차례가 와도 보내지 않는다', async () => {
+    member();
+    const { profiles } = record();
+    const held = holdProfileSave();
+    const client = newQueryClient();
+    const { result } = renderHook(() => [useSaveProfile(), useSaveProfile()] as const, {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    const [first, second] = result.current;
+    const done = first.mutateAsync((latest) => bodyFromMe(latest, { MARKETING: true }));
+    const queued = second.mutateAsync((latest) => bodyFromMe(latest, { MARKETING: false }));
+    const outcome = queued.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await held.started;
+    signInMockElsewhere(OTHER);
+    held.open();
+
+    await done;
+    expect(await outcome).toBeInstanceOf(AccountChangedError);
+    expect(profiles).toHaveLength(1);
   });
 });
 
