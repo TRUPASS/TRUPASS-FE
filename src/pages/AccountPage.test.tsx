@@ -12,7 +12,8 @@ import { bodyFromMe } from '@/features/profile/form';
 import { mockDb } from '@/mocks/db';
 import { failure } from '@/mocks/fixtures/auth';
 import { passkeyError } from '@/mocks/fixtures/passkey';
-import { AccountChangedError, useSaveProfile } from '@/shared/api/queries/me';
+import { useSaveProfile } from '@/shared/api/queries/me';
+import { AccountChangedError } from '@/shared/auth/accountChanged';
 import { session } from '@/shared/auth/session';
 import { installFakePasskey, type FakePasskey } from '@/test/fakePasskey';
 import { signInMock, signInMockElsewhere } from '@/test/mockSession';
@@ -142,6 +143,29 @@ describe('설정: 회원 정보 수정', () => {
     await userEvent.click(screen.getByRole('button', { name: '저장' }));
     await screen.findByText('회원 정보를 저장했습니다.');
     expect(profiles).toMatchObject([{ agreements: { marketing: false } }]);
+  });
+
+  it('화면을 연 뒤 필수 약관이 바뀌었으면 저장하지 않고 재동의부터 받게 한다 (보지 않은 새 판에 동의한 것으로 적지 않는다)', async () => {
+    const user = member(false);
+    const { profiles } = record();
+    open();
+    const nick = await screen.findByLabelText('닉네임');
+    // 이 화면이 내 정보를 받은 뒤 약관이 올라갔다
+    mockDb.setAgreementVersion(user.userId, 'TERMS_OF_SERVICE', 'v0');
+
+    await userEvent.clear(nick);
+    await userEvent.type(nick, '오사카여행자');
+    await userEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(await screen.findByText(/바뀐 약관에 다시 동의한 뒤 저장해 주세요/)).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: '(선택) 여행 혜택 · 알림 수신에 동의합니다' }),
+    );
+    await waitFor(() =>
+      expect(screen.getAllByText(/바뀐 약관에 다시 동의한 뒤 저장해 주세요/)).toHaveLength(2),
+    );
+    expect(profiles).toEqual([]);
+    expect(mockDb.findUser(user.userId)?.profile?.agreements.TERMS_OF_SERVICE?.version).toBe('v0');
   });
 });
 
@@ -409,6 +433,36 @@ describe('설정: 회원 탈퇴 (DELETE /users/me)', () => {
     expect(mockDb.findUser(user.userId)?.withdrawnAt).toBeUndefined();
     expect(mockDb.findUser(other.userId)?.withdrawnAt).toBeUndefined();
     expect(session.get()?.user.userId).toBe(other.userId);
+  });
+
+  it('탈퇴 응답을 받는 사이 다른 탭이 다른 계정으로 로그인했으면, storage 이벤트가 오기 전이어도 그 로그인 상태를 지우지 않는다', async () => {
+    const user = member();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let asked!: () => void;
+    const started = new Promise<void>((r) => (asked = r));
+    server.use(
+      http.delete('*/users/me', async () => {
+        asked();
+        await gate;
+      }),
+    );
+    const router = open();
+
+    await confirmAndWithdraw();
+    await started;
+    const other = signInMockElsewhere(
+      { sub: 'other', email: 'other@example.com', name: '다른사람' },
+      { notify: false },
+    );
+    expect(session.get()?.user.userId).toBe(user.userId); // 이 탭은 아직 모른다
+    release();
+
+    await waitFor(() => expect(session.get()?.user.userId).toBe(other.userId));
+    await delay(100);
+    expect(mockDb.findUser(user.userId)?.withdrawnAt).toBeTruthy();
+    expect(localStorage.getItem('tp.auth')).toContain('other@example.com');
+    expect(router.state.location.pathname).toBe(routes.account);
   });
 
   it('재확인 토큰이 만료됐거나 이미 썼으면(PASSKEY403_3) 재확인부터 다시 하라고 한다', async () => {

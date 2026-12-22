@@ -7,6 +7,7 @@ import { routes } from '@/app/routes';
 import { SessionSync } from '@/app/SessionSync';
 import { mockDb } from '@/mocks/db';
 import { failure, ok } from '@/mocks/fixtures/auth';
+import { AccountPage } from '@/pages/AccountPage';
 import { queryKeys } from '@/shared/api/queries/keys';
 import { session } from '@/shared/auth/session';
 import { signInMock } from '@/test/mockSession';
@@ -23,6 +24,7 @@ function open(entry: string = routes.search) {
         children: [
           { path: routes.landing, element: <p>랜딩 화면</p> },
           { path: routes.search, element: <p>새 검색 화면</p> },
+          { path: routes.account, element: <AccountPage /> },
         ],
       },
     ],
@@ -181,6 +183,54 @@ describe('약관 재동의', () => {
     release();
     expect(await within(dialog).findByText('v2 (새 판)')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: '동의하고 계속' })).toBeEnabled();
+  });
+
+  it('체크한 뒤 약관이 또 올라갔으면 보내지 않고, 새 판을 보여 준 뒤 다시 체크하게 한다', async () => {
+    const user = signInMock();
+    mockDb.setAgreementVersion(user.userId, 'TERMS_OF_SERVICE', 'v0');
+    let version = 'v2';
+    server.use(
+      http.get('*/terms', () =>
+        HttpResponse.json(
+          ok([
+            { type: 'TERMS_OF_SERVICE', required: true, version },
+            { type: 'PRIVACY_COLLECTION', required: true, version: 'v1' },
+            { type: 'MARKETING', required: false, version: 'v1' },
+          ]),
+        ),
+      ),
+    );
+    const sent = recordProfileBodies();
+    open();
+
+    const dialog = await screen.findByRole('dialog', { name: '약관이 바뀌었습니다' });
+    expect(await within(dialog).findByText('v2 (새 판)')).toBeInTheDocument();
+    const box = within(dialog).getByRole('checkbox', { name: '(필수) Trupass 이용약관' });
+    await userEvent.click(box);
+    version = 'v3';
+    await userEvent.click(within(dialog).getByRole('button', { name: '동의하고 계속' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('약관이 다시 바뀌었습니다');
+    expect(await within(dialog).findByText('v3 (새 판)')).toBeInTheDocument();
+    expect(box).not.toBeChecked();
+    expect(sent).toEqual([]);
+
+    await userEvent.click(box);
+    await userEvent.click(within(dialog).getByRole('button', { name: '동의하고 계속' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it('화면을 쓰는 사이 필수 약관이 바뀌었으면, 설정에서 저장할 때 보내지 않고 재동의 창을 띄운다', async () => {
+    const user = signInMock();
+    const sent = recordProfileBodies();
+    open(routes.account);
+    const save = await screen.findByRole('button', { name: '저장' });
+    mockDb.setAgreementVersion(user.userId, 'PRIVACY_COLLECTION', 'v0');
+
+    await userEvent.click(save);
+
+    expect(await screen.findByRole('dialog', { name: '약관이 바뀌었습니다' })).toBeInTheDocument();
+    expect(sent).toEqual([]);
   });
 
   it('약관 판을 받지 못하면 동의 대신 다시 시도를 둔다', async () => {

@@ -9,6 +9,7 @@ import type {
   TravelerGender,
   UpdateTravelerBody,
 } from '@/shared/api/travelers';
+import { AccountChangedError } from '@/shared/auth/accountChanged';
 import { isCalendarDate } from '@/shared/lib/seoulDate';
 import { DEFAULT_COUNTRY, countryName, isCountryCode } from './countries';
 
@@ -232,6 +233,10 @@ export function travelerFailure(error: unknown, prefix = ''): TravelerFailure {
       result.refresh = true;
       result.gone = true;
       return result;
+  }
+  if (error instanceof AccountChangedError) {
+    result.message = error.message;
+    return result;
   }
   const fields = fieldErrorsOf(error);
   const rest: string[] = [];

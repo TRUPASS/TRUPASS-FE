@@ -1,4 +1,5 @@
 import { env } from '@/shared/lib/env';
+import { AccountChangedError } from './accountChanged';
 import { parseTokens, readFailure } from './payload';
 import { accessExpired, session, sessionFrom, type Session, type SessionEnd } from './session';
 
@@ -38,18 +39,26 @@ function withToken(request: Request, accessToken: string | undefined): Request {
  * - 401 을 받으면: 토큰을 바꾼 뒤 같은 요청을 한 번 더 보낸다. 바꾸지 못하면(다시 로그인해야 함) 401 응답을 그대로 돌려준다
  * - 바꾼 토큰이 다른 사람의 것이면 바꾸지 못한 것으로 본다 (앞 사람의 요청을 다음 사람 이름으로 보내지 않는다)
  * - 저장해 둔 만료 시각을 이미 넘겼으면 토큰을 바꾸러 가지 않고 만료로 끝낸다 (요청은 로그인하지 않은 것으로 나간다)
+ * - startedBy: 이 요청을 시작한 사람(userId). 실을 토큰이 그 사람의 것이 아니면 보내지 않고 AccountChangedError 를 던진다(authFetchAs)
  */
-export async function authFetch(request: Request): Promise<Response> {
+export async function authFetch(request: Request, startedBy?: number): Promise<Response> {
   // 호출하는 때의 fetch 를 써야 테스트의 MSW 가 가로챌 수 있다
   const send = (r: Request) => globalThis.fetch(r);
   let current = needsToken(request.url) ? session.live() : null;
+  if (startedBy !== undefined && current?.user.userId !== startedBy)
+    throw new AccountChangedError();
   if (!current) return send(request);
 
   const again = request.clone(); // 401 이면 다시 보낼 사본 (본문은 한 번만 읽을 수 있다)
   // 바꾼 토큰이 요청을 시작한 사람의 것이 아니면(그사이 다른 탭에서 다른 계정으로 로그인) 이 요청에는 쓰지 않는다
   const owner = current.user.userId;
   const mine = (s: Session | null) => (s?.user.userId === owner ? s : null);
-  if (accessExpired(current)) current = mine(await refreshSession(current.refreshToken));
+  if (accessExpired(current)) {
+    current = mine(await refreshSession(current.refreshToken));
+    if (startedBy !== undefined && session.reload()?.user.userId !== startedBy) {
+      throw new AccountChangedError();
+    }
+  }
   const first = await send(withToken(request, current?.accessToken));
   if (first.status !== 401 || !current) return first;
 
@@ -57,6 +66,13 @@ export async function authFetch(request: Request): Promise<Response> {
   if (!next) return first;
   return send(withToken(again, next.accessToken));
 }
+
+/**
+ * 요청을 시작한 사람에게 묶은 fetch. 개인 정보를 보내거나 계정을 바꾸는 요청(회원 정보 저장 · 탈퇴 · 여행자)에 쓴다.
+ * 부르는 쪽이 보내기 직전에 로그인한 사람을 확인해도, 다른 탭이 저장소를 바꾼 뒤 storage 이벤트가 오기 전이면 앞 사람으로 보인다.
+ * 그래서 실제로 토큰을 고르는 여기서 한 번 더 본다: 앞 사람의 내용이 다음 사람의 토큰으로 나가지 않는다.
+ */
+export const authFetchAs = (userId: number) => (request: Request) => authFetch(request, userId);
 
 let inflight: Promise<Session | null> | null = null;
 
@@ -81,6 +97,7 @@ export function refreshSession(used: string): Promise<Session | null> {
  * 로그아웃이 쓴다: 백엔드는 로그아웃으로 폐기된 refresh token 으로 재발급이 오면 탈취로 보고 그 사람의 다른 기기 세션까지 모두 폐기한다.
  * 재발급이 서버에 먼저 닿게 한 뒤 로그아웃을 보내면, 로그아웃이 그 재발급이 받은 새 토큰까지 세션 단위로 폐기한다.
  * 기다리는 것은 각각 10초까지다: 재발급 응답이 오지 않아도 로그아웃(서버 폐기)은 보낸다.
+ * 차례를 쥐고 있는 것도 10초까지다: 폐기 응답이 오지 않아도 다른 탭과 다음 로그인의 재발급이 멈추지 않게 한다.
  */
 export function afterRefresh<T>(work: () => Promise<T>): Promise<T> {
   const waited = inflight
@@ -94,7 +111,7 @@ const delay = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null),
 /** 재발급을 기다리는 한도. 넘기면 기다리지 않고 work 를 한다 (재발급이 끝나지 않아도 로그아웃은 보내야 한다) */
 const AFTER_REFRESH_LIMIT_MS = 10_000;
 
-/** 차례(Web Locks)를 limitMs 까지만 기다린다. 넘기면 차례 없이 한다 */
+/** 차례(Web Locks)를 limitMs 까지만 기다리고, 얻은 차례도 limitMs 까지만 쥔다. 기다리다 넘기면 차례 없이 한다 */
 function inTurnWithin<T>(work: () => Promise<T>, limitMs: number): Promise<T> {
   const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
   if (!locks) return work();
@@ -104,7 +121,7 @@ function inTurnWithin<T>(work: () => Promise<T>, limitMs: number): Promise<T> {
     locks
       .request('tp.auth.refresh', { signal: controller.signal }, () => {
         clearTimeout(timer);
-        return work().then(resolve, reject);
+        return Promise.race([work().then(resolve, reject), delay(limitMs)]);
       })
       .catch((error: unknown) => {
         clearTimeout(timer);

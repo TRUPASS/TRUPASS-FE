@@ -184,12 +184,13 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
       return;
     }
     const owner = session.get()?.user.userId;
+    if (owner === undefined) return;
     setBusy('save');
     try {
       if (!traveler) {
         let created: Traveler;
         try {
-          created = await createTraveler(createBody(draft, touched ? passport : null));
+          created = await createTraveler(createBody(draft, touched ? passport : null), owner);
         } catch (error) {
           fail(error);
           return;
@@ -204,7 +205,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
         JSON.stringify(updateBody(draftOf(traveler))) !== JSON.stringify(updateBody(draft));
       if (baseChanged) {
         try {
-          saved = await updateTraveler(traveler.travelerId, updateBody(draft));
+          saved = await updateTraveler(traveler.travelerId, updateBody(draft), owner);
         } catch (error) {
           fail(error);
           return;
@@ -213,7 +214,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
       }
       if (touched) {
         try {
-          saved = await updatePassport(traveler.travelerId, passportBody(passport));
+          saved = await updatePassport(traveler.travelerId, passportBody(passport), owner);
         } catch (error) {
           fail(error, 'passport.');
           if (baseChanged) {
@@ -235,10 +236,11 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
   const dropPassport = async () => {
     if (!traveler || busy) return;
     const owner = session.get()?.user.userId;
+    if (owner === undefined) return;
     setBusy('drop-passport');
     setMessage(null);
     try {
-      const saved = await deletePassport(traveler.travelerId);
+      const saved = await deletePassport(traveler.travelerId, owner);
       await cache.put(owner, saved);
       setCurrent(saved.passport);
       setAskDrop(false);

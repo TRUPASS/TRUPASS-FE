@@ -3,6 +3,8 @@ import { logout } from '@/shared/api/auth';
 import { apiClient } from '@/shared/api/client';
 import { env } from '@/shared/lib/env';
 import { server } from '@/test/server';
+import { AccountChangedError } from './accountChanged';
+import { authFetchAs, refreshSession } from './authFetch';
 import { session, sessionFrom, type Session } from './session';
 
 const USER = { userId: 7, email: 'traveler@example.com', name: '여행자', pictureUrl: null };
@@ -510,6 +512,51 @@ describe('authFetch (API 클라이언트)', () => {
       }
     });
 
+    it('로그아웃(서버 폐기) 응답이 오지 않아도 10초가 지나면 차례를 놓아, 다음 로그인의 재발급이 멈추지 않는다', async () => {
+      const { calls } = backend();
+      // 한 번에 하나씩 주는 Web Locks (jsdom 에는 없다)
+      let tail: Promise<unknown> = Promise.resolve();
+      const request = (_name: string, ...rest: unknown[]) => {
+        const callback = rest.at(-1) as () => Promise<unknown>;
+        const turn = tail.then(() => callback());
+        tail = turn.catch(() => null);
+        return turn;
+      };
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
+      onTestFinished(() => void Reflect.deleteProperty(navigator, 'locks'));
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let asked!: () => void;
+      const started = new Promise<void>((r) => (asked = r));
+      server.use(
+        http.post('*/auth/logout', async () => {
+          asked();
+          await gate;
+          return ok(undefined);
+        }),
+      );
+      signIn();
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const out = logout();
+        await started;
+        signInAs(OTHER, 'other');
+        const refreshed = refreshSession('refresh-other');
+        await vi.advanceTimersByTimeAsync(9_000);
+        expect(calls).toEqual([]);
+        await vi.advanceTimersByTimeAsync(1_500);
+        vi.useRealTimers();
+        expect((await refreshed)?.user.userId).toBe(OTHER.userId);
+        expect(calls).toEqual(['refresh refresh-other']);
+        release();
+        await out;
+      } finally {
+        vi.useRealTimers();
+        release();
+      }
+    });
+
     it('로그아웃 요청은 진행 중인 재발급이 끝난 뒤에 보내고, 재발급이 받은 새 토큰은 저장하지 않는다', async () => {
       backend();
       const held = heldRefresh();
@@ -608,6 +655,55 @@ describe('authFetch (API 클라이언트)', () => {
       expect(res.response.status).toBe(200);
       expect(session.get()?.refreshToken).toBe('refresh-again');
       expect(calls).toEqual(['me access-again']);
+    });
+  });
+
+  describe('시작한 사람에게 묶은 요청 (authFetchAs)', () => {
+    const OTHER = { ...USER, userId: 8, email: 'other@example.com' };
+    const otherSession = () =>
+      sessionFrom(
+        {
+          accessToken: 'access-other',
+          accessTokenExpiresIn: 1800,
+          refreshToken: 'refresh-other',
+          refreshTokenExpiresIn: 1_209_600,
+        },
+        OTHER,
+      );
+    const asUser = () => apiClient.GET('/users/me', { fetch: authFetchAs(USER.userId) });
+
+    it('그 사람으로 로그인해 있으면 그대로 보내고, 401 이면 토큰을 바꿔 다시 보낸다', async () => {
+      const { calls } = backend({ valid: new Set() });
+      signIn();
+
+      expect((await asUser()).response.status).toBe(200);
+      expect(calls).toEqual(['me access-1', 'refresh refresh-1', 'me access-2']);
+    });
+
+    it('다른 탭이 다른 계정으로 바꾼 저장소를 토큰을 고를 때 읽었으면(storage 이벤트 전) 그 계정의 토큰으로 보내지 않는다', async () => {
+      const { calls } = backend({ valid: new Set(['access-other']) });
+      signIn({ accessExpiresAt: 0, refreshExpiresAt: 0 });
+      localStorage.setItem('tp.auth', JSON.stringify(otherSession()));
+      expect(session.get()?.user.userId).toBe(USER.userId); // 이 탭은 아직 모른다
+
+      await expect(asUser()).rejects.toBeInstanceOf(AccountChangedError);
+      expect(calls).toEqual([]);
+    });
+
+    it('토큰을 바꾸는 사이 다른 계정으로 바뀌었으면 토큰 없이도 보내지 않는다', async () => {
+      const { calls } = backend({ valid: new Set(['access-other']) });
+      signIn({ accessExpiresAt: 0 });
+      localStorage.setItem('tp.auth', JSON.stringify(otherSession()));
+
+      await expect(asUser()).rejects.toBeInstanceOf(AccountChangedError);
+      expect(calls).toEqual([]);
+    });
+
+    it('로그아웃했으면 보내지 않는다', async () => {
+      const { calls } = backend();
+
+      await expect(asUser()).rejects.toBeInstanceOf(AccountChangedError);
+      expect(calls).toEqual([]);
     });
   });
 

@@ -48,13 +48,15 @@ export function WithdrawPanel() {
       setBusy(false);
       return;
     }
-    // 응답을 기다리는 사이 다른 탭에서 다른 계정으로 로그인했으면 그 사람의 로그인 상태는 건드리지 않는다
-    if (session.get()?.user.userId !== owner) return;
+    // 응답을 기다리는 사이 다른 탭에서 다른 계정으로 로그인했으면 그 사람의 로그인 상태는 건드리지 않는다.
+    // 메모리 값이 아니라 저장소를 다시 읽어서 본다: 다른 탭이 저장소를 바꾼 뒤 storage 이벤트가 오기 전일 수 있다
+    const stillOwner = () => session.reload()?.user.userId === owner;
+    if (!stillOwner()) return;
     // 서버가 토큰을 모두 폐기했다. 화면을 먼저 옮긴 뒤 이 기기의 로그인 상태를 지운다.
     // 이동을 바로 그려 둔다(flushSync): 미뤄 그리는 사이 로그인 상태가 먼저 지워지면 이 화면(RequireSession)이 로그인 화면으로 보낸다
     forgetGoogleSelection();
     await navigate(routes.landing, { replace: true, flushSync: true });
-    if (session.get()?.user.userId === owner) session.end('signed-out');
+    if (stillOwner()) session.end('signed-out');
   };
 
   /**

@@ -17,11 +17,17 @@ export function signInMock(account: Account = TRAVELER, options: Options = {}) {
   return user;
 }
 
-/** 다른 탭에서 로그인한 것처럼 저장소만 바꾸고 storage 이벤트를 보낸다 */
-export function signInMockElsewhere(account: Account, options: Options = {}) {
+/**
+ * 다른 탭에서 로그인한 것처럼 저장소만 바꾸고 storage 이벤트를 보낸다.
+ * notify 가 false 면 이벤트를 보내지 않는다(이 탭이 아직 모르는 짧은 구간)
+ */
+export function signInMockElsewhere(
+  account: Account,
+  { notify = true, ...options }: Options & { notify?: boolean } = {},
+) {
   const { user, signedIn } = mockSessionOf(account, options);
   localStorage.setItem('tp.auth', JSON.stringify(signedIn));
-  window.dispatchEvent(new StorageEvent('storage', { key: 'tp.auth' }));
+  if (notify) window.dispatchEvent(new StorageEvent('storage', { key: 'tp.auth' }));
   return user;
 }
 

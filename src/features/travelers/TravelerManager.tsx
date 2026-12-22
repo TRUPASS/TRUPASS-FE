@@ -151,10 +151,11 @@ export function TravelerManager({ pick }: { pick?: TravelerPick }) {
 
   const remove = async (traveler: Traveler) => {
     const owner = session.get()?.user.userId;
+    if (owner === undefined) return;
     setDeleting(true);
     setNotice(null);
     try {
-      await deleteTraveler(traveler.travelerId);
+      await deleteTraveler(traveler.travelerId, owner);
       await cache.drop(owner, traveler.travelerId);
       if (pick?.chosen.includes(traveler.travelerId)) {
         pick.onChange(pick.chosen.filter((id) => id !== traveler.travelerId));

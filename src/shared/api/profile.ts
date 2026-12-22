@@ -1,4 +1,5 @@
 // 회원 정보 · 약관 판 · 회원 탈퇴 (백엔드 UserController · TermsController)
+import { authFetchAs } from '@/shared/auth/authFetch';
 import { parseSessionUser, type SessionUser } from '@/shared/auth/session';
 import { ApiError, apiClient, unwrap, unwrapResult, type Schemas } from './client';
 import { STEP_UP_HEADER } from './passkey';
@@ -112,9 +113,10 @@ export async function fetchMe(): Promise<Me> {
 /**
  * 회원 정보 입력 · 수정. 전체를 다시 보낸다. 처음 저장하면 profileCompleted 가 true 가 된다.
  * 약관을 true 로 보내면 지금 판으로 기록된다(재동의). 칸이 틀리면 COMMON400_1(result 에 칸별 메시지), 출생 연도가 올해보다 뒤면 USER400_1.
+ * owner(저장을 누른 사람)의 토큰으로만 보낸다. 그사이 다른 계정으로 바뀌었으면 보내지 않고 AccountChangedError 다.
  */
-export async function saveProfile(body: ProfileBody): Promise<Me> {
-  const res = await apiClient.PUT('/users/me/profile', { body });
+export async function saveProfile(body: ProfileBody, owner: number): Promise<Me> {
+  const res = await apiClient.PUT('/users/me/profile', { body, fetch: authFetchAs(owner) });
   const me = parseMe(unwrapResult(res));
   if (!me) throw malformed(res.response, res.data);
   return me;
@@ -135,12 +137,13 @@ export async function fetchTerms(): Promise<TermsInfo[]> {
 /**
  * 회원 탈퇴. 패스키가 있는 회원은 재확인 토큰(action USER_WITHDRAW, targetId 없음)을 싣는다.
  * 패스키가 없는 회원은 토큰 없이 보내고, Google 로그인한 지 10분 안이어야 한다(아니면 PASSKEY403_6).
+ * owner(탈퇴를 시작한 사람)의 토큰으로만 보낸다. 그사이 다른 계정으로 바뀌었으면 보내지 않고 AccountChangedError 다.
  */
-export async function withdrawAccount(stepUpToken?: string): Promise<void> {
-  const res = await apiClient.DELETE(
-    '/users/me',
-    stepUpToken === undefined ? {} : { params: { header: { [STEP_UP_HEADER]: stepUpToken } } },
-  );
+export async function withdrawAccount(owner: number, stepUpToken?: string): Promise<void> {
+  const res = await apiClient.DELETE('/users/me', {
+    ...(stepUpToken === undefined ? {} : { params: { header: { [STEP_UP_HEADER]: stepUpToken } } }),
+    fetch: authFetchAs(owner),
+  });
   // 이 응답에는 result 가 없다. 성공 여부만 본다
   const data = unwrap(res);
   if (data.isSuccess === false) throw new ApiError(res.response.status, data);

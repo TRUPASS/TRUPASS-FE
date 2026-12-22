@@ -1,5 +1,6 @@
 // 여행자(탑승객 · 투숙객) 관리 (백엔드 TravelerController). 로그인이 필요하고 패스키 재확인은 없다.
 // 여행자 · 여권 정보는 화면에 그리는 데만 쓴다: 저장소(localStorage · sessionStorage) · console · 분석 · 에러 리포트에 넣지 않는다.
+import { authFetchAs } from '@/shared/auth/authFetch';
 import { ApiError, apiClient, unwrap, unwrapResult, type Schemas } from './client';
 
 export type TravelerGender = Schemas['Gender'];
@@ -111,44 +112,59 @@ export async function listTravelers(): Promise<TravelerList> {
   return { maxCount: result.maxCount, travelers: travelers as Traveler[] };
 }
 
+// 등록 · 수정 · 삭제는 화면에서 저장을 누른 사람(owner)의 토큰으로만 보낸다. 그사이 다른 계정으로 바뀌었으면 AccountChangedError 다:
+// 앞 사람이 입력한 여행자(여권) 정보가 다음 사람의 계정에 저장되지 않게 한다
+
 /** 여행자 등록 (여권은 함께 보내도 되고 나중에 넣어도 된다) */
-export async function createTraveler(body: CreateTravelerBody): Promise<Traveler> {
-  return travelerOf(await apiClient.POST('/travelers', { body }));
+export async function createTraveler(body: CreateTravelerBody, owner: number): Promise<Traveler> {
+  return travelerOf(await apiClient.POST('/travelers', { body, fetch: authFetchAs(owner) }));
 }
 
 /** 기본 정보 전체 수정. 여권은 바뀌지 않는다 */
 export async function updateTraveler(
   travelerId: number,
   body: UpdateTravelerBody,
+  owner: number,
 ): Promise<Traveler> {
   return travelerOf(
-    await apiClient.PUT('/travelers/{travelerId}', { params: { path: { travelerId } }, body }),
+    await apiClient.PUT('/travelers/{travelerId}', {
+      params: { path: { travelerId } },
+      body,
+      fetch: authFetchAs(owner),
+    }),
   );
 }
 
 /** 여권 넣기 · 바꾸기 */
-export async function updatePassport(travelerId: number, body: PassportBody): Promise<Traveler> {
+export async function updatePassport(
+  travelerId: number,
+  body: PassportBody,
+  owner: number,
+): Promise<Traveler> {
   return travelerOf(
     await apiClient.PUT('/travelers/{travelerId}/passport', {
       params: { path: { travelerId } },
       body,
+      fetch: authFetchAs(owner),
     }),
   );
 }
 
 /** 여권 지우기 (이미 없어도 성공) */
-export async function deletePassport(travelerId: number): Promise<Traveler> {
+export async function deletePassport(travelerId: number, owner: number): Promise<Traveler> {
   return travelerOf(
     await apiClient.DELETE('/travelers/{travelerId}/passport', {
       params: { path: { travelerId } },
+      fetch: authFetchAs(owner),
     }),
   );
 }
 
 /** 여행자 삭제 (result 없음) */
-export async function deleteTraveler(travelerId: number): Promise<void> {
+export async function deleteTraveler(travelerId: number, owner: number): Promise<void> {
   const res = await apiClient.DELETE('/travelers/{travelerId}', {
     params: { path: { travelerId } },
+    fetch: authFetchAs(owner),
   });
   const data = unwrap(res);
   if (data.isSuccess === false) throw new ApiError(res.response.status, data);

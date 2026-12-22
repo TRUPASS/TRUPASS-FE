@@ -229,6 +229,7 @@ TRUPASS 용 OAuth 2.0 클라이언트(웹 애플리케이션)는 발급되어 �
 
 - 토큰 쌍과 사용자는 `localStorage` 의 `tp.auth` 에 둡니다 (`src/shared/auth/session.ts`). 탭을 닫았다 열어도 로그인이 이어지고, 다른 탭의 로그인 · 로그아웃을 따라갑니다.
 - API 호출(`apiClient`)은 `Authorization: Bearer {accessToken}` 을 자동으로 붙입니다 (`src/shared/auth/authFetch.ts`).
+- 개인 정보를 보내거나 계정을 바꾸는 요청(회원 정보 저장 · 탈퇴 · 여행자)은 `authFetchAs(userId)` 로 시작한 사람에게 묶습니다. 토큰을 고르는 때 로그인한 사람이 다르면 보내지 않고 `AccountChangedError` 를 던집니다.
   access token 이 만료되면(또는 401 을 받으면) `POST /auth/refresh` 로 새 쌍을 받아 같은 요청을 한 번 더 보냅니다.
   refresh token 은 한 번만 쓸 수 있어서(다시 쓰면 백엔드가 그 사람의 토큰을 모두 폐기한다) 동시에 여러 요청이 만료돼도 한 번만 바꾸고, 다른 탭과는 Web Locks 로 차례를 맞춥니다.
 - 세션에는 끝이 있습니다. 토큰을 쓰지 않은 채 refresh token 수명이 지나거나, 토큰을 바꿔 왔어도 로그인한 때부터 정해진 시간(`sessionExpiresIn`, 세션 끝까지 남은 초)이 지나면 다시 로그인해야 합니다.
@@ -265,6 +266,7 @@ TRUPASS 용 OAuth 2.0 클라이언트(웹 애플리케이션)는 발급되어 �
 
 - `GET /users/me`(로그인 응답 `user` 도 같음)의 `agreements.outdated` 는 지금 판이 아닌 판에 동의한 약관, `reconsentRequired` 는 회원 정보 입력을 마친 회원의 필수 약관 중 하나라도 `outdated` 면 `true` 입니다. 약관마다 지금 판은 `GET /terms`(`[{type, required, version}]`)이고 회원 정보 입력 · 재동의 화면의 약관 옆에 적습니다.
 - `reconsentRequired` 가 `true` 면 앱에 들어올 때(로그인 · 회원 정보 입력 화면 제외) 닫을 수 없는 재동의 창을 띄웁니다(`src/features/profile/ReconsentGate.tsx`). 동의하거나 로그아웃합니다.
+- 앱을 쓰는 사이 필수 약관이 바뀌었으면 설정의 저장(회원 정보 · 마케팅 수신)은 보내지 않고 재동의 창부터 띄웁니다. 재동의 창도 저장 직전에 `GET /terms` 로 판을 다시 확인해, 화면에 보인 판과 다르면 새 판을 보여 주고 다시 체크하게 합니다.
   창을 열 때마다 `GET /terms` 를 새로 받고, 받기 전에는 동의를 받지 않습니다. 동의하면 `PUT /users/me/profile` 에 저장 직전의 `Me` 의 닉네임 · 출생 연도 · 성별 · 관심사를 그대로 넣고 약관을 `true` 로 보냅니다. 응답의 `reconsentRequired` 가 `false` 가 되면 창이 닫힙니다.
 - 마케팅(선택)도 지난 판이면 창에서 체크하지 않은 채 함께 묻습니다. 보지 않은 새 판에 동의한 것으로 적지 않기 위해서이고, 체크하지 않으면 수신이 해제된다고 알립니다. 마케팅만 지난 판이면 창을 띄우지 않고 설정의 마케팅 수신 옆에 "새 약관 동의 필요"만 표시합니다.
 - 지금 판은 모두 `v1` 이라 실제로 재동의가 뜨는 회원은 없습니다. 확인하려면 로컬 DB 에서 `UPDATE user_agreements SET version='v0' WHERE terms_type='TERMS_OF_SERVICE';` 를 실행합니다. Mock 에서는 `mockDb.setAgreementVersion(userId, 'TERMS_OF_SERVICE', 'v0')` 입니다.

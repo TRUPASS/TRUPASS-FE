@@ -2,7 +2,7 @@
 import { passkeyFailureMessage } from '@/features/passkey/messages';
 import { ApiError } from '@/shared/api/client';
 import { withdrawAccount } from '@/shared/api/profile';
-import { AccountChangedError } from '@/shared/api/queries/me';
+import { AccountChangedError } from '@/shared/auth/accountChanged';
 import { session } from '@/shared/auth/session';
 import { StepUpError, withStepUp } from '@/shared/auth/stepUp';
 
@@ -11,14 +11,14 @@ import { StepUpError, withStepUp } from '@/shared/auth/stepUp';
  * - 패스키가 있으면(hasPasskeys !== false) POST /step-up/options · /step-up/verify 로 받은 토큰을 X-Step-Up-Token 에 싣는다(targetId 없음).
  * - 패스키가 없으면 헤더 없이 보낸다. Google 로그인한 지 10분 안이면 탈퇴되고, 아니면 PASSKEY403_6 이다(다시 로그인).
  * - 받아 둔 목록이 낡아 재확인에서 "등록된 패스키 없음"(PASSKEY403_1)이 오면 헤더 없이 보낸다.
- * - owner: 탈퇴를 시작한 사람. 보내기 직전마다 지금 로그인한 사람이 그 사람인지 본다. 그사이 다른 탭에서 다른 계정으로 로그인했으면
- *   보내지 않는다(그 계정이 지워지지 않게). 패스키가 없는 계정은 재확인 토큰이 계정을 묶어 주지 않아 이 확인이 꼭 필요하다.
+ * - owner: 탈퇴를 시작한 사람. 보내기 직전마다, 그리고 실을 토큰을 고를 때(authFetchAs) 지금 로그인한 사람이 그 사람인지 본다.
+ *   그사이 다른 탭에서 다른 계정으로 로그인했으면 보내지 않는다(그 계정이 지워지지 않게). 패스키가 없는 계정은 재확인 토큰이 계정을 묶어 주지 않아 이 확인이 꼭 필요하다.
  * 실패는 StepUpError(재확인을 마치지 못함 · 토큰 거절), AccountChangedError, ApiError(PASSKEY403_6 등)로 던진다.
  */
 export async function withdraw(hasPasskeys: boolean | undefined, owner: number): Promise<void> {
   const send = (stepUpToken?: string) => {
     if (session.get()?.user.userId !== owner) throw new AccountChangedError();
-    return withdrawAccount(stepUpToken);
+    return withdrawAccount(owner, stepUpToken);
   };
   if (hasPasskeys === false) {
     await send();
