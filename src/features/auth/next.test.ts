@@ -119,7 +119,15 @@ describe('needsLogin (로그인해야 내용이 나오는 화면)', () => {
     },
   );
 
-  it.each([routes.landing, routes.login, routes.signup, routes.search, routes.trips])(
+  it.each([routes.checkout, routes.paying, routes.complete, routes.trips])(
+    '%s 는 늘 그렇다 (진행 중인 결제를 이어서 본다)',
+    (path) => {
+      expect(needsLogin(path, '?checkoutId=7')).toBe(true);
+      expect(needsLogin(path, '')).toBe(true);
+    },
+  );
+
+  it.each([routes.landing, routes.login, routes.signup, routes.search])(
     '%s 는 아니다 (로그인 없이 보거나, 스스로 로그인 화면으로 보낸다)',
     (path) => {
       expect(needsLogin(path, '?searchId=1&versionNo=1')).toBe(false);

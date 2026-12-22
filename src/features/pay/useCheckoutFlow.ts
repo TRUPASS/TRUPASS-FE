@@ -1,0 +1,218 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { createCheckout, getCheckout, type CheckoutProgress } from '@/shared/api/checkout';
+import { checkoutGone, useCheckoutDraft, useKeepCheckout } from '@/shared/api/queries/checkouts';
+import { queryKeys } from '@/shared/api/queries/keys';
+import type { SearchKey } from '@/shared/api/queries/searches';
+import { session } from '@/shared/auth/session';
+import { ApprovalUnknownError, approveDraft } from './approve';
+import { payPaths } from './checkoutRef';
+import { checkoutProblem, type CheckoutProblem } from './messages';
+
+/** 지금 하는 일: 금액 확인(초안 만들기) · 승인 · 승인됐는지 확인 */
+export type CheckoutBusy = 'quote' | 'approve' | 'check';
+
+const EXPIRED: CheckoutProblem = {
+  message: '견적 유효시간이 지났습니다. 결제 금액을 다시 확인해 주세요.',
+  soft: true,
+};
+const CHANGED: CheckoutProblem = {
+  message: '탑승객 · 투숙객이나 고른 조합이 바뀌었습니다. 결제 금액을 다시 확인해 주세요.',
+  soft: true,
+};
+const NOT_APPROVED: CheckoutProblem = {
+  message: '아직 승인되지 않았습니다. 결제되지 않았으니 다시 승인해 주세요.',
+  soft: true,
+};
+const UNSURE: CheckoutProblem = {
+  message:
+    '승인 결과를 받지 못했습니다. 이미 결제가 시작됐을 수 있으니 다시 승인하지 말고 주문 상태를 먼저 확인해 주세요.',
+};
+
+interface FlowInput {
+  searchKey: SearchKey;
+  /** 초안을 만든 조건(고른 여행자 · 조합)을 적은 값. 바뀌면 받아 둔 초안을 버린다. 아직 모르면 null */
+  basis: string | null;
+  /** 초안에 넣을 여행자 */
+  travelerIds: number[];
+}
+
+/**
+ * 결제 확인 화면의 흐름: 금액 확인(초안) → 승인 → 결제 진행 화면.
+ * - 초안은 이 화면의 상태와 쿼리 캐시(메모리)에만 둔다. 여행자 · 조합이 바뀌었거나 유효시간이 지났으면 버리고, 저절로 다시 만들지 않는다.
+ * - 패스키 창을 닫았거나 실패하면 초안은 그대로 두고 다시 승인할 수 있다.
+ * - 승인을 보낸 뒤 결과를 받지 못하면 다시 보내지 않고 주문 상태를 먼저 읽는다. 읽지 못하면 확인할 때까지 승인 버튼을 잠근다.
+ * - 두 번 눌러도 한 번만 보낸다(running). 화면을 떠났으면 끝난 뒤에 화면을 옮기지 않는다.
+ */
+export function useCheckoutFlow({ searchKey, basis, travelerIds }: FlowInput) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const keep = useKeepCheckout();
+  const [held, setHeld] = useState<{ checkoutId: number; basis: string } | null>(null);
+  const [busy, setBusy] = useState<CheckoutBusy | null>(null);
+  const [problem, setProblem] = useState<CheckoutProblem | null>(null);
+  /** 승인 결과를 모른다. 주문 상태를 읽을 때까지 초안을 버리지도, 다시 승인하지도 않는다 */
+  const [unsure, setUnsure] = useState(false);
+  const draft = useCheckoutDraft(held?.checkoutId ?? null);
+  const running = useRef(false);
+  /** 결제 진행 화면으로 넘어가는 중이다. 화면이 바뀔 때까지 버튼을 다시 열지 않는다 */
+  const leaving = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  // 초안을 만든 뒤 여행자나 조합이 바뀌었다. 승인을 보내는 중이거나 결과를 모르면 그 결과부터 본다
+  if (held && !busy && !unsure && basis !== held.basis) {
+    setHeld(null);
+    setProblem(CHANGED);
+  }
+
+  // 화면에서 버린 초안은 캐시에서도 지운다 (여행자 이름 · 가린 여권번호가 들어 있다)
+  const { drop } = keep;
+  const heldId = held?.checkoutId ?? null;
+  const shown = useRef<number | null>(null);
+  useEffect(() => {
+    if (shown.current !== null && shown.current !== heldId) drop(shown.current);
+    shown.current = heldId;
+  }, [heldId, drop]);
+
+  const expiresAt = draft && !busy && !unsure ? Date.parse(draft.expiresAt) : null;
+  useEffect(() => {
+    if (expiresAt === null) return;
+    const timer = window.setTimeout(
+      () => {
+        setHeld(null);
+        setProblem(EXPIRED);
+      },
+      Math.max(0, expiresAt - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [expiresAt]);
+
+  /** 알릴 것을 보여 주고, 초안 버리기 · 목록 다시 불러오기를 한다 */
+  const settle = (found: CheckoutProblem) => {
+    setProblem(found);
+    if (found.discard) setHeld(null);
+    if (found.refreshTravelers) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.travelers });
+    }
+    if (found.refreshMandate) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myMandate });
+    }
+  };
+
+  const goPaying = (progress: CheckoutProgress) => {
+    leaving.current = true;
+    void navigate(payPaths.paying(progress.checkoutId, searchKey), { replace: true });
+  };
+
+  /** 한 번에 하나만 한다. 끝날 때 화면을 떠났으면 화면을 고치지 않는다 */
+  const run = async (kind: CheckoutBusy, work: () => Promise<void>) => {
+    if (running.current || leaving.current) return;
+    running.current = true;
+    setBusy(kind);
+    setProblem(null);
+    try {
+      await work();
+    } finally {
+      running.current = false;
+      if (alive.current && !leaving.current) setBusy(null);
+    }
+  };
+
+  /** 주문 상태를 읽어 승인됐으면 결제 진행으로, 아니면 다시 승인할 수 있게 한다 */
+  const check = async (checkoutId: number, owner: number | undefined) => {
+    setBusy('check');
+    try {
+      const progress = await getCheckout(checkoutId);
+      if (!alive.current) return;
+      if (progress.status === 'DRAFT') {
+        setUnsure(false);
+        setProblem(NOT_APPROVED);
+        return;
+      }
+      if (keep.progress(owner, progress)) goPaying(progress);
+    } catch (error) {
+      if (!alive.current) return;
+      if (checkoutGone(error)) {
+        setUnsure(false);
+        settle(checkoutProblem(error));
+        return;
+      }
+      setUnsure(true);
+      setProblem(UNSURE);
+    }
+  };
+
+  /** [결제 금액 확인]: 초안을 만든다 */
+  const quote = () => {
+    const owner = session.get()?.user.userId;
+    if (basis === null || unsure || owner === undefined) return;
+    void run('quote', async () => {
+      try {
+        // 화면에서 직접 동의해야만 이 버튼이 눌린다
+        const made = await createCheckout(
+          { ...searchKey, travelerIds, personalInfoAgreed: true },
+          owner,
+        );
+        // 다른 탭에서 조합을 바꿨으면 서버는 바뀐 조합으로 초안을 만든다. 조합을 다시 읽어, 화면에서 본 것과 다르면 초안을 버리게 한다
+        await queryClient.invalidateQueries({
+          queryKey: queryKeys.combination(searchKey.searchId, searchKey.versionNo),
+        });
+        if (!alive.current || !keep.draft(owner, made)) return;
+        setHeld({ checkoutId: made.checkoutId, basis });
+      } catch (error) {
+        if (alive.current) settle(checkoutProblem(error));
+      }
+    });
+  };
+
+  /** [승인하고 결제]: 서버가 확정한 금액을 보여 준 뒤에만 부른다 */
+  const approve = () => {
+    const owner = session.get()?.user.userId;
+    if (!draft || unsure || owner === undefined) return;
+    if (Date.parse(draft.expiresAt) <= Date.now()) {
+      setHeld(null);
+      setProblem(EXPIRED);
+      return;
+    }
+    const { checkoutId } = draft;
+    void run('approve', async () => {
+      try {
+        const progress = await approveDraft(draft, owner, () => {
+          // 승인을 보낸 주문을 주소에 적어 둔다: 응답을 기다리다 새로고침해도 새 주문을 만들기 전에 이 주문부터 확인한다
+          if (!alive.current) return;
+          void navigate(payPaths.approving(checkoutId, searchKey), {
+            replace: true,
+            preventScrollReset: true,
+          });
+        });
+        if (keep.progress(owner, progress) && alive.current) goPaying(progress);
+      } catch (error) {
+        if (!alive.current) return;
+        const found = checkoutProblem(error);
+        if (error instanceof ApprovalUnknownError || found.approved) {
+          await check(checkoutId, owner);
+          return;
+        }
+        settle(found);
+      }
+    });
+  };
+
+  /** [주문 상태 확인]: 승인 결과를 모를 때 다시 읽는다 */
+  const recheck = () => {
+    if (!held) return;
+    const owner = session.get()?.user.userId;
+    void run('check', () => check(held.checkoutId, owner));
+  };
+
+  return { draft: held ? draft : null, busy, problem, unsure, quote, approve, recheck };
+}
+
+export type CheckoutFlow = ReturnType<typeof useCheckoutFlow>;

@@ -34,7 +34,7 @@ const gated = (children: RouteObject[]): RouteObject[] => [
 ];
 
 export const router = createBrowserRouter([
-  // 디자인된 화면: 랜딩부터 결제 완료 · 내 여행까지. 지금은 예시 데이터(shared/sample)로 채워져 있다.
+  // 디자인된 화면: 랜딩부터 결제 완료 · 내 여행까지. 로그인 없이 화면만 볼 때(off)는 예시 데이터(shared/sample)로 채운다.
   {
     element: <DesignLayout />,
     children: gated([
@@ -53,10 +53,38 @@ export const router = createBrowserRouter([
           </RequireSession>
         ),
       },
-      { path: routes.checkout, element: <CheckoutPage /> },
-      { path: routes.paying, element: <PayingPage /> },
-      { path: routes.complete, element: <CompletePage /> },
-      { path: routes.trips, element: <TripsPage /> },
+      {
+        path: routes.checkout,
+        element: (
+          <RequireSession>
+            <CheckoutPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.paying,
+        element: (
+          <RequireSession>
+            <PayingPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.complete,
+        element: (
+          <RequireSession>
+            <CompletePage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.trips,
+        element: (
+          <RequireSession>
+            <TripsPage />
+          </RequireSession>
+        ),
+      },
       {
         path: routes.account,
         element: (

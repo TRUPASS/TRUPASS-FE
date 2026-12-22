@@ -8,17 +8,19 @@ import { formatKrw } from '@/shared/lib/format';
 import { V1 } from '@/shared/sample/data';
 import { signInMock } from '@/test/mockSession';
 import { server } from '@/test/server';
-import { MandateCheck } from './MandateCheck';
+import { MandateCheck, SampleMandateCheck } from './MandateCheck';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
 
-function renderCheck() {
+const SEARCH = { searchId: 12, versionNo: 1 };
+
+function renderCheck(
+  check = <MandateCheck total={V1.total} items={['FLIGHT', 'STAY']} searchKey={SEARCH} />,
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <MandateCheck />
-      </MemoryRouter>
+      <MemoryRouter>{check}</MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -57,8 +59,8 @@ const row = (name: string) => screen.getByRole('row', { name: new RegExp(`^${nam
 const toggle = () => screen.getByRole('button', { name: /권한 (보기|접기)/ });
 
 describe('결제 권한 검증 (MandateCheck)', () => {
-  it('로그인하지 않았으면 예시 권한으로 그린다', () => {
-    renderCheck();
+  it('로그인 없이 화면만 볼 때는 예시 권한으로 그린다', () => {
+    renderCheck(<SampleMandateCheck />);
     expect(screen.getByText('5개 항목 모두 통과')).toBeInTheDocument();
     expect(screen.getByText(/권한 증명서 TP-M-26111002/)).toBeInTheDocument();
   });
@@ -74,6 +76,18 @@ describe('결제 권한 검증 (MandateCheck)', () => {
     expect(row('유효기간')).toHaveTextContent('2099.12.20까지');
     expect(row('서명')).toHaveTextContent('여행자, 기기 패스키');
     expect(screen.getByText(/권한 증명서 TP-M-\d{6}01, .* 서명\. 매 결제마다/)).toBeInTheDocument();
+  });
+
+  it('서버가 금액을 확정하기 전에는 한도를 대조하지 않는다', async () => {
+    registered();
+    renderCheck(<MandateCheck total={null} items={['FLIGHT', 'STAY']} searchKey={SEARCH} />);
+    await screen.findByRole('table');
+    expect(row('1회 결제 한도')).toHaveTextContent('금액 확인 전');
+    expect(row('월 누적 한도')).toHaveTextContent('금액 확인 전');
+    expect(row('허용 항목')).toHaveTextContent('항공권, 숙소');
+    expect(screen.queryByText(/항목 모두 통과/)).toBeNull();
+    // 예시 금액이 섞이지 않는다
+    expect(screen.queryByText(formatKrw(V1.total))).toBeNull();
   });
 
   it('한도를 넘거나 허용하지 않은 항목이 있으면 그 줄을 알린다', async () => {
@@ -150,7 +164,7 @@ describe('결제 권한 검증 (MandateCheck)', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '결제 권한 등록' })).toHaveAttribute(
       'href',
-      '/pay/mandate',
+      '/pay/mandate?searchId=12&versionNo=1',
     );
     expect(screen.queryByRole('table')).toBeNull();
   });

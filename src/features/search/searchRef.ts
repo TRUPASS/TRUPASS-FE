@@ -11,7 +11,8 @@ export const searchApiOn = authMode !== 'off';
 /** 새 검색 화면에 붙이면 적어 둔 문장으로 곧바로 검색을 시작한다 (로그인 직후 · 로그인한 채로 랜딩에서 문장을 다 적었을 때) */
 export const START_PARAM = 'start';
 
-const positive = (value: string | null) => {
+/** 주소에 적힌 번호. 양의 정수가 아니면 null */
+export const positive = (value: string | null) => {
   const n = Number(value);
   return value && Number.isSafeInteger(n) && n > 0 ? n : null;
 };
