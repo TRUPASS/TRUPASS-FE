@@ -503,7 +503,7 @@ export const moreFlightsOf = (s: Pick<MockSearch, 'versionNo' | 'scenario'>): Of
     : [];
 
 /** 고를 수 있는 항공권 전부: 결과 목록의 항공권과 더 본 항공권 */
-const choosableFlightsOf = (s: Pick<MockSearch, 'versionNo' | 'scenario'>) => [
+export const choosableFlightsOf = (s: Pick<MockSearch, 'versionNo' | 'scenario'>) => [
   ...offerFlightsOf(s),
   ...moreFlightsOf(s),
 ];

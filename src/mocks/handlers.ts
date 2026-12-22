@@ -79,6 +79,7 @@ import {
   travelerView,
   type TravelerErrorCode,
 } from './fixtures/travelers';
+import { myTripsOf, tripDetailOf, tripOf } from './fixtures/trips';
 import {
   combinationOf,
   offersOf,
@@ -888,6 +889,7 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         ...quote,
         mandateId: mandate.mandateId,
         paymentMethodId: mandate.paymentMethodId,
+        trip: tripOf(search, combination, mandate.document, now),
         scenario,
         createdAt: now,
       });
@@ -921,6 +923,24 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       if (user instanceof Response) return user;
       const order = ownCheckout(user, params.checkoutId);
       return order instanceof Response ? order : json(ok(checkoutProgressOf(order, Date.now())));
+    }),
+
+    // ── 내 여행. 예약이 끝난 주문에서 만든다 (백엔드 TripService). 여행 번호는 주문 번호와 같다 ──
+    http.get(api('/trips'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      return json(ok(myTripsOf(mockDb.checkoutsOf(user.userId), Date.now())));
+    }),
+
+    http.get(api('/trips/:tripId'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      const order = mockDb.findCheckout(Number(params.tripId));
+      const places = order && mockDb.findPlaces(order.searchId, order.versionNo)?.recommendation;
+      const trip = order?.userId === user.userId ? tripDetailOf(order, Date.now(), places) : null;
+      return trip ? json(ok(trip)) : json(failure('TRIP404_1', '여행을 찾을 수 없습니다.'), 404);
     }),
 
     // ── 검색 (계약: 팀 Notion "엔드포인트" DB, B1 · B2). 진행 상태는 시작한 뒤 흐른 시간으로 정한다 ──

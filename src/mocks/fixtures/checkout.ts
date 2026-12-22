@@ -4,6 +4,7 @@ import type { Schemas } from '@/shared/api/client';
 import { seoulDate } from '@/shared/lib/seoulDate';
 import type { MockMandate } from '../db';
 import type { MockTraveler } from './travelers';
+import type { MockTrip } from './trips';
 
 type Combination = Schemas['Combination'];
 type DraftItem = Schemas['CheckoutDraftItem'];
@@ -18,6 +19,7 @@ type Step = Schemas['CheckoutProgressStep'];
  * - payDeclined: 내 카드 결제가 거절돼 모두 되돌린다 (COMPENSATED · PAYMENT422_1)
  * - payRolledBack: 마지막 확정이 실패해 모두 되돌린다 (COMPENSATED · MERCHANT409_1)
  * - payReview: 되돌리기도 실패해 운영자가 확인한다 (NEEDS_MANUAL_REVIEW)
+ * - payCanceledLater: 완료된 뒤 결제가 결제사에서 취소돼 운영자가 확인한다 (NEEDS_MANUAL_REVIEW · CHECKOUT409_6). 여행은 확인 중으로 남는다
  */
 export const CHECKOUT_SCENARIOS = [
   'payPriceChanged',
@@ -26,6 +28,7 @@ export const CHECKOUT_SCENARIOS = [
   'payDeclined',
   'payRolledBack',
   'payReview',
+  'payCanceledLater',
 ] as const;
 export type CheckoutScenario = (typeof CHECKOUT_SCENARIOS)[number];
 
@@ -46,6 +49,8 @@ export interface MockCheckout {
   currency: string;
   mandateId: number;
   paymentMethodId: number;
+  /** 내 여행에 보일 여행 내용. 결제가 끝나야 내 여행에 나온다 */
+  trip?: MockTrip;
   scenario?: CheckoutScenario;
   /** 만든 시각 · 승인 마감 · 승인한 시각 (epoch ms) */
   createdAt: number;
@@ -196,6 +201,9 @@ const FAILS: Partial<Record<CheckoutScenario, { at: number; code: string }>> = {
   payReview: { at: 5, code: 'MERCHANT504_1' },
 };
 
+/** payCanceledLater 에서 결제가 취소되는 때 (승인한 뒤 단계 몇 번만큼의 시간) */
+const CANCELED_AT = 20;
+
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** 지금의 진행 상태. 판매자를 한 단계씩 진행하고, 실패하면 잠시 되돌린 뒤 끝난다 */
@@ -224,10 +232,11 @@ export function checkoutProgressOf(order: MockCheckout, now: number): Progress {
   const fail = order.scenario && FAILS[order.scenario];
   if (!fail || passed <= fail.at) {
     const done = passed >= PLAN.length;
+    const canceled = order.scenario === 'payCanceledLater' && passed >= CANCELED_AT;
     return view(
-      done ? 'COMPLETED' : 'IN_PROGRESS',
+      canceled ? 'NEEDS_MANUAL_REVIEW' : done ? 'COMPLETED' : 'IN_PROGRESS',
       (i) => ({ status: i < passed ? 'SUCCEEDED' : 'PENDING', errorCode: null }),
-      null,
+      canceled ? 'CHECKOUT409_6' : null,
       done ? approvedAt + PLAN.length * STEP_MS : null,
     );
   }
