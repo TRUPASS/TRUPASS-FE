@@ -65,6 +65,16 @@ export const CHECKOUT_ERRORS = {
 } as const;
 export type CheckoutErrorCode = keyof typeof CHECKOUT_ERRORS;
 
+/** 본문을 읽을 수 없다: 번호 자리에 번호가 아닌 것이 왔다. 백엔드는 칸 오류가 아니라 COMMON400 으로 답한다 */
+export function checkoutBodyUnreadable(body: unknown): boolean {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return true;
+  const { searchId, versionNo, travelerIds } = body as Record<string, unknown>;
+  const numberOrNone = (v: unknown) => v === undefined || v === null || Number.isInteger(v);
+  if (!numberOrNone(searchId) || !numberOrNone(versionNo)) return true;
+  if (travelerIds === undefined || travelerIds === null) return false;
+  return !Array.isArray(travelerIds) || !travelerIds.every(numberOrNone);
+}
+
 /** 초안 요청 본문 검사 (백엔드 CheckoutReqDTO.CreateCheckout). 통과하면 null */
 export function checkoutBodyErrors(body: unknown): Record<string, string> | null {
   const b = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
@@ -78,6 +88,9 @@ export function checkoutBodyErrors(body: unknown): Record<string, string> | null
     } else if (new Set(b.travelerIds).size !== b.travelerIds.length) {
       errors.travelerIdsDistinct = '같은 여행자를 두 번 넣을 수 없습니다.';
     }
+    b.travelerIds.forEach((id, i) => {
+      if (id === null) errors[`travelerIds[${i}]`] = '널이어서는 안됩니다';
+    });
   }
   if (b.personalInfoAgreed !== true) {
     errors.personalInfoAgreed = '판매자에게 개인정보를 제공하는 데 동의해야 주문할 수 있습니다.';

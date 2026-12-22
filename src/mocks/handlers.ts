@@ -17,6 +17,7 @@ import {
 import {
   CHECKOUT_ERRORS,
   checkoutBodyErrors,
+  checkoutBodyUnreadable,
   checkoutProgressOf,
   checkoutRunning,
   draftView,
@@ -844,7 +845,7 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       const user = signedInUser(request);
       if (user instanceof Response) return user;
       const raw: unknown = await request.json().catch(() => null);
-      if (raw === null) return json(failure('COMMON400', '잘못된 요청입니다.'), 400);
+      if (checkoutBodyUnreadable(raw)) return json(failure('COMMON400', '잘못된 요청입니다.'), 400);
       const errors = checkoutBodyErrors(raw);
       if (errors) return INVALID_INPUT(errors);
       const { searchId, versionNo, travelerIds } = raw as Schemas['CreateCheckoutBody'];
