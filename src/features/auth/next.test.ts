@@ -127,6 +127,13 @@ describe('needsLogin (로그인해야 내용이 나오는 화면)', () => {
     },
   );
 
+  it.each(['/TRIPS/7', '/Pay/Processing', '/%74rips/7', '/trips/%'])(
+    '%s 도 라우터가 같은 화면으로 맞추므로 그렇다',
+    (path) => {
+      expect(needsLogin(path, '')).toBe(true);
+    },
+  );
+
   it.each([routes.landing, routes.login, routes.signup, routes.search])(
     '%s 는 아니다 (로그인 없이 보거나, 스스로 로그인 화면으로 보낸다)',
     (path) => {
