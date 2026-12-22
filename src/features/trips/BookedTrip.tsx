@@ -22,11 +22,17 @@ const codeText = (bookingNo: string | null) =>
 /**
  * 추천 장소로 가는 길. 받아 둔 추천이 없으면 새로 찾으러 간다.
  * 추천 장소 화면은 검색에서 지금 고른 숙소를 기준으로 한다. 예약한 뒤 다른 숙소로 바꿨으면 예약한 숙소의 장소가 아니므로
- * 보내지 않는다. 여행에는 숙소 번호가 없어 이름으로 견준다(둘 다 같은 숙소 후보에서 온 이름이다).
+ * 보내지 않는다. 다른 탭에서 바꿨을 수 있어 받아 둔 조합은 믿지 않고, 화면을 연 뒤 새로 확인한 것만 쓴다.
+ * 여행에는 숙소 번호가 없어 이름으로 견준다(둘 다 같은 숙소 후보에서 온 이름이다).
  */
 function PlacesLink({ places, hotelName }: { places: TripPlaces; hotelName: string }) {
-  const { data: picked, isError } = useCombination(places.searchId, places.versionNo);
-  if (!picked) return isError ? '추천 장소를 확인하지 못했습니다' : null;
+  const {
+    data: picked,
+    isError,
+    isFetchedAfterMount,
+  } = useCombination(places.searchId, places.versionNo, { staleTime: 0 });
+  if (isError) return '추천 장소를 확인하지 못했습니다';
+  if (!picked || !isFetchedAfterMount) return null;
   if (picked.stay.hotelName !== hotelName) {
     return '검색에서 다른 숙소로 바꿔 이 숙소의 추천 장소는 볼 수 없습니다';
   }

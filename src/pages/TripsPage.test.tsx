@@ -187,6 +187,31 @@ describe('내 여행', () => {
     expect(screen.queryByRole('link', { name: /추천 장소/ })).toBeNull();
   });
 
+  it('받아 둔 조합이 예약한 숙소여도 새로 확인하지 못했거나 바뀌었으면 보내지 않는다', async () => {
+    // 앱처럼 조합을 30초 동안 새것으로 본다
+    const cached = () => {
+      const client = newQueryClient();
+      client.setDefaultOptions({ queries: { retry: false, staleTime: 30_000 } });
+      client.setQueryData(queryKeys.combination(5, 2), { stay: { hotelName: '우에노 스테이 인' } });
+      return client;
+    };
+    serve([tripDetail()]);
+    server.use(
+      http.get('*/searches/5/versions/2/combination', () =>
+        HttpResponse.json(failure('SEARCH404_1', '없음'), { status: 404 }),
+      ),
+    );
+    const { unmount } = openPay(routes.trips, cached());
+    expect(await screen.findByText('추천 장소를 확인하지 못했습니다')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /추천 장소/ })).toBeNull();
+    unmount();
+
+    // 다른 탭에서 숙소를 바꿨다
+    pickedStay('신주쿠 그랜드 호텔');
+    openPay(routes.trips, cached());
+    expect(await screen.findByText(/다른 숙소로 바꿔/)).toBeInTheDocument();
+  });
+
   it('결제가 취소돼 확인 중이면 예약 확정이라고 적지 않고 그렇게 알린다', async () => {
     serve([tripDetail({ summary: { status: 'UNDER_REVIEW' } })]);
     openPay(routes.trips);
