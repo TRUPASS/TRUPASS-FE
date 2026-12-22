@@ -924,31 +924,66 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   await page.waitForURL('**/pay/complete?**', { timeout: 9000 }).catch(() => {});
   ok('결제 진행 → 결제 완료 (자동)', at(page, '/pay/complete?checkoutId=1'), page.url());
   const paid = await page
-    .waitForSelector('main:has-text("결제가 완료되었습니다")', { timeout: 4000 })
+    .waitForSelector('main:has-text("결제가 완료되었습니다"):has-text("예약번호")', {
+      timeout: 4000,
+    })
     .then((el) => el.textContent())
     .catch(() => '');
   ok(
-    '결제 완료: 실제 결제 금액만 보여 주고 예시 예약 내역 · PDF 는 두지 않는다',
-    paid.includes('594,400원') && !paid.includes('PDF') && !paid.includes('TP-2026'),
+    '결제 완료: 주문번호 · 예약번호 · 결제 금액을 내 여행에서 읽어 보여 주고, 예시 예약 내역 · PDF 는 두지 않는다',
+    /주문번호 TP-\d{8}-0001/.test(paid) &&
+      ['예약번호 MRA-000001', '예약번호 MRB-000001', '318,000원', '594,400원'].every((t) =>
+        paid.includes(t),
+      ) &&
+      !paid.includes('PDF') &&
+      !paid.includes('TP-20261110'),
     paid,
   );
   const approvals = backend.calls.filter((c) => c === 'POST /checkouts/1/approve (토큰)');
   ok('결제: 승인은 한 번만 보낸다', approvals.length === 1);
-  await go(page, '**/trips', () => page.click('.hdr .nav a[href="/trips"]'), '.tl-d');
+  await go(
+    page,
+    '**/trips/1',
+    () => page.click('main a.btn:has-text("내 여행에서 일정 보기")'),
+    '.tl-d',
+  );
+  const one = await page.textContent('main');
+  ok(
+    '결제 완료 → 그 여행의 일정 (항공 시각은 공항 현지 시각 그대로)',
+    at(page, '/trips/1') &&
+      ['오사카 2박 3일', '19:05 → 20:30', '김해 (PUS) → 간사이 (KIX)', '자유 일정'].every((t) =>
+        one.includes(t),
+      ),
+    one,
+  );
+  await go(
+    page,
+    '**/trips',
+    () => page.click('.hdr .nav a[href="/trips"]'),
+    'main:has-text("다가오는 여행 1건") .tl-d',
+  );
   const tr = await page.evaluate(() => ({
     cur: (document.querySelector('.hdr .nav a[aria-current="page"]') || {}).textContent,
     days: document.querySelectorAll('.tl-d').length,
     docs: document.querySelectorAll('#docs .doc').length,
+    places: document.querySelector('.tl a')?.getAttribute('href'),
+    text: document.querySelector('main').textContent,
   }));
   ok(
-    '상단 메뉴 → 내 여행 (날짜별 일정과 문서함)',
-    at(page, '/trips') && tr.cur === '내 여행' && tr.days === 3 && tr.docs === 3,
+    '상단 메뉴 → 내 여행 (방금 결제한 여행의 날짜별 일정. 서버에 없는 문서함과 체크인 시각은 두지 않는다)',
+    at(page, '/trips') &&
+      tr.cur === '내 여행' &&
+      tr.days === 3 &&
+      tr.docs === 0 &&
+      tr.text.includes('다가오는 여행 1건') &&
+      !/15:00|TP-20261110/.test(tr.text),
     JSON.stringify(tr),
   );
-  await go(page, '**/places', () => page.click('.tl a:has-text("추천 장소 보기")'), '.map');
-  ok('내 여행: 자유 일정에서 추천 장소로 간다', at(page, '/places'));
-  await go(page, '**/trips', () => page.click('.hdr .nav a[href="/trips"]'), '.tl-d');
-  ok('상단 메뉴의 [내 여행]을 누르면 내 여행으로 간다', at(page, '/trips'));
+  ok(
+    '내 여행: 자유 일정에서 그 검색의 추천 장소로 간다',
+    tr.places === '/places?searchId=1&versionNo=2',
+    tr.places,
+  );
   await go(page, '**/search', () => page.click('main a.btn:has-text("새 검색")'), '.ask');
   ok('내 여행 → 새 검색', at(page, '/search'));
   const box = await page
