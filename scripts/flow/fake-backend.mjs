@@ -4,13 +4,17 @@
 //   POST /auth/logout  — refresh token 폐기
 //   GET  /users/me     — 토큰이 없으면 COMMON401, 틀렸거나 만료됐으면 COMMON401_1. 회원 정보 입력 여부(profileCompleted)와 약관 동의를 준다
 //   PUT  /users/me/profile — 회원 정보 입력 · 수정 (UserController). GET /terms — 약관 판(모두 v1)
-//   GET  /travelers    — 결제 확인 화면의 탑승객 · 투숙객 목록 (빈 목록)
+//   GET  /travelers    — 결제 확인 화면의 탑승객 · 투숙객 목록 (본인과 동반자, 둘 다 여권이 있다)
 //   검색(계약 B1 · B2) — POST /searches · GET …/progress · POST …/cancel · GET …/versions/{n} · GET …/combination
 //                       진행 상태는 시작한 뒤 흐른 시간으로 정한다 (흐름 검사가 오래 걸리지 않게 단계마다 1.5초)
 //   결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록 (FE 가 배포본 결과 화면에 맞춰 적은 계약)
 //                     — GET …/offers · PUT …/combination · POST /searches/{id}/versions · GET /searches/{id}/versions
 //                       금액은 아래에 미리 적어 둔 값이다 (추가 선택은 두지 않는다)
 //   결제 권한 등록 — GET /payment-methods · GET /passkeys (카드와 패스키가 하나씩 있다) · POST /mandates/signing-options · POST /mandates · GET /mandates/me · GET · DELETE /mandates/{id}
+//   재확인       — POST /step-up/options · POST /step-up/verify. 받은 토큰은 그 동작 · 대상에 한 번만 쓴다 (StepUpService)
+//   주문(결제)   — POST /checkouts · POST /checkouts/{id}/approve · GET /checkouts/{id} (CheckoutDraftService · CheckoutService)
+//                       진행 상태는 승인한 뒤 흐른 시간으로 정한다 (단계마다 0.6초)
+//   장소 추천    — GET · POST …/places 는 이 도시를 지원하지 않는다고 답한다 (PLACE422_1)
 //   최근 검색 (새 검색 화면) — GET /searches?limit=. 검색마다 한 줄, 다시 열 버전은 COMPLETED · IN_PROGRESS 중 가장 최신
 // 응답은 모두 {isSuccess, code, message, result} 형식이고, 다른 출처(origin)에서 부르므로 CORS 머리글을 붙인다.
 
@@ -187,6 +191,59 @@ function offerFlights() {
   }));
 }
 
+// 결제 확인에서 고르는 여행자. 여권번호는 끝 4자리만 준다
+const TRAVELERS = [
+  [1, true, 'HONG', 'GILDONG', '1994-03-22', 'FEMALE', '1234'],
+  [2, false, 'KIM', 'MINSU', '1993-07-09', 'MALE', '5678'],
+].map(([travelerId, self, familyName, givenName, birthDate, gender, last4]) => ({
+  travelerId,
+  self,
+  nameKo: null,
+  familyName,
+  givenName,
+  birthDate,
+  gender,
+  nationality: 'KR',
+  passport: { numberMasked: `*****${last4}`, expiresOn: '2032-01-01', issuingCountry: 'KR' },
+  createdAt: '2026-12-01T00:00:00Z',
+  updatedAt: '2026-12-01T00:00:00Z',
+}));
+
+// 주문 단계의 순서와 단계 하나에 걸리는 시간
+const CHECKOUT_STEPS = [
+  ['HOLD', 'A'],
+  ['HOLD', 'B'],
+  ['COLLECT', 'trupass'],
+  ['PAY', 'A'],
+  ['PAY', 'B'],
+  ['CONFIRM', 'A'],
+  ['CONFIRM', 'B'],
+];
+const CHECKOUT_STEP_MS = 600;
+
+/** 주문의 진행 상태. 단계를 하나씩 끝낸다 */
+function checkoutProgress(order, now) {
+  const { checkoutId, totalAmount, approvedAt } = order;
+  const passed = approvedAt ? Math.floor((now - approvedAt) / CHECKOUT_STEP_MS) : 0;
+  const done = passed >= CHECKOUT_STEPS.length;
+  return {
+    checkoutId,
+    status: !approvedAt ? 'DRAFT' : done ? 'COMPLETED' : 'IN_PROGRESS',
+    totalAmount,
+    currency: 'KRW',
+    failureCode: null,
+    steps: CHECKOUT_STEPS.map(([type, merchantId], i) => ({
+      type,
+      merchantId,
+      status: i < passed ? 'SUCCEEDED' : 'PENDING',
+      errorCode: null,
+    })),
+    createdAt: iso(order.createdAt),
+    approvedAt: approvedAt ? iso(approvedAt) : null,
+    finishedAt: done ? iso(approvedAt + CHECKOUT_STEPS.length * CHECKOUT_STEP_MS) : null,
+  };
+}
+
 /** 검색 하나의 지금 상태 */
 function phase(search, now) {
   if (search.canceledAt) return { status: 'CANCELED', step: 'FLIGHT', endedAt: search.canceledAt };
@@ -195,6 +252,48 @@ function phase(search, now) {
   return step
     ? { status: 'IN_PROGRESS', step }
     : { status: 'COMPLETED', step: 'SUMMARY', endedAt: search.startedAt + STEP_AT.at(-1)[0] };
+}
+
+/** 고른 조합(없으면 1순위 + 1순위)과 그 금액. 끝난 검색에만 있다 */
+function combinationOf(search) {
+  const { flightOfferId, stayOfferId } = search.selection ?? {
+    flightOfferId: 101,
+    stayOfferId: 201,
+  };
+  const flight = offerFlights().find((f) => f.flightOfferId === flightOfferId);
+  const i = flight.stays.findIndex((x) => x.stayOfferId === stayOfferId);
+  const stay = flight.stays[i];
+  const at = iso(search.selectedAt ?? phase(search, Date.now()).endedAt);
+  return {
+    combinationId: 40 + search.searchId,
+    searchId: search.searchId,
+    versionNo: search.versionNo,
+    flight: {
+      flightOfferId,
+      airlineName: flight.airlineName,
+      outboundFlightNo: flight.outbound.flightNo,
+      inboundFlightNo: flight.inbound.flightNo,
+      cabinClass: 'ECONOMY',
+      passengerCount: 2,
+    },
+    stay: {
+      stayOfferId,
+      hotelName: stay.hotelName,
+      roomType: stay.roomType,
+      nights: 2,
+      breakfastIncluded: stay.breakfastIncluded,
+    },
+    addons: [],
+    flightAmount: flight.priceAmount,
+    stayAmount: stay.priceAmount,
+    addonAmount: 0,
+    totalAmount: TOTALS[flightOfferId][i],
+    budgetAmount: null,
+    budgetGap: null,
+    currency: 'KRW',
+    selectedAt: at,
+    updatedAt: at,
+  };
 }
 
 /** now: 지금 시각(ms)을 주는 함수. 결제 권한의 유효기간과 만료를 이 시계로 정한다 */
@@ -207,6 +306,9 @@ export function createFakeBackend({ now = Date.now } = {}) {
   let seq = 0;
   const searches = new Map(); // searchId → 그 검색의 버전들 (v1, v2 …)
   const mandates = new Map(); // userId → 등록한 결제 권한
+  const stepUps = new Map(); // 재확인 토큰 → { userId, action, targetId }. 확인하면 지운다
+  const asking = new Map(); // userId → 진행 중인 재확인 { action, targetId }
+  const orders = new Map(); // checkoutId → 주문. 여행자는 담지 않는다
 
   const issue = (userId) => {
     seq += 1;
@@ -438,7 +540,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
       case 'GET /travelers':
         if (!userOf(bearer))
           return fail(401, 'COMMON401_1', 'access token이 올바르지 않거나 만료됐습니다.');
-        return ok({ maxCount: 10, travelers: [] });
+        return ok({ maxCount: 10, travelers: TRAVELERS });
       case 'GET /users/me': {
         if (!bearer) return fail(401, 'COMMON401', '인증이 필요합니다.');
         const userId = access.get(bearer);
@@ -448,6 +550,8 @@ export function createFakeBackend({ now = Date.now } = {}) {
       }
       default:
         if (path === '/searches' || path.startsWith('/searches/')) return searchRoute();
+        if (path.startsWith('/step-up/')) return stepUpRoute();
+        if (path === '/checkouts' || path.startsWith('/checkouts/')) return checkoutRoute();
         // 권한 증명서(등록한 권한에 서명한 원문을 더해 준다)와 폐기. 없거나 남의 권한이면 MANDATE404_1
         if (['GET', 'DELETE'].includes(req.method()) && /^\/mandates\/\d+$/.test(path)) {
           const userId = access.get(bearer);
@@ -470,6 +574,156 @@ export function createFakeBackend({ now = Date.now } = {}) {
           });
         }
         return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
+    }
+
+    // 패스키 재확인: 옵션을 받은 동작 · 대상에만 쓰는 토큰을 준다
+    function stepUpRoute() {
+      const userId = access.get(bearer);
+      if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
+      if (path === '/step-up/options') {
+        if (body.action !== 'CHECKOUT_APPROVE' || !/^[1-9]\d*$/.test(body.targetId ?? '')) {
+          return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+        }
+        asking.set(userId, { action: body.action, targetId: body.targetId });
+        return ok({
+          publicKey: { challenge: 'Zmxvdw', rpId: '127.0.0.1', allowCredentials: [] },
+          expiresIn: 300,
+        });
+      }
+      const asked = asking.get(userId);
+      asking.delete(userId);
+      if (!asked) return fail(400, 'PASSKEY400_1', '확인 시간이 지났습니다. 다시 시도해 주세요.');
+      if (body.credential?.id !== 'flow') {
+        return fail(400, 'PASSKEY400_2', '패스키를 확인하지 못했습니다.');
+      }
+      seq += 1;
+      const stepUpToken = `flow${seq}`.padEnd(43, 'x');
+      stepUps.set(stepUpToken, { userId, ...asked });
+      return ok({ stepUpToken, expiresIn: 300 });
+    }
+
+    // 주문(결제): 초안 → 승인 → 진행 상태. 남의 주문 · 없는 주문은 CHECKOUT404_1
+    function checkoutRoute() {
+      const userId = access.get(bearer);
+      if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
+      const at = now();
+      const saved = mandates.get(userId);
+      const mandate =
+        saved?.status === 'ACTIVE' && saved.validUntil >= seoulDate(at) ? saved : null;
+      const noMandate = () =>
+        fail(
+          404,
+          'MANDATE404_2',
+          '사용할 수 있는 결제 권한이 없습니다. 결제 권한을 먼저 등록해 주세요.',
+        );
+      if (req.method() === 'POST' && path === '/checkouts') {
+        const { searchId, versionNo, travelerIds, personalInfoAgreed } = body;
+        if (!Array.isArray(travelerIds) || personalInfoAgreed !== true) {
+          return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+        }
+        const search = searches.get(searchId)?.find((s) => s.versionNo === versionNo);
+        if (search?.userId !== userId) {
+          return fail(404, 'SEARCH404_1', '검색을 찾을 수 없습니다.');
+        }
+        if (phase(search, at).status !== 'COMPLETED') {
+          return fail(404, 'COMBINATION404_1', '선택한 조합이 없습니다.');
+        }
+        const picked = travelerIds.map((id) => TRAVELERS.find((t) => t.travelerId === id));
+        if (picked.includes(undefined)) {
+          return fail(404, 'TRAVELER404_1', '여행자를 찾을 수 없습니다.');
+        }
+        const c = combinationOf(search);
+        if (picked.length !== c.flight.passengerCount) {
+          return fail(400, 'CHECKOUT400_2', '여행자 수가 검색한 인원과 다릅니다.');
+        }
+        if (!mandate) return noMandate();
+        const item = (merchantId, category, title, amount) => ({
+          merchantId,
+          category,
+          title,
+          amount,
+          searchedAmount: amount,
+        });
+        const { flight, stay } = c;
+        const flightNos = `${flight.outboundFlightNo} · ${flight.inboundFlightNo}`;
+        const order = {
+          checkoutId: orders.size + 1,
+          userId,
+          searchId,
+          versionNo,
+          mandateId: mandate.mandateId,
+          totalAmount: c.totalAmount,
+          createdAt: at,
+          expiresAt: at + 600_000,
+        };
+        orders.set(order.checkoutId, order);
+        return send(201, {
+          isSuccess: true,
+          code: 'COMMON201',
+          message: '생성했습니다.',
+          result: {
+            checkoutId: order.checkoutId,
+            status: 'DRAFT',
+            orderName: `${flight.airlineName} 항공권 · ${stay.hotelName} ${stay.nights}박`,
+            items: [
+              item(
+                'A',
+                'FLIGHT',
+                `${flight.airlineName} ${flightNos} (${flight.passengerCount}명)`,
+                c.flightAmount,
+              ),
+              item(
+                'B',
+                'STAY',
+                `${stay.hotelName} ${stay.nights}박 · ${stay.roomType}`,
+                c.stayAmount,
+              ),
+            ],
+            totalAmount: c.totalAmount,
+            currency: 'KRW',
+            priceChanged: false,
+            passkeyRequired: mandate.approvalMode === 'PASSKEY_EVERY_PAYMENT',
+            expiresAt: iso(order.expiresAt),
+            card: { cardCompany: CARD.cardCompany, cardLast4: CARD.cardLast4 },
+            travelers: picked.map((t) => ({
+              travelerId: t.travelerId,
+              nameKo: t.nameKo,
+              familyName: t.familyName,
+              givenName: t.givenName,
+              passportNumberMasked: t.passport.numberMasked,
+            })),
+          },
+        });
+      }
+      const m = /^\/checkouts\/(\d+)(\/approve)?$/.exec(path);
+      const order = m && orders.get(Number(m[1]));
+      if (order?.userId !== userId) return fail(404, 'CHECKOUT404_1', '주문을 찾을 수 없습니다.');
+      if (req.method() === 'GET' && !m[2]) return ok(checkoutProgress(order, at));
+      if (req.method() === 'POST' && m[2]) {
+        if (order.approvedAt) {
+          return fail(409, 'CHECKOUT409_1', '현재 주문 상태에서 할 수 없는 요청입니다.');
+        }
+        if (order.expiresAt <= at) {
+          return fail(
+            409,
+            'CHECKOUT409_4',
+            '견적 유효시간이 지났습니다. 주문을 다시 만들어 주세요.',
+          );
+        }
+        if (!mandate) return noMandate();
+        const token = headers['x-step-up-token'];
+        const grant = stepUps.get(token);
+        stepUps.delete(token);
+        const fits =
+          grant?.userId === userId &&
+          grant.action === 'CHECKOUT_APPROVE' &&
+          grant.targetId === String(order.checkoutId);
+        if (!fits)
+          return fail(403, 'PASSKEY403_3', '본인 확인이 만료됐습니다. 다시 확인해 주세요.');
+        order.approvedAt = at;
+        return ok(checkoutProgress(order, at));
+      }
+      return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
     }
 
     // 검색: 로그인이 필요하다. 남의 검색 · 없는 버전은 404
@@ -618,47 +872,6 @@ export function createFakeBackend({ now = Date.now } = {}) {
         startedAt: iso(search.startedAt),
         completedAt: p.endedAt ? iso(p.endedAt) : null,
       };
-      // 고른 조합(없으면 1순위 + 1순위)과 그 금액
-      const combination = () => {
-        const { flightOfferId, stayOfferId } = search.selection ?? {
-          flightOfferId: 101,
-          stayOfferId: 201,
-        };
-        const flight = offerFlights().find((f) => f.flightOfferId === flightOfferId);
-        const i = flight.stays.findIndex((x) => x.stayOfferId === stayOfferId);
-        const stay = flight.stays[i];
-        const at = iso(search.selectedAt ?? p.endedAt);
-        return {
-          combinationId: 40 + search.searchId,
-          searchId: search.searchId,
-          versionNo: search.versionNo,
-          flight: {
-            flightOfferId,
-            airlineName: flight.airlineName,
-            outboundFlightNo: flight.outbound.flightNo,
-            inboundFlightNo: flight.inbound.flightNo,
-            cabinClass: 'ECONOMY',
-            passengerCount: 2,
-          },
-          stay: {
-            stayOfferId,
-            hotelName: stay.hotelName,
-            roomType: stay.roomType,
-            nights: 2,
-            breakfastIncluded: stay.breakfastIncluded,
-          },
-          addons: [],
-          flightAmount: flight.priceAmount,
-          stayAmount: stay.priceAmount,
-          addonAmount: 0,
-          totalAmount: TOTALS[flightOfferId][i],
-          budgetAmount: null,
-          budgetGap: null,
-          currency: 'KRW',
-          selectedAt: at,
-          updatedAt: at,
-        };
-      };
       switch (`${req.method()} ${m[3] ?? ''}`) {
         case 'GET /progress':
           return ok({
@@ -718,7 +931,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
               '선택한 조합이 없습니다. 검색이 끝난 뒤 다시 확인해 주세요.',
             );
           }
-          return ok(combination());
+          return ok(combinationOf(search));
         case 'PUT /combination': {
           if (p.status !== 'COMPLETED') {
             return fail(409, 'COMBINATION409_1', '검색이 끝난 뒤에 조합을 바꿀 수 있습니다.');
@@ -733,8 +946,12 @@ export function createFakeBackend({ now = Date.now } = {}) {
           }
           search.selection = { flightOfferId: body.flightOfferId, stayOfferId: body.stayOfferId };
           search.selectedAt = now;
-          return ok(combination());
+          return ok(combinationOf(search));
         }
+        case 'GET /places':
+          return fail(404, 'PLACE404_2', '아직 만든 장소 추천이 없습니다.');
+        case 'POST /places':
+          return fail(422, 'PLACE422_1', '아직 장소 추천을 지원하지 않는 도시입니다.');
         case 'GET /offers':
           return ok({
             searchId: search.searchId,
