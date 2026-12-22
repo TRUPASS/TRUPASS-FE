@@ -16,6 +16,7 @@ tags:
   - name: passkeys
   - name: payment-methods
   - name: mandates
+  - name: checkouts
 paths:
   # 로그인 · 사용자: 백엔드(core)에 구현된 그대로 옮겼다 (AuthController, UserController).
   # 응답은 모두 공통 형식 {isSuccess, code, message, result} 이다. 백엔드처럼 응답 필드는 필수로 표시하지 않는다.
@@ -333,7 +334,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
-  # 패스키 · 재확인(step-up): 민감한 요청(회원 탈퇴 · 결제수단 등록/삭제 · 패스키 추가/삭제) 전에 패스키로 본인을 다시 확인한다.
+  # 패스키 · 재확인(step-up): 민감한 요청(회원 탈퇴 · 결제수단 등록/삭제 · 패스키 추가/삭제 · 주문 승인) 전에 패스키로 본인을 다시 확인한다.
   # 여섯 경로 모두 로그인이 필요하다. 재확인 · 패스키 에러는 401 을 쓰지 않는다 (401 이면 FE 가 토큰을 바꿔 같은 요청을 헤더째 다시 보낸다).
   # 에러 코드(13개): PASSKEY400_1(challenge 없음 · 만료 · 이미 씀) · PASSKEY400_2(패스키 검증 실패) · PASSKEY403_1(등록된 패스키 없음)
   #  · PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 유효하지 않음) · PASSKEY403_4(첫 패스키 등록에는 10분 이내의 검증된 로그인이 필요)
@@ -706,6 +707,88 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
+  # 주문(결제): 백엔드 CheckoutController · CheckoutReqDTO · CheckoutResDTO 와 맞췄다. 로그인이 필요하다.
+  # 순서는 초안(POST /checkouts) → 승인(POST …/approve) → 진행 상태(GET …)를 끝날 때까지 다시 읽기다.
+  # 돈은 승인한 뒤에만 움직인다. 금액은 모두 서버가 정한 원 단위 정수이고 FE 는 더하거나 빼지 않는다.
+  /checkouts:
+    post:
+      tags: [checkouts]
+      operationId: createCheckout
+      summary: 주문 만들기 — 결제 금액 확정 (승인 화면 준비)
+      description: >-
+        검색 버전에서 지금 고른 조합(GET …/combination)의 항공 · 숙소를 판매자 견적으로 확정하고, 결제 권한으로 허락받은 초안(DRAFT)을 만든다.
+        추가 선택(addons)은 주문에 들어가지 않는다. 돈은 아직 움직이지 않는다. 견적이 검색 금액과 다르면 priceChanged 가 true 이고
+        항목마다 amount(견적)와 searchedAmount(검색)를 함께 준다. expiresAt 까지 승인해야 한다.
+        passkeyRequired 가 true 면 승인 전에 패스키 재확인(action CHECKOUT_APPROVE, targetId = checkoutId)을 받는다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCheckoutBody'
+      responses:
+        '201':
+          description: 만든 초안
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseCheckoutDraft'
+        default:
+          description: 'COMMON400_1(칸이 틀리거나 동의하지 않음) · CHECKOUT400_2(여행자 수가 검색 인원과 다름) · CHECKOUT400_3(여권 없는 여행자) · TRAVELER404_1(내 여행자가 아님) · SEARCH404_1 · SEARCH404_2 · COMBINATION404_1(고른 조합 없음) · MANDATE404_2(유효한 결제 권한 없음) · MANDATE422_1(허용하지 않은 항목) · MANDATE422_2(1회 한도 초과) · MANDATE422_3(월 한도 초과) · MERCHANT404_1(상품 없음) · MERCHANT409_1(품절) · MERCHANT502_1(판매자 오류) · MERCHANT504_1(판매자 시간 초과) · CHECKOUT503_1(지금 결제를 시작할 수 없음) · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /checkouts/{checkoutId}/approve:
+    post:
+      tags: [checkouts]
+      operationId: approveCheckout
+      summary: 주문 승인 — 결제 시작
+      description: >-
+        초안을 승인하고 예약 · 결제를 뒤에서 시작한다. 바로 IN_PROGRESS 로 돌아오고 FE 는 GET /checkouts/{checkoutId} 를 끝날 때까지 다시 읽는다.
+        승인 직전에 결제 권한을 다시 본다. 초안의 passkeyRequired 가 true 면 X-Step-Up-Token 이 필요하고, 토큰은 확인하면서 쓰므로
+        승인이 실패하면 다시 받아야 한다.
+      parameters:
+        - $ref: '#/components/parameters/CheckoutId'
+        - $ref: '#/components/parameters/StepUpTokenForCheckout'
+      responses:
+        '200':
+          description: 승인했다. 지금 진행 상태
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseCheckoutProgress'
+        default:
+          description: 'CHECKOUT404_1(없거나 남의 주문) · CHECKOUT409_1(이미 승인함) · CHECKOUT409_3(진행 중인 다른 주문이 있음) · CHECKOUT409_4(견적 만료. 주문을 다시 만든다) · CHECKOUT409_5(결제 권한이 바뀜. 주문을 다시 만든다) · MANDATE404_2 · MANDATE422_1 · MANDATE422_2 · MANDATE422_3 · PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 · CHECKOUT503_1 · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /checkouts/{checkoutId}:
+    get:
+      tags: [checkouts]
+      operationId: getCheckout
+      summary: 주문 진행 상태
+      description: >-
+        결제 진행 화면이 승인 뒤 1~2초 간격으로 다시 읽는다. IN_PROGRESS · COMPENSATING 이면 진행 중, COMPLETED 면 예약 완료,
+        COMPENSATED 면 실패해 모두 되돌렸고(failureCode 에 원인), NEEDS_MANUAL_REVIEW 면 자동으로 마무리하지 못해 운영자가 확인한다.
+        COMPLETED 뒤에도 결제가 결제사에서 취소되면 NEEDS_MANUAL_REVIEW(failureCode CHECKOUT409_6)로 바뀔 수 있다.
+        상품 이름과 판매자 이름은 오지 않는다(초안의 items 에만 있다).
+      parameters:
+        - $ref: '#/components/parameters/CheckoutId'
+      responses:
+        '200':
+          description: 진행 상태
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseCheckoutProgress'
+        default:
+          description: 'CHECKOUT404_1(없거나 남의 주문) · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
   # 검색: 팀 Notion "엔드포인트" DB 의 계약(B1 · B2)을 옮기고, 백엔드 develop 의 SearchController · SearchResDTO 와 맞췄다.
   # 계약표에서 'null 가능 X' 인 필드는 required, 'O' 인 필드는 nullable 로 적었다 (null 이면 빠져서 올 수도 있게 required 에는 넣지 않았다).
   # 백엔드가 B1 · B2 를 올리면 `pnpm gen:api --remote` 로 뽑은 스키마와 비교하고, 다르면 백엔드에 알린다.
@@ -1072,6 +1155,13 @@ components:
       schema:
         type: integer
         format: int64
+    CheckoutId:
+      name: checkoutId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
     StepUpToken:
       name: X-Step-Up-Token
       in: header
@@ -1079,7 +1169,7 @@ components:
       description: >-
         재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다).
         사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다.
-        민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId})도 같은 헤더를 요구하고
+        민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId} · POST /checkouts/{checkoutId}/approve)도 같은 헤더를 요구하고
         PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다.
         DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다.
       schema:
@@ -1090,6 +1180,14 @@ components:
       in: header
       required: false
       description: 재확인 토큰. 패스키가 이미 1개 이상일 때만 필요하다(StepUpToken 과 같은 값).
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{43}$'
+    StepUpTokenForCheckout:
+      name: X-Step-Up-Token
+      in: header
+      required: false
+      description: 재확인 토큰(action CHECKOUT_APPROVE, targetId = checkoutId). 초안의 passkeyRequired 가 true 일 때만 필요하다.
       schema:
         type: string
         pattern: '^[A-Za-z0-9_-]{43}$'
@@ -1411,9 +1509,16 @@ components:
       type: string
       description: >-
         재확인이 보호하는 동작. USER_WITHDRAW(회원 탈퇴) · PAYMENT_METHOD_REGISTER(결제수단 등록) · PAYMENT_METHOD_DELETE(결제수단 삭제)
-        · PASSKEY_REGISTER(패스키 추가) · PASSKEY_DELETE(패스키 삭제)
+        · PASSKEY_REGISTER(패스키 추가) · PASSKEY_DELETE(패스키 삭제) · CHECKOUT_APPROVE(주문 승인)
       enum:
-        [USER_WITHDRAW, PAYMENT_METHOD_REGISTER, PAYMENT_METHOD_DELETE, PASSKEY_REGISTER, PASSKEY_DELETE]
+        [
+          USER_WITHDRAW,
+          PAYMENT_METHOD_REGISTER,
+          PAYMENT_METHOD_DELETE,
+          PASSKEY_REGISTER,
+          PASSKEY_DELETE,
+          CHECKOUT_APPROVE,
+        ]
     StepUpOptionsBody:
       type: object
       required: [action]
@@ -1424,7 +1529,7 @@ components:
           type: string
           nullable: true
           pattern: '^[1-9][0-9]{0,18}$'
-          description: 대상의 id(십진 표기). PAYMENT_METHOD_DELETE · PASSKEY_DELETE 에만 넣는다. 그 밖의 action 에 넣거나, 이 둘에 빼면 400 이다
+          description: 대상의 id(십진 표기). PAYMENT_METHOD_DELETE · PASSKEY_DELETE · CHECKOUT_APPROVE(checkoutId)에만 넣는다. 그 밖의 action 에 넣거나, 이 셋에 빼면 400 이다
           example: '42'
     StepUpOptions:
       type: object
@@ -2127,6 +2232,223 @@ components:
           type: string
         result:
           $ref: '#/components/schemas/MandateMe'
+    OfferCategory:
+      type: string
+      description: 주문 항목의 종류. EXPERIENCE 는 백엔드 enum 에 있지만 지금 주문에는 FLIGHT · STAY 만 들어온다
+      enum: [FLIGHT, STAY, EXPERIENCE]
+    CreateCheckoutBody:
+      type: object
+      required: [searchId, versionNo, travelerIds, personalInfoAgreed]
+      properties:
+        searchId:
+          type: integer
+          format: int64
+          example: 12
+        versionNo:
+          type: integer
+          format: int32
+          minimum: 1
+          description: 이 버전에서 지금 고른 조합을 주문한다
+          example: 1
+        travelerIds:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: 탑승객 · 투숙객으로 넣을 여행자. 검색 인원과 같은 수, 중복 없이. 모두 여권 정보가 있어야 한다
+          items:
+            type: integer
+            format: int64
+          example: [3, 4]
+        personalInfoAgreed:
+          type: boolean
+          description: 판매자(항공사 · 숙소)에게 여행자 개인정보를 제공하는 데 동의. true 여야 주문할 수 있다
+          example: true
+    CheckoutDraftItem:
+      type: object
+      description: 주문 항목 하나 (판매자마다 하나)
+      required: [merchantId, category, title, amount, searchedAmount]
+      properties:
+        merchantId:
+          type: string
+          description: 판매자. 값의 뜻(어느 판매자가 항공인지)은 정해져 있지 않다. category 로 구분한다
+          example: A
+        category:
+          $ref: '#/components/schemas/OfferCategory'
+        title:
+          type: string
+          example: 대한항공 KE723 · KE724 (2명)
+        amount:
+          type: integer
+          format: int64
+          description: 판매자 견적 금액 (전체 인원 · 전체 기간)
+        searchedAmount:
+          type: integer
+          format: int64
+          description: 검색에서 본 금액
+    CheckoutCard:
+      type: object
+      description: 결제할 카드 (결제 권한에 연결된 카드)
+      required: [cardCompany, cardLast4]
+      properties:
+        cardCompany:
+          type: string
+        cardLast4:
+          type: string
+    CheckoutDraftTraveler:
+      type: object
+      description: 주문에 넣은 여행자. 여권번호는 끝 4자리만 보인다
+      required: [travelerId, familyName, givenName]
+      properties:
+        travelerId:
+          type: integer
+          format: int64
+        nameKo:
+          type: string
+          nullable: true
+        familyName:
+          type: string
+        givenName:
+          type: string
+        passportNumberMasked:
+          type: string
+          nullable: true
+    CheckoutDraft:
+      type: object
+      description: 승인 화면. 판매자별 금액 · 항목을 보여 주고 한 번 승인받는다
+      required:
+        [
+          checkoutId,
+          status,
+          orderName,
+          items,
+          totalAmount,
+          currency,
+          priceChanged,
+          passkeyRequired,
+          expiresAt,
+          card,
+          travelers,
+        ]
+      properties:
+        checkoutId:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [DRAFT]
+        orderName:
+          type: string
+          example: 대한항공 항공권 · 도쿄 신주쿠 호텔 2박
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CheckoutDraftItem'
+        totalAmount:
+          type: integer
+          format: int64
+          description: 결제 합계 (판매자 견적의 합). 서버가 계산한다
+        currency:
+          type: string
+          example: KRW
+        priceChanged:
+          type: boolean
+          description: 검색에서 본 금액과 견적이 다른 항목이 있는가
+        passkeyRequired:
+          type: boolean
+          description: 승인할 때 패스키 재확인이 필요한가 (결제 권한의 승인 방식이 결제마다 패스키)
+        expiresAt:
+          type: string
+          format: date-time
+          description: 이 시각까지 승인해야 한다 (판매자 견적 만료, 보통 10분)
+        card:
+          $ref: '#/components/schemas/CheckoutCard'
+        travelers:
+          type: array
+          items:
+            $ref: '#/components/schemas/CheckoutDraftTraveler'
+    CheckoutStatus:
+      type: string
+      description: IN_PROGRESS · COMPENSATING 이면 진행 중이라 다시 읽는다
+      enum: [DRAFT, IN_PROGRESS, COMPENSATING, COMPLETED, COMPENSATED, NEEDS_MANUAL_REVIEW]
+    CheckoutStepType:
+      type: string
+      description: HOLD(자리 · 객실 확보) · COLLECT(내 카드 결제) · PAY(판매자에게 결제) · CONFIRM(예약 확정)
+      enum: [HOLD, COLLECT, PAY, CONFIRM]
+    CheckoutStepStatus:
+      type: string
+      enum: [PENDING, SUCCEEDED, FAILED, COMPENSATED, COMPENSATION_FAILED]
+    CheckoutProgressStep:
+      type: object
+      required: [type, merchantId, status]
+      properties:
+        type:
+          $ref: '#/components/schemas/CheckoutStepType'
+        merchantId:
+          type: string
+          description: 판매자. COLLECT(내 카드 결제)는 trupass
+          example: A
+        status:
+          $ref: '#/components/schemas/CheckoutStepStatus'
+        errorCode:
+          type: string
+          nullable: true
+    CheckoutProgress:
+      type: object
+      description: 주문 진행 상태. 단계별 시각과 상품 · 판매자 이름은 오지 않는다
+      required: [checkoutId, status, totalAmount, currency, steps, createdAt]
+      properties:
+        checkoutId:
+          type: integer
+          format: int64
+        status:
+          $ref: '#/components/schemas/CheckoutStatus'
+        totalAmount:
+          type: integer
+          format: int64
+        currency:
+          type: string
+          example: KRW
+        failureCode:
+          type: string
+          nullable: true
+          description: 실패한 단계의 에러 코드 (예 PAYMENT422_1 카드 거절, MERCHANT409_1 품절)
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/CheckoutProgressStep'
+        createdAt:
+          type: string
+          format: date-time
+        approvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+    ApiResponseCheckoutDraft:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/CheckoutDraft'
+    ApiResponseCheckoutProgress:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/CheckoutProgress'
     CreateSearchBody:
       type: object
       required: [flightSentence, staySentence, experienceSentence]

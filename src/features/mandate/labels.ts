@@ -20,7 +20,8 @@ export const allowedItemsOf = (m: Mandate): AllowedItem[] => [
 ];
 
 /** 항목들을 "항공권, 숙소" 로 적는다 */
-export const itemsText = (items: AllowedItem[]) => items.map((item) => ITEM_LABEL[item]).join(', ');
+export const itemsText = (items: readonly AllowedItem[]) =>
+  items.map((item) => ITEM_LABEL[item]).join(', ');
 
 export const TERM_LABEL: Record<MandateTermType, string> = {
   SIX_MONTHS: '6개월',

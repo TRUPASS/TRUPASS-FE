@@ -445,6 +445,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/checkouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 주문 만들기 — 결제 금액 확정 (승인 화면 준비)
+         * @description 검색 버전에서 지금 고른 조합(GET …/combination)의 항공 · 숙소를 판매자 견적으로 확정하고, 결제 권한으로 허락받은 초안(DRAFT)을 만든다. 추가 선택(addons)은 주문에 들어가지 않는다. 돈은 아직 움직이지 않는다. 견적이 검색 금액과 다르면 priceChanged 가 true 이고 항목마다 amount(견적)와 searchedAmount(검색)를 함께 준다. expiresAt 까지 승인해야 한다. passkeyRequired 가 true 면 승인 전에 패스키 재확인(action CHECKOUT_APPROVE, targetId = checkoutId)을 받는다.
+         */
+        post: operations["createCheckout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/checkouts/{checkoutId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 주문 승인 — 결제 시작
+         * @description 초안을 승인하고 예약 · 결제를 뒤에서 시작한다. 바로 IN_PROGRESS 로 돌아오고 FE 는 GET /checkouts/{checkoutId} 를 끝날 때까지 다시 읽는다. 승인 직전에 결제 권한을 다시 본다. 초안의 passkeyRequired 가 true 면 X-Step-Up-Token 이 필요하고, 토큰은 확인하면서 쓰므로 승인이 실패하면 다시 받아야 한다.
+         */
+        post: operations["approveCheckout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/checkouts/{checkoutId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 주문 진행 상태
+         * @description 결제 진행 화면이 승인 뒤 1~2초 간격으로 다시 읽는다. IN_PROGRESS · COMPENSATING 이면 진행 중, COMPLETED 면 예약 완료, COMPENSATED 면 실패해 모두 되돌렸고(failureCode 에 원인), NEEDS_MANUAL_REVIEW 면 자동으로 마무리하지 못해 운영자가 확인한다. COMPLETED 뒤에도 결제가 결제사에서 취소되면 NEEDS_MANUAL_REVIEW(failureCode CHECKOUT409_6)로 바뀔 수 있다. 상품 이름과 판매자 이름은 오지 않는다(초안의 items 에만 있다).
+         */
+        get: operations["getCheckout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/searches": {
         parameters: {
             query?: never;
@@ -843,14 +903,14 @@ export interface components {
             };
         };
         /**
-         * @description 재확인이 보호하는 동작. USER_WITHDRAW(회원 탈퇴) · PAYMENT_METHOD_REGISTER(결제수단 등록) · PAYMENT_METHOD_DELETE(결제수단 삭제) · PASSKEY_REGISTER(패스키 추가) · PASSKEY_DELETE(패스키 삭제)
+         * @description 재확인이 보호하는 동작. USER_WITHDRAW(회원 탈퇴) · PAYMENT_METHOD_REGISTER(결제수단 등록) · PAYMENT_METHOD_DELETE(결제수단 삭제) · PASSKEY_REGISTER(패스키 추가) · PASSKEY_DELETE(패스키 삭제) · CHECKOUT_APPROVE(주문 승인)
          * @enum {string}
          */
-        StepUpAction: "USER_WITHDRAW" | "PAYMENT_METHOD_REGISTER" | "PAYMENT_METHOD_DELETE" | "PASSKEY_REGISTER" | "PASSKEY_DELETE";
+        StepUpAction: "USER_WITHDRAW" | "PAYMENT_METHOD_REGISTER" | "PAYMENT_METHOD_DELETE" | "PASSKEY_REGISTER" | "PASSKEY_DELETE" | "CHECKOUT_APPROVE";
         StepUpOptionsBody: {
             action: components["schemas"]["StepUpAction"];
             /**
-             * @description 대상의 id(십진 표기). PAYMENT_METHOD_DELETE · PASSKEY_DELETE 에만 넣는다. 그 밖의 action 에 넣거나, 이 둘에 빼면 400 이다
+             * @description 대상의 id(십진 표기). PAYMENT_METHOD_DELETE · PASSKEY_DELETE · CHECKOUT_APPROVE(checkoutId)에만 넣는다. 그 밖의 action 에 넣거나, 이 셋에 빼면 400 이다
              * @example 42
              */
             targetId?: string | null;
@@ -1345,6 +1405,153 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["MandateMe"];
+        };
+        /**
+         * @description 주문 항목의 종류. EXPERIENCE 는 백엔드 enum 에 있지만 지금 주문에는 FLIGHT · STAY 만 들어온다
+         * @enum {string}
+         */
+        OfferCategory: "FLIGHT" | "STAY" | "EXPERIENCE";
+        CreateCheckoutBody: {
+            /**
+             * Format: int64
+             * @example 12
+             */
+            searchId: number;
+            /**
+             * Format: int32
+             * @description 이 버전에서 지금 고른 조합을 주문한다
+             * @example 1
+             */
+            versionNo: number;
+            /**
+             * @description 탑승객 · 투숙객으로 넣을 여행자. 검색 인원과 같은 수, 중복 없이. 모두 여권 정보가 있어야 한다
+             * @example [
+             *       3,
+             *       4
+             *     ]
+             */
+            travelerIds: number[];
+            /**
+             * @description 판매자(항공사 · 숙소)에게 여행자 개인정보를 제공하는 데 동의. true 여야 주문할 수 있다
+             * @example true
+             */
+            personalInfoAgreed: boolean;
+        };
+        /** @description 주문 항목 하나 (판매자마다 하나) */
+        CheckoutDraftItem: {
+            /**
+             * @description 판매자. 값의 뜻(어느 판매자가 항공인지)은 정해져 있지 않다. category 로 구분한다
+             * @example A
+             */
+            merchantId: string;
+            category: components["schemas"]["OfferCategory"];
+            /** @example 대한항공 KE723 · KE724 (2명) */
+            title: string;
+            /**
+             * Format: int64
+             * @description 판매자 견적 금액 (전체 인원 · 전체 기간)
+             */
+            amount: number;
+            /**
+             * Format: int64
+             * @description 검색에서 본 금액
+             */
+            searchedAmount: number;
+        };
+        /** @description 결제할 카드 (결제 권한에 연결된 카드) */
+        CheckoutCard: {
+            cardCompany: string;
+            cardLast4: string;
+        };
+        /** @description 주문에 넣은 여행자. 여권번호는 끝 4자리만 보인다 */
+        CheckoutDraftTraveler: {
+            /** Format: int64 */
+            travelerId: number;
+            nameKo?: string | null;
+            familyName: string;
+            givenName: string;
+            passportNumberMasked?: string | null;
+        };
+        /** @description 승인 화면. 판매자별 금액 · 항목을 보여 주고 한 번 승인받는다 */
+        CheckoutDraft: {
+            /** Format: int64 */
+            checkoutId: number;
+            /** @enum {string} */
+            status: "DRAFT";
+            /** @example 대한항공 항공권 · 도쿄 신주쿠 호텔 2박 */
+            orderName: string;
+            items: components["schemas"]["CheckoutDraftItem"][];
+            /**
+             * Format: int64
+             * @description 결제 합계 (판매자 견적의 합). 서버가 계산한다
+             */
+            totalAmount: number;
+            /** @example KRW */
+            currency: string;
+            /** @description 검색에서 본 금액과 견적이 다른 항목이 있는가 */
+            priceChanged: boolean;
+            /** @description 승인할 때 패스키 재확인이 필요한가 (결제 권한의 승인 방식이 결제마다 패스키) */
+            passkeyRequired: boolean;
+            /**
+             * Format: date-time
+             * @description 이 시각까지 승인해야 한다 (판매자 견적 만료, 보통 10분)
+             */
+            expiresAt: string;
+            card: components["schemas"]["CheckoutCard"];
+            travelers: components["schemas"]["CheckoutDraftTraveler"][];
+        };
+        /**
+         * @description IN_PROGRESS · COMPENSATING 이면 진행 중이라 다시 읽는다
+         * @enum {string}
+         */
+        CheckoutStatus: "DRAFT" | "IN_PROGRESS" | "COMPENSATING" | "COMPLETED" | "COMPENSATED" | "NEEDS_MANUAL_REVIEW";
+        /**
+         * @description HOLD(자리 · 객실 확보) · COLLECT(내 카드 결제) · PAY(판매자에게 결제) · CONFIRM(예약 확정)
+         * @enum {string}
+         */
+        CheckoutStepType: "HOLD" | "COLLECT" | "PAY" | "CONFIRM";
+        /** @enum {string} */
+        CheckoutStepStatus: "PENDING" | "SUCCEEDED" | "FAILED" | "COMPENSATED" | "COMPENSATION_FAILED";
+        CheckoutProgressStep: {
+            type: components["schemas"]["CheckoutStepType"];
+            /**
+             * @description 판매자. COLLECT(내 카드 결제)는 trupass
+             * @example A
+             */
+            merchantId: string;
+            status: components["schemas"]["CheckoutStepStatus"];
+            errorCode?: string | null;
+        };
+        /** @description 주문 진행 상태. 단계별 시각과 상품 · 판매자 이름은 오지 않는다 */
+        CheckoutProgress: {
+            /** Format: int64 */
+            checkoutId: number;
+            status: components["schemas"]["CheckoutStatus"];
+            /** Format: int64 */
+            totalAmount: number;
+            /** @example KRW */
+            currency: string;
+            /** @description 실패한 단계의 에러 코드 (예 PAYMENT422_1 카드 거절, MERCHANT409_1 품절) */
+            failureCode?: string | null;
+            steps: components["schemas"]["CheckoutProgressStep"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            approvedAt?: string | null;
+            /** Format: date-time */
+            finishedAt?: string | null;
+        };
+        ApiResponseCheckoutDraft: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["CheckoutDraft"];
+        };
+        ApiResponseCheckoutProgress: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["CheckoutProgress"];
         };
         CreateSearchBody: {
             /**
@@ -2227,10 +2434,13 @@ export interface components {
         PaymentMethodId: number;
         TravelerId: number;
         MandateId: number;
-        /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId})도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
+        CheckoutId: number;
+        /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId} · POST /checkouts/{checkoutId}/approve)도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
         StepUpToken: string;
         /** @description 재확인 토큰. 패스키가 이미 1개 이상일 때만 필요하다(StepUpToken 과 같은 값). */
         StepUpTokenOptional: string;
+        /** @description 재확인 토큰(action CHECKOUT_APPROVE, targetId = checkoutId). 초안의 passkeyRequired 가 true 일 때만 필요하다. */
+        StepUpTokenForCheckout: string;
     };
     requestBodies: never;
     headers: never;
@@ -2743,7 +2953,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId})도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
+                /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId} · POST /checkouts/{checkoutId}/approve)도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
                 "X-Step-Up-Token": components["parameters"]["StepUpToken"];
             };
             path: {
@@ -2872,7 +3082,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId})도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
+                /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId} · POST /checkouts/{checkoutId}/approve)도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
                 "X-Step-Up-Token": components["parameters"]["StepUpToken"];
             };
             path?: never;
@@ -2908,7 +3118,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId})도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
+                /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId} · POST /checkouts/{checkoutId}/approve)도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
                 "X-Step-Up-Token": components["parameters"]["StepUpToken"];
             };
             path: {
@@ -3085,6 +3295,104 @@ export interface operations {
                 };
             };
             /** @description COMMON400(읽을 수 없는 본문 · 모르는 값) · COMMON400_1(필수 값 누락 · 0 이하 한도 · 월 한도 < 1회 한도 · 허용 항목 없음 · validUntil 과 termType 불일치) · MANDATE400_1(직접 정한 유효기간이 오늘 이전이거나 1년을 넘음) · PAYMENT404_2(없거나 내 카드가 아니거나 삭제한 카드) · PASSKEY403_1(등록된 패스키 없음) · PASSKEY503_2 · MANDATE503_1(서명 요청 저장소 장애) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    createCheckout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCheckoutBody"];
+            };
+        };
+        responses: {
+            /** @description 만든 초안 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCheckoutDraft"];
+                };
+            };
+            /** @description COMMON400_1(칸이 틀리거나 동의하지 않음) · CHECKOUT400_2(여행자 수가 검색 인원과 다름) · CHECKOUT400_3(여권 없는 여행자) · TRAVELER404_1(내 여행자가 아님) · SEARCH404_1 · SEARCH404_2 · COMBINATION404_1(고른 조합 없음) · MANDATE404_2(유효한 결제 권한 없음) · MANDATE422_1(허용하지 않은 항목) · MANDATE422_2(1회 한도 초과) · MANDATE422_3(월 한도 초과) · MERCHANT404_1(상품 없음) · MERCHANT409_1(품절) · MERCHANT502_1(판매자 오류) · MERCHANT504_1(판매자 시간 초과) · CHECKOUT503_1(지금 결제를 시작할 수 없음) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    approveCheckout: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 재확인 토큰(action CHECKOUT_APPROVE, targetId = checkoutId). 초안의 passkeyRequired 가 true 일 때만 필요하다. */
+                "X-Step-Up-Token"?: components["parameters"]["StepUpTokenForCheckout"];
+            };
+            path: {
+                checkoutId: components["parameters"]["CheckoutId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 승인했다. 지금 진행 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCheckoutProgress"];
+                };
+            };
+            /** @description CHECKOUT404_1(없거나 남의 주문) · CHECKOUT409_1(이미 승인함) · CHECKOUT409_3(진행 중인 다른 주문이 있음) · CHECKOUT409_4(견적 만료. 주문을 다시 만든다) · CHECKOUT409_5(결제 권한이 바뀜. 주문을 다시 만든다) · MANDATE404_2 · MANDATE422_1 · MANDATE422_2 · MANDATE422_3 · PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 · CHECKOUT503_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getCheckout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                checkoutId: components["parameters"]["CheckoutId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 진행 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCheckoutProgress"];
+                };
+            };
+            /** @description CHECKOUT404_1(없거나 남의 주문) · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;

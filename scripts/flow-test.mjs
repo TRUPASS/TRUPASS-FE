@@ -797,10 +797,11 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   ok('로그인하지 않고 결제 권한 등록으로 가면 로그인 화면으로 간다', at(page, '/login'));
   await page.waitForSelector('.auth-gsi .fake-gsi', { timeout: 4000 }).catch(() => {});
   await go(page, '**/search', () => page.click('.auth-gsi .fake-gsi'), '.ask');
-  await page.goto(url('/places'));
-  await page.waitForTimeout(300);
-  await go(page, '**/pay/mandate', () => page.click('.sum .btn.pri'), '.su-form');
-  ok('장소 → 결제 권한 등록', at(page, '/pay/mandate'));
+  // 1) 에서 끝낸 검색의 2버전을 이어서 결제한다
+  const KEY = '?searchId=1&versionNo=2';
+  await page.goto(url(`/places${KEY}`));
+  await go(page, '**/pay/mandate?**', () => page.click('.sum .btn.pri'), '.su-form');
+  ok('장소 → 결제 권한 등록 (검색 번호를 이어 준다)', at(page, `/pay/mandate${KEY}`));
   await page.click('button:has-text("서명할 내용 확인")');
   const doc = await page
     .waitForSelector('.two-r:has-text("권한 증명서"):has(button)', { timeout: 4000 })
@@ -843,17 +844,22 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   await page.waitForSelector('.two-r [role="alert"]', { timeout: 4000 }).catch(() => {});
   ok(
     '결제 권한 등록: 패스키 창을 닫으면 등록하지 않고 다시 서명할 수 있다',
-    at(page, '/pay/mandate') && (await page.isEnabled('button:has-text("패스키로 서명하고 등록")')),
+    at(page, `/pay/mandate${KEY}`) &&
+      (await page.isEnabled('button:has-text("패스키로 서명하고 등록")')),
   );
-  await go(page, '**/pay/checkout', () => page.click('button:has-text("패스키로 서명하고 등록")'));
-  ok('결제 권한 등록 → 결제 확인', at(page, '/pay/checkout'));
+  await go(page, '**/pay/checkout?**', () =>
+    page.click('button:has-text("패스키로 서명하고 등록")'),
+  );
+  ok('결제 권한 등록 → 결제 확인', at(page, `/pay/checkout${KEY}`));
   const checked = await page
     .waitForSelector('.pnl:has-text("결제 권한 검증") .vt', { timeout: 4000 })
     .then((el) => el.textContent())
     .catch(() => '');
   ok(
-    '결제 확인: 등록한 결제 권한의 한도로 이번 결제를 대조한다',
-    checked.includes('2,000,000원') && checked.includes('5,000,000원'),
+    '결제 확인: 등록한 결제 권한의 한도를 보여 주고, 금액을 확인하기 전에는 대조하지 않는다',
+    checked.includes('2,000,000원') &&
+      checked.includes('5,000,000원') &&
+      checked.includes('금액 확인 전'),
     checked,
   );
   await page.click('button:has-text("권한 보기")');
@@ -866,18 +872,76 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     cert.includes('목업카드 ···· 4821') && cert.includes('"holderName": "여행자"'),
     cert,
   );
-  await go(page, '**/pay/processing', () => page.click('a:has-text("패스키로 승인하고 결제")'));
-  ok('결제 확인 → 결제 진행', at(page, '/pay/processing'));
-  await page.waitForURL('**/pay/complete', { timeout: 9000 }).catch(() => {});
-  ok('결제 진행 → 결제 완료 (자동)', at(page, '/pay/complete'));
-  await go(page, '**/trips', () => page.click('a:has-text("내 여행에서 일정 보기")'), '.tl-d');
+  const quote = 'button:has-text("결제 금액 확인")';
+  ok(
+    '결제 확인: 여행자와 동의를 채우기 전에는 금액을 확인할 수 없다',
+    await page.isDisabled(quote),
+  );
+  await page.click('button:has-text("고르기 · 수정")');
+  await page
+    .getByRole('dialog')
+    .getByRole('checkbox', { name: 'KIM MINSU 선택' })
+    .check({ force: true, timeout: 4000 });
+  await page.getByRole('dialog').getByRole('button', { name: '완료' }).click({ timeout: 4000 });
+  // 사람처럼 이름표를 누른다 (input 은 화면에서 숨겨져 있다)
+  for (const term of await page.locator('main label.chk').all()) await term.click();
+  const before = backend.calls.length;
+  await page.dblclick(quote);
+  const priced = await page
+    .waitForSelector('.pnl:has(#pay-amount-h):has-text("승인 마감까지")', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '결제 확인: 서버가 확정한 항목별 금액 · 합계 · 카드 · 승인 마감을 보여 준다',
+    ['318,000원', '276,400원', '594,400원', '목업카드 ···· 4821'].every((t) => priced.includes(t)),
+    priced,
+  );
+  const drafts = backend.calls.slice(before).filter((c) => c === 'POST /checkouts (토큰)');
+  ok('결제 확인: 두 번 눌러도 주문 초안은 하나만 만든다', drafts.length === 1, drafts.join(', '));
+  await go(page, '**/pay/processing?**', () =>
+    page.click('button:has-text("패스키로 승인하고 결제")'),
+  );
+  ok(
+    '결제 확인 → 결제 진행: 주소에 주문 번호와 검색 번호만 싣는다',
+    at(page, '/pay/processing?checkoutId=1&searchId=1&versionNo=2'),
+    page.url(),
+  );
+  const named = await page
+    .waitForSelector('.pt-t', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok('결제 진행: 판매자별 상품 이름을 보여 준다', named.includes('제주항공 7C 1351'), named);
+  await page.reload();
+  const reopened = await page
+    .waitForSelector('.pt-t', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '결제 진행: 새로고침해도 이어서 본다 (상품 이름을 모르면 판매자 번호로 적는다)',
+    reopened.includes('판매자 A') && reopened.includes('판매자 B'),
+    reopened,
+  );
+  await page.waitForURL('**/pay/complete?**', { timeout: 9000 }).catch(() => {});
+  ok('결제 진행 → 결제 완료 (자동)', at(page, '/pay/complete?checkoutId=1'), page.url());
+  const paid = await page
+    .waitForSelector('main:has-text("결제가 완료되었습니다")', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '결제 완료: 실제 결제 금액만 보여 주고 예시 예약 내역 · PDF 는 두지 않는다',
+    paid.includes('594,400원') && !paid.includes('PDF') && !paid.includes('TP-2026'),
+    paid,
+  );
+  const approvals = backend.calls.filter((c) => c === 'POST /checkouts/1/approve (토큰)');
+  ok('결제: 승인은 한 번만 보낸다', approvals.length === 1);
+  await go(page, '**/trips', () => page.click('.hdr .nav a[href="/trips"]'), '.tl-d');
   const tr = await page.evaluate(() => ({
     cur: (document.querySelector('.hdr .nav a[aria-current="page"]') || {}).textContent,
     days: document.querySelectorAll('.tl-d').length,
     docs: document.querySelectorAll('#docs .doc').length,
   }));
   ok(
-    '결제 완료 → 내 여행 (날짜별 일정과 문서함)',
+    '상단 메뉴 → 내 여행 (날짜별 일정과 문서함)',
     at(page, '/trips') && tr.cur === '내 여행' && tr.days === 3 && tr.docs === 3,
     JSON.stringify(tr),
   );
@@ -905,12 +969,11 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     '새 검색: 엔터로 다음 문장 칸에 커서가 간다',
     (await page.evaluate(() => document.activeElement && document.activeElement.name)) === 'stay',
   );
-  await page.goto(url('/places'));
-  await page.waitForTimeout(300);
-  await go(page, '**/pay/checkout', () => page.click('.sum .btn.pri'));
+  await page.goto(url(`/places${KEY}`));
+  await go(page, '**/pay/checkout?**', () => page.click('.sum .btn.pri'));
   ok(
     '결제 권한이 있으면 [이 조합으로 결제]가 등록 화면을 건너뛰고 결제 확인으로 간다',
-    at(page, '/pay/checkout'),
+    at(page, `/pay/checkout${KEY}`),
   );
   await page.goto(url('/account/payment-methods'));
   await page.click('button[aria-label="결제 권한 폐기"]');

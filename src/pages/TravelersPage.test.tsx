@@ -3,10 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { routes } from '@/app/routes';
+import { RequireSession } from '@/features/auth/RequireSession';
 import { PayTravelers } from '@/features/pay/PayTravelers';
+import { usePickTravelers } from '@/features/pay/usePickTravelers';
 import { mockDb } from '@/mocks/db';
 import { ok } from '@/mocks/fixtures/auth';
 import { queryKeys } from '@/shared/api/queries/keys';
+import type { SearchKey } from '@/shared/api/queries/searches';
 import { signInMock, signInMockElsewhere } from '@/test/mockSession';
 import { renderWithQuery } from '@/test/render';
 import { server } from '@/test/server';
@@ -275,6 +278,11 @@ describe('탑승객 · 투숙객 관리 (/account/travelers)', () => {
   });
 });
 
+/** 결제 확인처럼 고른 여행자를 화면이 들고 있는다 */
+function PickTravelers({ searchKey }: { searchKey: SearchKey }) {
+  return <PayTravelers selection={usePickTravelers(searchKey)} />;
+}
+
 describe('결제 확인의 탑승객 · 투숙객 고르기', () => {
   it('검색 인원을 불러오지 못하면 그렇게 알리고 다시 시도 · 검색 결과로 가는 길을 둔다', async () => {
     signInMock();
@@ -290,7 +298,7 @@ describe('결제 확인의 탑승객 · 투숙객 고르기', () => {
       [
         {
           path: routes.checkout,
-          element: <PayTravelers searchKey={{ searchId: 9, versionNo: 1 }} />,
+          element: <PickTravelers searchKey={{ searchId: 9, versionNo: 1 }} />,
         },
       ],
       { initialEntries: [routes.checkout] },
@@ -327,7 +335,7 @@ describe('결제 확인의 탑승객 · 투숙객 고르기', () => {
       [
         {
           path: routes.checkout,
-          element: <PayTravelers searchKey={{ searchId: 1, versionNo: 1 }} />,
+          element: <PickTravelers searchKey={{ searchId: 1, versionNo: 1 }} />,
         },
       ],
       { initialEntries: [routes.checkout] },
@@ -364,7 +372,11 @@ describe('결제 확인의 탑승객 · 투숙객 고르기', () => {
       [
         {
           path: routes.checkout,
-          element: <PayTravelers searchKey={{ searchId: 1, versionNo: 1 }} />,
+          element: (
+            <RequireSession>
+              <PickTravelers searchKey={{ searchId: 1, versionNo: 1 }} />
+            </RequireSession>
+          ),
         },
       ],
       { initialEntries: [routes.checkout] },

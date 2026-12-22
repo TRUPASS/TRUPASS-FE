@@ -15,8 +15,15 @@ export const MANDATE_ERRORS = {
   MANDATE400_1: { status: 400, message: '유효기간은 오늘부터 1년 이내로 정해 주세요.' },
   MANDATE400_2: { status: 400, message: '서명을 확인하지 못했습니다. 다시 서명해 주세요.' },
   MANDATE404_1: { status: 404, message: '결제 권한을 찾을 수 없습니다.' },
+  MANDATE404_2: {
+    status: 404,
+    message: '사용할 수 있는 결제 권한이 없습니다. 결제 권한을 먼저 등록해 주세요.',
+  },
   MANDATE409_1: { status: 409, message: '이미 폐기되거나 만료된 결제 권한입니다.' },
   MANDATE410_1: { status: 410, message: '서명 요청이 만료됐습니다. 다시 시도해 주세요.' },
+  MANDATE422_1: { status: 422, message: '결제 권한에서 허용하지 않은 항목이 있습니다.' },
+  MANDATE422_2: { status: 422, message: '결제 권한의 1회 결제 한도를 넘었습니다.' },
+  MANDATE422_3: { status: 422, message: '결제 권한의 이번 달 결제 한도를 넘었습니다.' },
 } as const;
 export type MandateErrorCode = keyof typeof MANDATE_ERRORS;
 

@@ -1,13 +1,13 @@
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
-import { routes } from '@/app/routes';
 import { allowedItemsOf, APPROVAL_LABEL, dotted, itemsText } from '@/features/mandate/labels';
 import { mandateCertificateMessage } from '@/features/mandate/messages';
 import { cardName } from '@/features/paymentMethod/card';
 import { stampText } from '@/features/search/progressText';
+import { searchPaths } from '@/features/search/searchRef';
 import type { AllowedItem, Mandate, MandateStatus } from '@/shared/api/mandate';
 import { useMandateCertificate, useMyMandate } from '@/shared/api/queries/mandates';
-import { useSignedInUser } from '@/shared/auth/member';
+import type { SearchKey } from '@/shared/api/queries/searches';
 import { formatKrw } from '@/shared/lib/format';
 import { seoulDate } from '@/shared/lib/seoulDate';
 import { MANDATE as M, U, V1 } from '@/shared/sample/data';
@@ -15,8 +15,8 @@ import { Button } from '@/shared/ui/Button';
 import { Icon } from '@/shared/ui/Icon';
 import { Kv, Note, Spinner, Status } from '@/shared/ui/Status';
 
-/** 대조한 한 줄: [항목, 권한 설정, 이번 결제, 결과, 통과했는가] */
-type Check = readonly [string, string, string, string, boolean];
+/** 대조한 한 줄: [항목, 권한 설정, 이번 결제, 결과, 통과했는가]. 아직 대조할 값이 없으면 마지막이 null 이다 */
+type Check = readonly [string, string, string, string, boolean | null];
 
 // 로그인 없이 화면만 볼 때 보여 주는 예시 대조
 const SAMPLE: Check[] = [
@@ -27,42 +27,47 @@ const SAMPLE: Check[] = [
   ['서명', `${U.name}, 기기 패스키`, '서명 검증 완료', '유효', true],
 ];
 
-// 이번 결제에 든 항목. 결제 내용은 아직 예시 데이터(항공권 + 숙소)다
-const PAY_ITEMS: AllowedItem[] = ['FLIGHT', 'STAY'];
-
 const STATUS_LABEL: Record<MandateStatus, string> = {
   ACTIVE: '유효',
   EXPIRED: '만료',
   REVOKED: '폐기',
 };
 
-/** 내 결제 권한과 이번 결제(예시 금액 · 항목)를 대조한다 */
-function checksOf(m: Mandate, today: string): Check[] {
-  const total = V1.total;
-  const monthly = m.monthlyUsedAmount + total;
+/** 이번 결제: 서버가 확정한 금액과 결제할 항목. 아직 모르면 null */
+interface Payment {
+  total: number | null;
+  items: readonly AllowedItem[] | null;
+}
+
+/** 금액 한 줄. 서버가 금액을 확정하기 전에는 대조하지 않는다 (검색할 때의 금액으로 통과했다고 적지 않는다) */
+const limitCheck = (
+  name: string,
+  limit: number,
+  amount: number | null,
+  text: (amount: number) => string,
+): Check =>
+  amount === null
+    ? [name, formatKrw(limit), '금액 확인 전', '확인 전', null]
+    : [name, formatKrw(limit), text(amount), amount <= limit ? '충족' : '초과', amount <= limit];
+
+/** 내 결제 권한과 이번 결제를 대조한다. 보여 주기만 한다: 결제를 막는 것은 서버다 */
+function checksOf(m: Mandate, today: string, { total, items }: Payment): Check[] {
   const allowed = allowedItemsOf(m);
-  const coversItems = PAY_ITEMS.every((item) => allowed.includes(item));
+  const coversItems = items?.every((item) => allowed.includes(item)) ?? null;
   const inTerm = m.validFrom <= today && today <= m.validUntil;
   return [
-    [
-      '1회 결제 한도',
-      formatKrw(m.perPaymentLimit),
-      formatKrw(total),
-      total <= m.perPaymentLimit ? '충족' : '초과',
-      total <= m.perPaymentLimit,
-    ],
-    [
+    limitCheck('1회 결제 한도', m.perPaymentLimit, total, formatKrw),
+    limitCheck(
       '월 누적 한도',
-      formatKrw(m.monthlyLimit),
-      `누적 ${formatKrw(monthly)}`,
-      monthly <= m.monthlyLimit ? '충족' : '초과',
-      monthly <= m.monthlyLimit,
-    ],
+      m.monthlyLimit,
+      total === null ? null : m.monthlyUsedAmount + total,
+      (amount) => `누적 ${formatKrw(amount)}`,
+    ),
     [
       '허용 항목',
       itemsText(allowed),
-      itemsText(PAY_ITEMS),
-      coversItems ? '충족' : '허용 안 됨',
+      items ? itemsText(items) : '확인 중',
+      coversItems === null ? '확인 전' : coversItems ? '충족' : '허용 안 됨',
       coversItems,
     ],
     [
@@ -79,7 +84,8 @@ function checksOf(m: Mandate, today: string): Check[] {
 
 /** 대조 표와 그 위의 제목 · 결과 요약 */
 function CheckTable({ checks }: { checks: Check[] }) {
-  const failed = checks.filter(([, , , , passed]) => !passed).length;
+  const failed = checks.filter(([, , , , passed]) => passed === false).length;
+  const waiting = checks.some(([, , , , passed]) => passed === null);
   return (
     <>
       <div className="pnl-h jb">
@@ -87,10 +93,12 @@ function CheckTable({ checks }: { checks: Check[] }) {
           <Icon name="security" size={20} />
           <h2 className="t-h3">결제 권한 검증</h2>
         </div>
-        {failed === 0 ? (
-          <Status tone="ok">{`${checks.length}개 항목 모두 통과`}</Status>
-        ) : (
+        {failed > 0 ? (
           <Status tone="bad">{`${failed}개 항목 확인 필요`}</Status>
+        ) : waiting ? (
+          <Status>금액 확인 전</Status>
+        ) : (
+          <Status tone="ok">{`${checks.length}개 항목 모두 통과`}</Status>
         )}
       </div>
       <table className="vt">
@@ -115,7 +123,7 @@ function CheckTable({ checks }: { checks: Check[] }) {
                 {now}
               </td>
               <td className="tr">
-                <Status tone={passed ? 'ok' : 'bad'}>{result}</Status>
+                <Status tone={passed === null ? undefined : passed ? 'ok' : 'bad'}>{result}</Status>
               </td>
             </tr>
           ))}
@@ -207,38 +215,37 @@ function CertificateBar({ mandate }: { mandate: Mandate }) {
   );
 }
 
+/** 결제 권한 검증 (로그인 없이 화면만 볼 때): 예시 권한과 예시 결제를 대조해 보여 준다 */
+export function SampleMandateCheck() {
+  return (
+    <section className="pnl">
+      <CheckTable checks={SAMPLE} />
+      <div className="addon">
+        <span className="t-xs c3 grow">{`권한 증명서 ${M.id}, ${M.signed} 서명. ${M.method}`}</span>
+        <button type="button" className="tbtn t-xs w5 fn">
+          권한 보기
+        </button>
+      </div>
+    </section>
+  );
+}
+
 /**
- * 결제 권한 검증: 결제 권한의 한도 · 항목 · 유효기간 · 서명과 이번 결제를 한 줄씩 대조해 보여 준다.
+ * 결제 권한 검증: 지금 유효한 내 결제 권한(GET /mandates/me)의 한도 · 항목 · 유효기간 · 서명과 이번 결제를 한 줄씩 대조해 보여 준다.
  * 좁은 화면에서는 표가 줄마다 묶음으로 쌓이고, 칸의 이름(data-l)이 값 위에 붙는다.
- * - 로그인했으면: 지금 유효한 내 결제 권한(GET /mandates/me)으로 대조하고, [권한 보기]로 권한 증명서(GET /mandates/{id})를 펼친다.
- *   이번 결제의 금액 · 항목은 아직 예시 데이터다. 유효한 권한이 없으면 등록으로 안내한다.
- * - 로그인 없이 화면만 볼 때(off): 예시 권한으로 그린다.
+ * - 이번 결제의 금액은 서버가 확정한 초안의 합계다. 초안이 없으면 금액 줄은 "금액 확인 전"이다.
+ * - [권한 보기]로 권한 증명서(GET /mandates/{id})를 펼친다. 유효한 권한이 없으면 등록으로 안내한다.
  */
-export function MandateCheck() {
-  const signedIn = useSignedInUser() !== null;
-  const mine = useMyMandate({ enabled: signedIn });
+export function MandateCheck({ total, items, searchKey }: Payment & { searchKey: SearchKey }) {
+  const mine = useMyMandate();
   // 오늘(한국 날짜). 이번 결제가 유효기간 안인지 본다
   const [today] = useState(() => seoulDate(Date.now()));
-
-  if (!signedIn) {
-    return (
-      <section className="pnl">
-        <CheckTable checks={SAMPLE} />
-        <div className="addon">
-          <span className="t-xs c3 grow">{`권한 증명서 ${M.id}, ${M.signed} 서명. ${M.method}`}</span>
-          <button type="button" className="tbtn t-xs w5 fn">
-            권한 보기
-          </button>
-        </div>
-      </section>
-    );
-  }
 
   const mandate = mine.data;
   if (mandate) {
     return (
       <section className="pnl">
-        <CheckTable checks={checksOf(mandate, today)} />
+        <CheckTable checks={checksOf(mandate, today, { total, items })} />
         <CertificateBar mandate={mandate} />
       </section>
     );
@@ -275,7 +282,7 @@ export function MandateCheck() {
               유효한 결제 권한이 없습니다. 결제하려면 결제 권한을 먼저 등록해 주세요.
             </Note>
             <div>
-              <Link className="btn sm" to={routes.mandate}>
+              <Link className="btn sm" to={searchPaths.mandate(searchKey)}>
                 결제 권한 등록
               </Link>
             </div>

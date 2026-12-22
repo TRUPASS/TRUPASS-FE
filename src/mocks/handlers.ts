@@ -15,6 +15,19 @@ import {
   ok,
 } from './fixtures/auth';
 import {
+  CHECKOUT_ERRORS,
+  checkoutBodyErrors,
+  checkoutBodyUnreadable,
+  checkoutProgressOf,
+  checkoutRunning,
+  draftView,
+  mandateRefusal,
+  parseCheckoutScenario,
+  quoteOf,
+  usedThisMonth,
+  type CheckoutErrorCode,
+} from './fixtures/checkout';
+import {
   challengeOf,
   documentOf,
   MANDATE_ERRORS,
@@ -192,6 +205,18 @@ function paymentFailure(code: PaymentErrorCode): Response {
 function mandateFailure(code: MandateErrorCode): Response {
   const { status, message } = MANDATE_ERRORS[code];
   return json(failure(code, message), status);
+}
+
+/** 주문 · 판매자 에러 응답 (백엔드 CheckoutErrorCode · MerchantErrorCode 와 같은 상태 · 문구) */
+function checkoutFailure(code: CheckoutErrorCode): Response {
+  const [status, message] = CHECKOUT_ERRORS[code];
+  return json(failure(code, message), status);
+}
+
+/** 주소의 주문. 없거나 내 주문이 아니면 CHECKOUT404_1 */
+function ownCheckout(user: MockUser, checkoutId: unknown) {
+  const found = mockDb.findCheckout(Number(checkoutId));
+  return found && found.userId === user.userId ? found : checkoutFailure('CHECKOUT404_1');
 }
 
 const INVALID_INPUT = (errors?: Record<string, string>) =>
@@ -812,6 +837,90 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         now,
       );
       return json(created(mandateView(added, now)), 201);
+    }),
+
+    // ── 주문(결제). 백엔드 CheckoutDraftService · CheckoutService 와 같은 검사 순서다 ──
+    // CHECKOUT503_1 · MERCHANT404_1 · MERCHANT502_1 등은 테스트에서 server.use(...) 로 덮어써서 낸다.
+    http.post(api('/checkouts'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const raw: unknown = await request.json().catch(() => null);
+      if (checkoutBodyUnreadable(raw)) return json(failure('COMMON400', '잘못된 요청입니다.'), 400);
+      const errors = checkoutBodyErrors(raw);
+      if (errors) return INVALID_INPUT(errors);
+      const { searchId, versionNo, travelerIds } = raw as Schemas['CreateCheckoutBody'];
+      const search = ownSearch(request, {
+        searchId: String(searchId),
+        versionNo: String(versionNo),
+      });
+      if (search instanceof Response) return search;
+      await delay();
+      const now = Date.now();
+      const combination = combinationOf(search, now);
+      if (!combination) return NO_COMBINATION();
+      const travelers = [];
+      for (const id of travelerIds) {
+        const found = ownTraveler(user, id);
+        if (found instanceof Response) return found;
+        travelers.push(found);
+      }
+      if (travelers.length !== combination.flight.passengerCount) {
+        return checkoutFailure('CHECKOUT400_2');
+      }
+      if (travelers.some((t) => !t.passport)) return checkoutFailure('CHECKOUT400_3');
+      const mandate = mockDb.activeMandateOf(user.userId, now);
+      const used = usedThisMonth(mockDb.checkoutsOf(user.userId), now);
+      // 판매자에게 묻기 전에 검색 금액으로 한 번, 견적을 받은 뒤 확정한 금액으로 한 번 더 본다
+      const searched = combination.flightAmount + combination.stayAmount;
+      const early = mandateRefusal(mandate, searched, used);
+      if (early) return mandateFailure(early);
+      const scenario = parseCheckoutScenario(
+        new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM),
+      );
+      if (scenario === 'paySoldOut') return checkoutFailure('MERCHANT409_1');
+      const quote = quoteOf(combination, scenario, now);
+      const refused = mandateRefusal(mandate, quote.totalAmount, used);
+      if (refused || !mandate) return mandateFailure(refused ?? 'MANDATE404_2');
+      const order = mockDb.addCheckout({
+        userId: user.userId,
+        searchId,
+        versionNo,
+        ...quote,
+        mandateId: mandate.mandateId,
+        paymentMethodId: mandate.paymentMethodId,
+        scenario,
+        createdAt: now,
+      });
+      return json(created(draftView(order, mandate, travelers)), 201);
+    }),
+
+    http.post(api('/checkouts/:checkoutId/approve'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const order = ownCheckout(user, params.checkoutId);
+      if (order instanceof Response) return order;
+      const now = Date.now();
+      if (order.approvedAt !== undefined) return checkoutFailure('CHECKOUT409_1');
+      if (order.expiresAt <= now) return checkoutFailure('CHECKOUT409_4');
+      const mine = mockDb.checkoutsOf(user.userId);
+      const mandate = mockDb.activeMandateOf(user.userId, now);
+      const refused = mandateRefusal(mandate, order.totalAmount, usedThisMonth(mine, now));
+      if (refused || !mandate) return mandateFailure(refused ?? 'MANDATE404_2');
+      if (mandate.mandateId !== order.mandateId) return checkoutFailure('CHECKOUT409_5');
+      if (mandate.document.approvalMode === 'PASSKEY_EVERY_PAYMENT') {
+        const denied = consumeStepUp(request, user, 'CHECKOUT_APPROVE', String(order.checkoutId));
+        if (denied) return denied;
+      }
+      if (mine.some((o) => checkoutRunning(o, now))) return checkoutFailure('CHECKOUT409_3');
+      const approved = mockDb.updateCheckout(order.checkoutId, { approvedAt: now });
+      return json(ok(checkoutProgressOf(approved ?? order, now)));
+    }),
+
+    http.get(api('/checkouts/:checkoutId'), ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const order = ownCheckout(user, params.checkoutId);
+      return order instanceof Response ? order : json(ok(checkoutProgressOf(order, Date.now())));
     }),
 
     // ── 검색 (계약: 팀 Notion "엔드포인트" DB, B1 · B2). 진행 상태는 시작한 뒤 흐른 시간으로 정한다 ──

@@ -16,3 +16,8 @@ export function formatKrwDiff(amount: number): string {
   const sign = amount > 0 ? '+' : amount < 0 ? '−' : '';
   return `${sign}${krwFormatter.format(Math.abs(amount))}원`;
 }
+
+/** 주문 금액 표시용 포맷. 원화가 아니면 "원"을 붙이지 않고 통화 코드를 적는다. */
+export function formatMoney(amount: number, currency: string): string {
+  return currency === 'KRW' ? formatKrw(amount) : `${krwFormatter.format(amount)} ${currency}`;
+}

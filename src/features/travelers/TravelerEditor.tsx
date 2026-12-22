@@ -99,8 +99,8 @@ interface TravelerEditorProps {
   traveler?: Traveler;
   /** 다른 여행자가 이미 본인인가 (안내만 한다. 저장은 서버가 가른다) */
   selfTaken: boolean;
-  /** 저장했거나(saved) 그사이 지워졌다(null). 목록으로 돌아간다 */
-  onDone: (saved: Traveler | null) => void;
+  /** 저장했거나(saved) 그사이 지워졌다(null). 목록으로 돌아간다. changed 는 서버에 보낸 것이 있었는지다 */
+  onDone: (saved: Traveler | null, changed: boolean) => void;
   onCancel: () => void;
 }
 
@@ -159,7 +159,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
     const failure = travelerFailure(error, prefix);
     if (failure.refresh) void cache.refresh();
     if (failure.gone) {
-      onDone(null);
+      onDone(null, false);
       return;
     }
     setErrors(failure.fields);
@@ -196,7 +196,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
           return;
         }
         await cache.put(owner, created);
-        onDone(created);
+        onDone(created, true);
         return;
       }
       // 수정: 바뀐 쪽만 보낸다
@@ -227,7 +227,7 @@ export function TravelerEditor({ traveler, selfTaken, onDone, onCancel }: Travel
         }
         await cache.put(owner, saved);
       }
-      onDone(saved);
+      onDone(saved, baseChanged || touched);
     } finally {
       setBusy(null);
     }

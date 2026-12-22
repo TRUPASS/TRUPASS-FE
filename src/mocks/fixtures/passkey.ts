@@ -18,6 +18,7 @@ export const STEP_UP_ACTIONS: Record<string, boolean> = {
   PAYMENT_METHOD_DELETE: true,
   PASSKEY_REGISTER: false,
   PASSKEY_DELETE: true,
+  CHECKOUT_APPROVE: true,
 };
 /** targetId 의 형식 (id 의 십진 표기) */
 export const TARGET_ID = /^[1-9][0-9]{0,18}$/;

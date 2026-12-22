@@ -17,6 +17,8 @@ export interface TravelerPick {
   /** 고른 여행자 */
   chosen: number[];
   onChange: (chosen: number[]) => void;
+  /** 이 여행자의 내용을 고쳐 저장했다 (바꾼 것 없이 저장했으면 부르지 않는다) */
+  onSaved?: (travelerId: number) => void;
 }
 
 interface RowProps {
@@ -182,7 +184,7 @@ export function TravelerManager({ pick }: { pick?: TravelerPick }) {
           traveler={target}
           selfTaken={selfTaken && !target?.self}
           onCancel={() => setEditing(null)}
-          onDone={(saved) => {
+          onDone={(saved, changed) => {
             setEditing(null);
             if (!saved) {
               setNotice({
@@ -192,6 +194,7 @@ export function TravelerManager({ pick }: { pick?: TravelerPick }) {
               return;
             }
             setNotice({ tone: 'ok', text: `${travelerName(saved)}을(를) 저장했습니다.` });
+            if (changed) pick?.onSaved?.(saved.travelerId);
             // 결제 화면에서 새로 등록했으면 자리가 남는 한 바로 고른다
             if (pick && target === undefined && pick.chosen.length < pick.need) {
               pick.onChange([...pick.chosen, saved.travelerId]);

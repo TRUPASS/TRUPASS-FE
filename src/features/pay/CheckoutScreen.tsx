@@ -1,0 +1,130 @@
+import { useState } from 'react';
+import { Navigate } from 'react-router';
+import { searchPaths } from '@/features/search/searchRef';
+import { checkoutGone, useCheckout } from '@/shared/api/queries/checkouts';
+import { useCombination, type SearchKey } from '@/shared/api/queries/searches';
+import { Button } from '@/shared/ui/Button';
+import { Note, Spinner } from '@/shared/ui/Status';
+import { NO_AGREEMENTS } from './agreements';
+import { payPaths } from './checkoutRef';
+import { MandateCheck } from './MandateCheck';
+import { OrderItems } from './OrderItems';
+import { OrderRail } from './OrderRail';
+import { OrderTerms } from './OrderTerms';
+import { PayTravelers } from './PayTravelers';
+import { useCheckoutFlow } from './useCheckoutFlow';
+import { usePickTravelers } from './usePickTravelers';
+
+/** 주문에 들어가는 항목. 검색 버전에서 고른 항공권과 숙소뿐이다 */
+const ORDER_ITEMS = ['FLIGHT', 'STAY'] as const;
+
+/** 결제 내용 · 여행자 · 권한 대조 · 동의와 금액 확인 · 승인 */
+function CheckoutForm({ searchKey }: { searchKey: SearchKey }) {
+  const { searchId, versionNo } = searchKey;
+  const combination = useCombination(searchId, versionNo);
+  const selection = usePickTravelers(searchKey);
+  const [agreed, setAgreed] = useState(NO_AGREEMENTS);
+  const c = combination.data;
+  // 초안을 만든 조건. 추가 선택은 주문에 들어가지 않아 넣지 않는다
+  const basis = c
+    ? JSON.stringify([
+        c.flight.flightOfferId,
+        c.stay.stayOfferId,
+        c.flightAmount,
+        c.stayAmount,
+        selection.basis,
+      ])
+    : null;
+  const flow = useCheckoutFlow({ searchKey, basis, travelerIds: selection.ids });
+  const { draft, busy, unsure } = flow;
+  const locked = busy !== null || unsure;
+
+  const blockers = [
+    c
+      ? null
+      : combination.isError
+        ? '고른 조합을 불러오지 못했습니다.'
+        : '고른 조합을 불러오는 중입니다.',
+    selection.blocker,
+    agreed.flightRules && agreed.stayRules && agreed.personalInfo
+      ? null
+      : '규정 확인과 개인정보 제공 동의에 모두 체크해 주세요.',
+  ].filter((text): text is string => text !== null);
+
+  return (
+    <div className="two">
+      <div className="two-m">
+        <OrderItems combination={combination} draft={draft} searchKey={searchKey} />
+        <PayTravelers selection={selection} locked={locked} />
+        <MandateCheck
+          total={draft?.totalAmount ?? null}
+          items={draft ? draft.items.map((i) => i.category) : ORDER_ITEMS}
+          searchKey={searchKey}
+        />
+        <OrderTerms
+          value={agreed}
+          onChange={setAgreed}
+          sellers={c ? [c.flight.airlineName, c.stay.hotelName] : []}
+          disabled={locked}
+        />
+      </div>
+      <OrderRail flow={flow} blockers={blockers} searchKey={searchKey} />
+    </div>
+  );
+}
+
+/**
+ * 승인을 보낸 뒤 새로고침했다(주소에 checkoutId 가 있다). 새 주문을 만들기 전에 그 주문이 승인됐는지부터 본다.
+ * 승인됐으면 결제 진행으로 보내고, 승인 전이거나 없는 주문이면 처음부터 확인하게 한다.
+ */
+function ResumeOrder({ checkoutId, searchKey }: { checkoutId: number; searchKey: SearchKey }) {
+  const { data, error, errorUpdateCount, isFetchedAfterMount } = useCheckout(checkoutId);
+  /** 이 주문은 승인되지 않은 것을 확인했다. 그 뒤의 다시 읽기가 실패해도 쓰던 화면을 닫지 않는다 */
+  const [cleared, setCleared] = useState(false);
+  if (data && data.status !== 'DRAFT') {
+    return <Navigate to={payPaths.paying(checkoutId, searchKey)} replace />;
+  }
+  // 화면을 연 뒤에 새로 받은 답만 믿는다: 다시 읽기가 실패하면 앞서 받아 둔 '승인 전'이 그대로 남아 있을 수 있다
+  const unapproved = (data && isFetchedAfterMount && !error) || checkoutGone(error);
+  if (unapproved && !cleared) setCleared(true);
+  if (unapproved || cleared) return <CheckoutForm searchKey={searchKey} />;
+  return (
+    <section className="pnl">
+      <div className="pnl-b g12">
+        <div className="row g8" role="status">
+          <Spinner />
+          <span className="t-md c2">앞서 승인한 주문이 있는지 확인하는 중입니다</span>
+        </div>
+        {errorUpdateCount > 0 && (
+          <>
+            <Note>
+              주문 상태를 불러오지 못해 다시 확인하고 있습니다. 이미 결제가 시작됐을 수 있어 확인한
+              뒤에 이어서 진행합니다.
+            </Note>
+            <div className="row g8">
+              <Button to={searchPaths.results(searchKey)}>검색 결과로</Button>
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** 로그인한 사람의 결제 확인. 주소의 검색 버전에서 고른 조합을 주문으로 만들어 승인한다 */
+export function CheckoutScreen({
+  searchKey,
+  checkoutId,
+}: {
+  searchKey: SearchKey;
+  /** 화면을 연 때 주소에 적혀 있던 주문 (승인을 보낸 뒤 새로고침한 경우) */
+  checkoutId: number | null;
+}) {
+  // 이 화면이 승인을 보내며 주소에 적은 번호가 아니라, 처음 연 때의 번호만 본다
+  const [resuming] = useState(checkoutId);
+  return resuming === null ? (
+    <CheckoutForm searchKey={searchKey} />
+  ) : (
+    <ResumeOrder checkoutId={resuming} searchKey={searchKey} />
+  );
+}

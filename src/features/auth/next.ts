@@ -18,6 +18,8 @@ const NO_RETURN: string[] = [routes.login, routes.signup];
 const BEFORE_PROFILE: string[] = [routes.landing, routes.login, routes.signup, routes.styleguide];
 /** 로그인해야 내용이 나오는 화면. 주소에 검색 번호가 있을 때만 그렇다 (없으면 예시 화면이다) */
 const SIGNED_IN_SCREENS: string[] = [routes.searching, routes.results, routes.places];
+/** 늘 로그인해야 하고, 로그인한 뒤 보던 주소로 돌아와야 하는 화면. 진행 중인 결제를 이어서 봐야 한다 */
+const PAY_SCREENS: string[] = [routes.checkout, routes.paying, routes.complete, routes.trips];
 
 const trimSlash = (pathname: string) => pathname.replace(/\/+$/, '') || '/';
 
@@ -63,10 +65,11 @@ export function loginPathFrom(from: string): string {
  * 그 밖의 화면(랜딩 · 예시 화면 등)은 로그인 없이도 볼 수 있으므로 그대로 둔다.
  */
 export function needsLogin(pathname: string, search: string): boolean {
+  if (!searchApiOn) return false;
+  const path = trimSlash(pathname);
   return (
-    searchApiOn &&
-    SIGNED_IN_SCREENS.includes(trimSlash(pathname)) &&
-    readSearchKey(new URLSearchParams(search)) !== null
+    PAY_SCREENS.includes(path) ||
+    (SIGNED_IN_SCREENS.includes(path) && readSearchKey(new URLSearchParams(search)) !== null)
   );
 }
 

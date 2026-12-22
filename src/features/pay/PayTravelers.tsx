@@ -2,26 +2,20 @@ import { useState } from 'react';
 import { searchPaths } from '@/features/search/searchRef';
 import { passportLine, travelerFacts, travelerName } from '@/features/travelers/form';
 import { TravelerManager } from '@/features/travelers/TravelerManager';
-import type { SearchKey } from '@/shared/api/queries/searches';
-import { useSearchVersion } from '@/shared/api/queries/searches';
-import { useTravelers } from '@/shared/api/queries/travelers';
-import type { Traveler } from '@/shared/api/travelers';
-import { useSignedInUser } from '@/shared/auth/member';
 import { cx } from '@/shared/lib/cx';
 import { Button } from '@/shared/ui/Button';
 import { Modal } from '@/shared/ui/Modal';
 import { Note, Spinner, Status } from '@/shared/ui/Status';
+import type { TravelerSelection } from './usePickTravelers';
 
 // 여권 영문 이름 자리. 회원은 OO, 동반자도 특정 인물로 보이지 않게 기호로 둔다. [이름, 관계, 생년월일과 성별]
 const PAX = [
   ['OOO / OO', '본인', '1994.03.22, 여'],
   ['△△△ / △△', '동반 1', '1993.07.09, 남'],
 ] as const;
-/** 검색 번호 없이 연 예시 화면의 인원 (예시 데이터의 성인 2명) */
-const SAMPLE_ADULTS = 2;
 
 /** 로그인 없이 화면만 볼 때: 디자인 그대로의 예시 */
-function SampleTravelers() {
+export function SampleTravelers() {
   return (
     <section className="pnl">
       <div className="pnl-h jb">
@@ -44,61 +38,50 @@ function SampleTravelers() {
   );
 }
 
-/** 처음 고른 상태: 본인이 있으면 본인 */
-const firstPick = (travelers: Traveler[]) =>
-  travelers.filter((t) => t.self).map((t) => t.travelerId);
+/** 탑승객 · 투숙객 칸의 제목. 고를 것이 남았으면 결제 금액 칸이 여기로 초점을 옮긴다 */
+export const PAY_TRAVELERS_ID = 'pay-pax-h';
 
 /**
- * 고른 탑승객 · 투숙객. 검색 인원(성인 N명)만큼 고른다. [고르기 · 수정]은 설정의 여행자 화면과 같은 목록 · 편집을 창으로 띄운다.
- * 고른 여행자는 이 화면의 상태로만 둔다(저장소에 남기지 않는다). 주문 API(백엔드 #81)가 아직 없어 결제 요청에는 싣지 않는다.
+ * 고른 탑승객 · 투숙객. [고르기 · 수정]은 설정의 여행자 화면과 같은 목록 · 편집을 창으로 띄운다.
+ * 고른 것은 화면이 usePickTravelers 로 들고 있고, 결제 금액 칸이 그 여행자로 주문 초안을 만든다.
  */
-function ChooseTravelers({ searchKey }: { searchKey: SearchKey | null }) {
-  const version = useSearchVersion(searchKey?.searchId ?? 0, searchKey?.versionNo ?? 0, {
-    enabled: searchKey !== null,
-  });
-  const query = useTravelers();
-  const [chosen, setChosen] = useState<number[] | null>(null);
+export function PayTravelers({
+  selection,
+  locked = false,
+}: {
+  selection: TravelerSelection;
+  /** 금액을 확인하거나 승인하는 중이라 고칠 수 없다 */
+  locked?: boolean;
+}) {
+  const { searchKey, version, query, need, needUnknown, ids, picked, missing, noPassport } =
+    selection;
   const [open, setOpen] = useState(false);
 
-  // 검색 번호가 있으면 그 검색의 성인 수, 없으면(예시 화면) 예시의 인원
-  const need = searchKey ? (version.data?.adultCount ?? null) : SAMPLE_ADULTS;
-  // 인원을 알 수 없다: 조회가 실패했거나, 받은 검색에 성인 수가 없다(문장 해석 전 등)
-  const needUnknown =
-    searchKey !== null &&
-    need === null &&
-    !version.isFetching &&
-    (version.isError || version.isSuccess);
-  const travelers = query.data?.travelers ?? [];
-  // 그사이 지워진 여행자는 빼고, 인원보다 많이 고른 것은 앞에서부터 인원만큼만 쓴다
-  const picked = (chosen ?? firstPick(travelers))
-    .filter((id) => travelers.some((t) => t.travelerId === id))
-    .slice(0, need ?? undefined);
-  const pickedTravelers = picked
-    .map((id) => travelers.find((t) => t.travelerId === id))
-    .filter((t): t is Traveler => t !== undefined);
-  const missing = need !== null ? need - picked.length : 0;
-  const noPassport = pickedTravelers.filter((t) => !t.passport).length;
-
   return (
-    <section className="pnl" aria-labelledby="pay-pax-h">
+    <section className="pnl" aria-labelledby={PAY_TRAVELERS_ID}>
       <div className="pnl-h jb">
         <div className="row g10">
-          <h2 id="pay-pax-h" className="t-h3">
+          <h2 id={PAY_TRAVELERS_ID} className="t-h3" tabIndex={-1}>
             탑승객 · 투숙객
           </h2>
           <span className="t-sm c3 num">
             {need !== null
-              ? `성인 ${need}명 · ${picked.length}명 고름`
+              ? `성인 ${need}명 · ${ids.length}명 고름`
               : needUnknown
                 ? '인원 확인 못 함'
                 : '인원 확인 중'}
           </span>
         </div>
-        <Button kind="txt" size="sm" disabled={need === null} onClick={() => setOpen(true)}>
+        <Button
+          kind="txt"
+          size="sm"
+          disabled={need === null || locked}
+          onClick={() => setOpen(true)}
+        >
           고르기 · 수정
         </Button>
       </div>
-      {needUnknown && searchKey && (
+      {needUnknown && (
         <div className="pnl-b g8" role="alert">
           <p className="t-md">
             {version.isError
@@ -137,7 +120,7 @@ function ChooseTravelers({ searchKey }: { searchKey: SearchKey | null }) {
           </div>
         </div>
       )}
-      {pickedTravelers.map((t, i) => (
+      {picked.map((t, i) => (
         <div key={t.travelerId} className={cx('pax', i === 0 && 'first')}>
           <span className="nm t-md w5">{travelerName(t)}</span>
           <span className="t-sm c2 num grow">
@@ -155,7 +138,7 @@ function ChooseTravelers({ searchKey }: { searchKey: SearchKey | null }) {
           <Note tone="y" icon="warning--alt">
             {missing > 0
               ? `탑승객 · 투숙객을 ${missing}명 더 골라 주세요. [고르기 · 수정]에서 등록하거나 고릅니다.`
-              : '여권 정보가 없는 여행자가 있습니다. 해외 항공권이면 여권 정보를 넣어 주세요.'}
+              : '여권 정보가 없는 여행자가 있습니다. 항공권을 예약하려면 [고르기 · 수정]에서 여권 정보를 넣어 주세요.'}
           </Note>
         </div>
       )}
@@ -166,26 +149,23 @@ function ChooseTravelers({ searchKey }: { searchKey: SearchKey | null }) {
           onClose={() => setOpen(false)}
           foot={
             <>
-              <span className="t-sm c2 num grow">{`${picked.length} / ${need}명 고름`}</span>
+              <span className="t-sm c2 num grow">{`${ids.length} / ${need}명 고름`}</span>
               <Button kind="pri" onClick={() => setOpen(false)}>
                 완료
               </Button>
             </>
           }
         >
-          <TravelerManager pick={{ need, chosen: picked, onChange: setChosen }} />
+          <TravelerManager
+            pick={{
+              need,
+              chosen: ids,
+              onChange: selection.choose,
+              onSaved: selection.noteSaved,
+            }}
+          />
         </Modal>
       )}
     </section>
   );
-}
-
-/**
- * 탑승객 · 투숙객: 예약에 들어가는 사람과 여권 정보 입력 상태.
- * 로그인했으면 내 여행자(GET /travelers)에서 검색 인원만큼 고르고, 로그인 없이 화면만 볼 때는 예시를 그린다.
- * 다른 사람으로 바뀌면(다른 탭에서 로그인) 새로 만든다: 앞 사람이 고른 여행자와 입력하던 여권 정보가 남지 않게 한다.
- */
-export function PayTravelers({ searchKey }: { searchKey: SearchKey | null }) {
-  const user = useSignedInUser();
-  return user ? <ChooseTravelers key={user.userId} searchKey={searchKey} /> : <SampleTravelers />;
 }

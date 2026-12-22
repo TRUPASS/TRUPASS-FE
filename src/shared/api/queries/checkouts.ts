@@ -1,0 +1,107 @@
+// 주문(결제). 초안은 다시 조회할 수 없어 받은 값을 쿼리 캐시(메모리)에만 둔다. 새로고침하면 사라지고, 로그아웃하면 clearOnSignOut 이 지운다.
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { session } from '@/shared/auth/session';
+import {
+  getCheckout,
+  type CheckoutDraft,
+  type CheckoutProgress,
+  type CheckoutStatus,
+} from '../checkout';
+import { ApiError } from '../client';
+import { queryKeys } from './keys';
+
+/** 결제 진행 화면이 상태를 다시 읽는 간격 */
+export const CHECKOUT_POLL_MS = 1500;
+
+/** 받아 둔 초안을 버리지 않는 시간. 결제 진행 화면이 상품 이름을 여기서 읽는다 */
+const DRAFT_KEEP_MS = 30 * 60 * 1000;
+
+/** 아직 끝나지 않아 다시 읽어야 하는 상태인가 */
+export const checkoutRunning = (status: CheckoutStatus) =>
+  status === 'IN_PROGRESS' || status === 'COMPENSATING';
+
+/** 다시 물어도 같은 답이 오는 실패인가 (없거나 남의 주문 등). 연결 문제 · 5xx · 요청이 많은 경우는 다시 읽는다 */
+export const checkoutGone = (error: unknown) =>
+  error instanceof ApiError &&
+  error.status >= 400 &&
+  error.status < 500 &&
+  error.status !== 408 &&
+  error.status !== 429;
+
+/** 다음에 다시 읽을 간격. 끝난 주문을 확인했거나 다시 물어도 같은 실패면 멈춘다 */
+export function checkoutPollInterval(
+  progress: CheckoutProgress | undefined,
+  error: unknown,
+): number | false {
+  if (checkoutGone(error)) return false;
+  // 마지막 조회가 실패했으면 읽을 때까지 묻는다. 앞서 받아 둔 상태가 끝난 주문이어도 그사이 운영자 확인으로 바뀌었을 수 있다
+  return error || !progress || checkoutRunning(progress.status) ? CHECKOUT_POLL_MS : false;
+}
+
+/**
+ * 주문의 진행 상태. 진행 중이면 끝날 때까지 다시 읽는다. checkoutId 가 null 이면 조회하지 않는다.
+ * 조회가 실패해도 결제가 실패한 것이 아니므로, 이미 받은 상태는 그대로 두고 계속 읽는다.
+ */
+export function useCheckout(checkoutId: number | null) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: queryKeys.checkout(checkoutId ?? 0),
+    queryFn: async () => {
+      const progress = await getCheckout(checkoutId!);
+      // 결제가 끝나면(완료 · 되돌림) 이번 달에 쓴 금액이 바뀐다
+      if (!checkoutRunning(progress.status) && progress.status !== 'DRAFT') {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.myMandate });
+      }
+      return progress;
+    },
+    enabled: checkoutId !== null,
+    // 화면을 열 때마다 지금 상태를 묻는다. 끝난 주문도 결제가 결제사에서 취소되면 운영자 확인으로 바뀔 수 있다
+    staleTime: 0,
+    // 다시 읽기가 재시도를 대신한다
+    retry: false,
+    refetchInterval: (query) => checkoutPollInterval(query.state.data, query.state.error),
+  });
+}
+
+/** 이 탭에서 만든 초안. 없으면(새로고침 등) null */
+export function useCheckoutDraft(checkoutId: number | null): CheckoutDraft | null {
+  const { data } = useQuery<CheckoutDraft>({
+    queryKey: queryKeys.checkoutDraft(checkoutId ?? 0),
+    queryFn: skipToken,
+    staleTime: Infinity,
+    gcTime: DRAFT_KEEP_MS,
+  });
+  return data ?? null;
+}
+
+/** 받은 초안 · 진행 상태를 캐시에 넣는다. 요청을 시작한 사람(owner)이 지금 로그인한 사람이 아니면 넣지 않는다 */
+export function useKeepCheckout() {
+  const queryClient = useQueryClient();
+  const mine = (owner: number | undefined) =>
+    owner !== undefined && session.get()?.user.userId === owner;
+  return {
+    draft: useCallback(
+      (owner: number | undefined, draft: CheckoutDraft) => {
+        if (!mine(owner)) return false;
+        queryClient.setQueryData(queryKeys.checkoutDraft(draft.checkoutId), draft);
+        return true;
+      },
+      [queryClient],
+    ),
+    progress: useCallback(
+      (owner: number | undefined, progress: CheckoutProgress) => {
+        if (!mine(owner)) return false;
+        queryClient.setQueryData(queryKeys.checkout(progress.checkoutId), progress);
+        return true;
+      },
+      [queryClient],
+    ),
+    /** 버린 초안(여행자 정보가 들어 있다)을 캐시에서 지운다 */
+    drop: useCallback(
+      (checkoutId: number) =>
+        queryClient.removeQueries({ queryKey: queryKeys.checkoutDraft(checkoutId) }),
+      [queryClient],
+    ),
+  };
+}

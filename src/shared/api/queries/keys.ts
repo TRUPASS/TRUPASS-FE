@@ -29,4 +29,8 @@ export const queryKeys = {
   myMandate: ['mandates', 'me'] as const,
   // 결제 권한 한 건의 권한 증명서. 내 결제 권한의 앞부분이 되지 않게 이름을 따로 둔다
   mandateCertificate: (mandateId: number) => ['mandate-certificates', mandateId] as const,
+  // 주문 한 건의 진행 상태
+  checkout: (checkoutId: number) => ['checkouts', checkoutId] as const,
+  // 방금 만든 주문 초안(항목 이름 · 금액 · 카드). 다시 조회할 수 없는 값이라 진행 상태와 따로 둔다
+  checkoutDraft: (checkoutId: number) => ['checkout-drafts', checkoutId] as const,
 };
