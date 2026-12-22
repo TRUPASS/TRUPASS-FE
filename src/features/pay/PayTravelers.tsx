@@ -183,8 +183,9 @@ function ChooseTravelers({ searchKey }: { searchKey: SearchKey | null }) {
 /**
  * 탑승객 · 투숙객: 예약에 들어가는 사람과 여권 정보 입력 상태.
  * 로그인했으면 내 여행자(GET /travelers)에서 검색 인원만큼 고르고, 로그인 없이 화면만 볼 때는 예시를 그린다.
+ * 다른 사람으로 바뀌면(다른 탭에서 로그인) 새로 만든다: 앞 사람이 고른 여행자와 입력하던 여권 정보가 남지 않게 한다.
  */
 export function PayTravelers({ searchKey }: { searchKey: SearchKey | null }) {
-  const signedIn = useSignedInUser() !== null;
-  return signedIn ? <ChooseTravelers searchKey={searchKey} /> : <SampleTravelers />;
+  const user = useSignedInUser();
+  return user ? <ChooseTravelers key={user.userId} searchKey={searchKey} /> : <SampleTravelers />;
 }

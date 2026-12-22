@@ -7,7 +7,7 @@ import { PayTravelers } from '@/features/pay/PayTravelers';
 import { mockDb } from '@/mocks/db';
 import { ok } from '@/mocks/fixtures/auth';
 import { queryKeys } from '@/shared/api/queries/keys';
-import { signInMock } from '@/test/mockSession';
+import { signInMock, signInMockElsewhere } from '@/test/mockSession';
 import { renderWithQuery } from '@/test/render';
 import { server } from '@/test/server';
 import { TravelersPage } from './TravelersPage';
@@ -349,5 +349,36 @@ describe('결제 확인의 탑승객 · 투숙객 고르기', () => {
     expect(screen.getByText('성인 2명 · 2명 고름')).toBeInTheDocument();
     // 고른 여행자 중 여권이 없는 사람이 있으면 알린다
     expect(screen.getByText(/여권 정보가 없는 여행자가 있습니다/)).toBeInTheDocument();
+  });
+
+  it('여행자를 입력하는 사이 다른 탭에서 다른 계정으로 로그인하면, 앞 사람이 입력하던 내용을 남기지 않는다', async () => {
+    const user = signInMock();
+    mockDb.createSearch({
+      userId: user.userId,
+      flightSentence: '12월 18일 인천에서 도쿄',
+      staySentence: '',
+      experienceSentence: '',
+      startedAt: Date.now() - 60_000,
+    });
+    const router = createMemoryRouter(
+      [
+        {
+          path: routes.checkout,
+          element: <PayTravelers searchKey={{ searchId: 1, versionNo: 1 }} />,
+        },
+      ],
+      { initialEntries: [routes.checkout] },
+    );
+    renderWithQuery(<RouterProvider router={router} />);
+
+    expect(await screen.findByText('성인 2명 · 0명 고름')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '고르기 · 수정' }));
+    await userEvent.click(await screen.findByRole('button', { name: '여행자 추가' }));
+    await userEvent.type(screen.getByLabelText('영문 성'), 'KIM');
+
+    signInMockElsewhere({ sub: 'other', email: 'other@example.com', name: '다른사람' });
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByDisplayValue('KIM')).toBeNull();
   });
 });
