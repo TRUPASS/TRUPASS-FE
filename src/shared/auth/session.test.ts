@@ -242,6 +242,20 @@ describe('로그인 상태가 끝난 이유', () => {
     expect(order).toEqual(['set tp.auth.end', 'remove tp.auth']);
   });
 
+  it('저장소에 쓰지 못한 로그인은 다시 읽어도 지우지 않는다. 저장소를 쓰게 되면 저장소를 따른다', () => {
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('막힘', 'SecurityError');
+    });
+    session.set(sessionFrom(tokens, USER));
+    expect(session.reload()?.user.userId).toBe(USER.userId);
+    expect(session.ended()).toBeNull();
+    blocked.mockRestore();
+
+    session.set(sessionFrom(tokens, USER));
+    localStorage.removeItem('tp.auth'); // 다른 탭이 로그아웃했다
+    expect(session.reload()).toBeNull();
+  });
+
   it('새로 연 탭(새로고침)은 예전에 끝난 세션을 다시 알리지 않는다', async () => {
     session.set(sessionFrom(tokens, USER));
     session.end('expired');

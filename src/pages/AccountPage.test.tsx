@@ -435,6 +435,21 @@ describe('설정: 회원 탈퇴 (DELETE /users/me)', () => {
     expect(session.get()?.user.userId).toBe(other.userId);
   });
 
+  it('저장소를 쓸 수 없는 브라우저에서도 탈퇴를 마치면 첫 화면으로 가고 로그인 상태를 지운다', async () => {
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('막힘', 'SecurityError');
+    });
+    onTestFinished(() => blocked.mockRestore());
+    const user = member();
+    const router = open();
+
+    await confirmAndWithdraw();
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(routes.landing));
+    expect(mockDb.findUser(user.userId)?.withdrawnAt).toBeTruthy();
+    await waitFor(() => expect(session.get()).toBeNull());
+  });
+
   it('탈퇴 응답을 받는 사이 다른 탭이 다른 계정으로 로그인했으면, storage 이벤트가 오기 전이어도 그 로그인 상태를 지우지 않는다', async () => {
     const user = member();
     let release!: () => void;

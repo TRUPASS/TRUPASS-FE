@@ -125,12 +125,17 @@ function load(): Loaded {
   }
 }
 
+/** 저장소에 쓰지 못해 로그인 상태가 이 탭의 메모리에만 있다 */
+let memoryOnly = false;
+
 function save(next: Session | null) {
   try {
     if (next) localStorage.setItem(KEY, JSON.stringify(next));
     else localStorage.removeItem(KEY);
+    memoryOnly = false;
   } catch {
     // 저장소를 쓸 수 없는 환경(사생활 보호 모드 등): 이 탭에서만 로그인이 유지된다
+    memoryOnly = next !== null;
   }
 }
 
@@ -189,9 +194,13 @@ export const session = {
     }
     return null;
   },
-  /** 저장소에서 다시 읽는다. 다른 탭이 토큰을 바꿨을 수 있을 때 쓴다 */
+  /**
+   * 저장소에서 다시 읽는다. 다른 탭이 토큰을 바꿨을 수 있을 때 쓴다.
+   * 저장소에 쓰지 못한 로그인은 메모리 값이 전부라 그대로 둔다 (비어 있는 저장소를 로그아웃으로 보지 않는다)
+   */
   reload(): Session | null {
     const before = session.get();
+    if (memoryOnly) return before;
     const next = load();
     if (
       next.stored?.refreshToken !== before?.refreshToken ||
