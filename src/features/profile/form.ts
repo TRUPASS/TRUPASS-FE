@@ -11,6 +11,7 @@ import {
   type TermsType,
   type TravelInterest,
 } from '@/shared/api/profile';
+import { TermsChangedError } from './terms';
 
 export const NICK_MIN = 2;
 export const NICK_MAX = 12;
@@ -92,7 +93,8 @@ export const FIELD_ID: Record<ProfileField, string> = {
   'agreements.privacyCollection': 'su-terms-PRIVACY_COLLECTION',
 };
 
-const NO_TERMS: Record<TermsType, boolean> = {
+/** 아무 약관에도 동의하지 않은 상태 */
+export const NO_TERMS: Record<TermsType, boolean> = {
   TERMS_OF_SERVICE: false,
   PRIVACY_COLLECTION: false,
   MARKETING: false,
@@ -201,7 +203,14 @@ export function bodyFromMe(me: Me, terms: Partial<Record<TermsType, boolean>>): 
  * 저장이 거절됐을 때 칸 아래에 보여 줄 말과 폼 위에 보여 줄 말.
  * 칸 오류(COMMON400_1)는 서버 문구를 그 칸 아래에 그대로, 출생 연도가 올해보다 뒤면(USER400_1) 출생 연도 칸 아래에 둔다.
  */
-export function saveFailure(error: unknown): { fields: ProfileErrors; message: string | null } {
+export function saveFailure(error: unknown): {
+  fields: ProfileErrors;
+  message: string | null;
+  termsChanged?: boolean;
+} {
+  if (error instanceof TermsChangedError) {
+    return { fields: { agreements: error.message }, message: null, termsChanged: true };
+  }
   if (error instanceof AccountChangedError || error instanceof ReconsentNeededError) {
     return { fields: {}, message: error.message };
   }

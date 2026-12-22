@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { afterLogin } from '@/features/auth/next';
 import { emptyDraft, saveFailure, toProfileBody, type ProfileDraft } from '@/features/profile/form';
 import { ProfileForm } from '@/features/profile/ProfileForm';
+import { checkShownTerms, termsState } from '@/features/profile/terms';
 import type { TermsType } from '@/shared/api/profile';
 import { useSaveProfile, useTerms } from '@/shared/api/queries/me';
 import { authMode } from '@/shared/auth/mode';
@@ -29,7 +30,8 @@ const sampleDraft = (nickname: string): ProfileDraft => ({
  * 회원 정보 입력 폼. 닉네임 · 출생 연도 · 성별(선택) · 여행 관심사(0~3개) · 약관을 PUT /users/me/profile 로 저장한다.
  * 저장하면 응답(Me, profileCompleted = true)으로 로그인 상태를 바꾸고, 회원 정보 입력 화면이 다음 화면으로 넘긴다
  * (저장을 기다리는 사이 화면을 떠났거나 다른 계정으로 바뀌었으면 넘기지 않는다). 서버가 거절하면 그 칸 아래에 서버 문구를 보여 주고 머문다.
- * 약관 옆에는 지금 판(GET /terms)을 적는다. 약관은 직접 동의하도록 처음에 체크하지 않는다.
+ * 약관 옆에는 지금 판(GET /terms)을 적는다. 약관은 직접 동의하도록 처음에 체크하지 않는다. 판을 받기 전이거나 받지 못했으면 체크할 수 없고,
+ * 저장 직전에 판이 바뀌었으면 보내지 않고 새 판을 보여 준 뒤 다시 동의하게 한다.
  * 로그인 없이 화면만 볼 때(off)는 디자인의 예시 값으로 채우고, 서버 없이 다음 화면으로 넘어간다.
  */
 export function SignupForm({ email, nickname }: SignupFormProps) {
@@ -51,6 +53,8 @@ export function SignupForm({ email, nickname }: SignupFormProps) {
       thisYear={thisYear}
       withTerms
       termsVersion={termsVersion}
+      termsState={offline ? 'ready' : termsState(terms)}
+      onRetryTerms={() => void terms.refetch()}
       submitLabel="가입하고 검색 시작"
       busyLabel="저장하는 중"
       footnote="가입을 마치면 적어 둔 조건으로 바로 검색합니다."
@@ -60,10 +64,15 @@ export function SignupForm({ email, nickname }: SignupFormProps) {
           return null;
         }
         try {
-          await save.mutateAsync(() => toProfileBody(draft));
+          await save.mutateAsync(async () => {
+            await checkShownTerms(terms.data);
+            return toProfileBody(draft);
+          });
           return null;
         } catch (error) {
-          return saveFailure(error);
+          const failed = saveFailure(error);
+          if (failed.termsChanged) await terms.refetch(); // 새 판을 보여 준 뒤 다시 동의를 받는다
+          return failed;
         }
       }}
     />

@@ -6,7 +6,7 @@ import { DesignLayout } from '@/app/layout/DesignLayout';
 import { routes } from '@/app/routes';
 import { SessionSync } from '@/app/SessionSync';
 import { mockDb } from '@/mocks/db';
-import { failure } from '@/mocks/fixtures/auth';
+import { failure, ok } from '@/mocks/fixtures/auth';
 import { session } from '@/shared/auth/session';
 import { prompts } from '@/shared/lib/prompts';
 import { signInMock } from '@/test/mockSession';
@@ -50,12 +50,16 @@ const TRAVELER = { sub: 'traveler', email: 'traveler@example.com', name: '여행
 const box = (name: string) => screen.getByRole<HTMLInputElement>('checkbox', { name });
 const submit = () => userEvent.click(screen.getByRole('button', { name: '가입하고 검색 시작' }));
 
+/** 약관은 지금 판(GET /terms)을 받은 뒤에 체크할 수 있다 */
+const termsReady = () => waitFor(() => expect(box('(필수) Trupass 이용약관')).toBeEnabled());
+
 /** 닉네임 말고 나머지 칸을 채운다: 1994년 · 여성 · 문화 · 예술 + 건축 · 도시 산책 · 필수 약관 */
 async function fillRest() {
   await userEvent.selectOptions(screen.getByLabelText('출생 연도'), '1994');
   await userEvent.click(screen.getByRole('radio', { name: '여성' }));
   await userEvent.click(box('문화 · 예술'));
   await userEvent.click(box('건축 · 도시 산책'));
+  await termsReady();
   await userEvent.click(box('(필수) Trupass 이용약관'));
   await userEvent.click(box('(필수) 개인정보 수집 · 이용'));
 }
@@ -126,6 +130,7 @@ describe('회원 정보 입력 (PUT /users/me/profile)', () => {
     );
     open(routes.signup);
     await screen.findByLabelText('닉네임');
+    await termsReady();
     await userEvent.click(box('약관 전체 동의'));
 
     await submit();
@@ -174,6 +179,73 @@ describe('회원 정보 입력 (PUT /users/me/profile)', () => {
 
     expect(await screen.findByText('출생 연도가 올바르지 않습니다.')).toBeInTheDocument();
     expect(screen.getByLabelText('출생 연도')).toHaveAttribute('aria-invalid', 'true');
+  });
+});
+
+describe('회원 정보 입력의 약관 판 (GET /terms)', () => {
+  /** 보낸 회원 정보 저장 본문 */
+  function recordProfileBodies() {
+    const sent: unknown[] = [];
+    server.use(
+      http.put('*/users/me/profile', async ({ request }) => {
+        sent.push(await request.clone().json());
+      }),
+    );
+    return sent;
+  }
+
+  it('약관 판을 받지 못하면 체크할 수 없고 다시 시도를 둔다', async () => {
+    signInMock(TRAVELER, { profile: false });
+    server.use(
+      http.get('*/terms', () =>
+        HttpResponse.json(failure('COMMON500', '서버 오류입니다.'), { status: 500 }),
+      ),
+    );
+    open(routes.signup);
+
+    expect(
+      await screen.findByText('약관 판을 확인하지 못했습니다. 다시 시도해 주세요.'),
+    ).toBeInTheDocument();
+    expect(box('약관 전체 동의')).toBeDisabled();
+    expect(box('(필수) Trupass 이용약관')).toBeDisabled();
+
+    server.resetHandlers();
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    await termsReady();
+    expect(screen.getAllByText('v1').length).toBe(3);
+  });
+
+  it('저장 직전에 판이 바뀌었으면 보내지 않고, 새 판을 보여 준 뒤 다시 동의하게 한다', async () => {
+    signInMock(TRAVELER, { profile: false });
+    let version = 'v1';
+    server.use(
+      http.get('*/terms', () =>
+        HttpResponse.json(
+          ok([
+            { type: 'TERMS_OF_SERVICE', required: true, version },
+            { type: 'PRIVACY_COLLECTION', required: true, version: 'v1' },
+            { type: 'MARKETING', required: false, version: 'v1' },
+          ]),
+        ),
+      ),
+    );
+    const sent = recordProfileBodies();
+    open(routes.signup);
+    await screen.findByLabelText('닉네임');
+    await fillRest();
+    version = 'v2';
+    await submit();
+
+    expect(await screen.findByText(/약관이 다시 바뀌었습니다/)).toBeInTheDocument();
+    expect(screen.getByText('v2')).toBeInTheDocument();
+    expect(box('(필수) Trupass 이용약관')).not.toBeChecked();
+    expect(screen.getByLabelText('출생 연도')).toHaveValue('1994'); // 다른 칸은 그대로 둔다
+    expect(sent).toEqual([]);
+
+    await userEvent.click(box('약관 전체 동의'));
+    await submit();
+    expect(await screen.findByText('새 검색 화면')).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
   });
 });
 

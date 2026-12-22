@@ -13,6 +13,7 @@ import {
   INTEREST_LABEL,
   MAX_INTERESTS,
   NICK_MAX,
+  NO_TERMS,
   REQUIRED_TERMS,
   TERMS_LABEL,
   TERMS_ORDER,
@@ -22,9 +23,16 @@ import {
   type ProfileDraft,
   type ProfileErrors,
 } from './form';
+import { TermsLoadError } from './TermsLoadError';
+import type { TermsState } from './terms';
 
 /** 저장한 결과. 거절됐으면 칸 아래에 보여 줄 말과 폼 위에 보여 줄 말 */
-export type SaveResult = { fields: ProfileErrors; message: string | null } | null;
+export type SaveResult = {
+  fields: ProfileErrors;
+  message: string | null;
+  /** 화면에 보인 약관이 그사이 바뀌었다: 체크를 풀어 새 판에 다시 동의하게 한다 */
+  termsChanged?: boolean;
+} | null;
 
 interface ProfileFormProps {
   /** 로그인한 Google 계정의 이메일 (고칠 수 없다) */
@@ -37,6 +45,10 @@ interface ProfileFormProps {
   withTerms: boolean;
   /** 약관마다 지금 판 (GET /terms). 받기 전이거나 로그인 없이 볼 때는 비어 있다 */
   termsVersion?: Partial<Record<TermsType, string>>;
+  /** 약관 판을 보여 줄 수 있는가. ready 가 아니면 약관을 체크할 수 없다 */
+  termsState?: TermsState;
+  /** 약관 판을 다시 받는다 (termsState 가 error 일 때) */
+  onRetryTerms?: () => void;
   /** 확인을 통과한 값으로 저장한다. 거절됐으면 그 이유를 돌려준다 */
   onSave: (draft: ProfileDraft) => Promise<SaveResult>;
   submitLabel: string;
@@ -61,6 +73,8 @@ export function ProfileForm({
   thisYear,
   withTerms,
   termsVersion = {},
+  termsState = 'ready',
+  onRetryTerms,
   onSave,
   submitLabel,
   busyLabel,
@@ -118,6 +132,7 @@ export function ProfileForm({
     if (failed) {
       setErrors(failed.fields);
       setMessage(failed.message);
+      if (failed.termsChanged) setDraft((d) => ({ ...d, terms: { ...NO_TERMS } }));
       focus(failed.fields);
     }
   };
@@ -258,7 +273,7 @@ export function ProfileForm({
             <Checkbox
               textClassName="w6"
               checked={TERMS_ORDER.every((t) => draft.terms[t])}
-              disabled={busy}
+              disabled={busy || termsState !== 'ready'}
               onChange={(e) =>
                 setTerms({
                   TERMS_OF_SERVICE: e.target.checked,
@@ -276,7 +291,7 @@ export function ProfileForm({
                   id={`su-terms-${type}`}
                   checked={draft.terms[type]}
                   required={REQUIRED_TERMS.includes(type)}
-                  disabled={busy}
+                  disabled={busy || termsState !== 'ready'}
                   onChange={(e) => setTerms({ [type]: e.target.checked })}
                 >
                   {TERMS_LABEL[type]}
@@ -297,6 +312,7 @@ export function ProfileForm({
                 </div>
               </div>
             ))}
+            {termsState === 'error' && onRetryTerms && <TermsLoadError onRetry={onRetryTerms} />}
             {termsError && (
               <span className="hint bad" role="alert">
                 {termsError}

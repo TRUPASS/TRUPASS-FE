@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useLocation } from 'react-router';
 import { routes } from '@/app/routes';
 import { useLogout } from '@/features/auth/useLogout';
-import { fetchTerms, type Me, type TermsInfo, type TermsType } from '@/shared/api/profile';
+import type { Me, TermsType } from '@/shared/api/profile';
 import { queryKeys } from '@/shared/api/queries/keys';
 import { useMe, useSaveProfile, useTerms } from '@/shared/api/queries/me';
 import { Button } from '@/shared/ui/Button';
@@ -11,17 +11,8 @@ import { Checkbox } from '@/shared/ui/Check';
 import { Modal } from '@/shared/ui/Modal';
 import { Note } from '@/shared/ui/Status';
 import { REQUIRED_TERMS, TERMS_LABEL, bodyFromMe, saveFailure } from './form';
-
-/** 창을 연 뒤 약관이 또 바뀌었다 (다른 필수 약관도 지난 판이 됐거나, 보여 준 판이 다시 올라갔다) */
-class TermsChangedError extends Error {
-  constructor() {
-    super('약관이 다시 바뀌었습니다. 새로 불러온 약관을 확인하고 다시 동의해 주세요.');
-    this.name = 'TermsChangedError';
-  }
-}
-
-const versionIn = (terms: TermsInfo[] | undefined, type: TermsType) =>
-  terms?.find((t) => t.type === type)?.version;
+import { TermsLoadError } from './TermsLoadError';
+import { TermsChangedError, checkShownTerms, termsState, versionIn } from './terms';
 
 /** 재동의 창을 띄우지 않는 화면: 로그인 · 회원 정보 입력(입력 전이면 재동의할 것이 없다) */
 const SKIP: string[] = [routes.login, routes.signup];
@@ -35,12 +26,15 @@ function ReconsentDialog({ me }: { me: Me }) {
   const logout = useLogout();
   const outdatedRequired = REQUIRED_TERMS.filter((t) => me.agreements.outdated.includes(t));
   const marketingOutdated = me.agreements.outdated.includes('MARKETING');
-  const [checked, setChecked] = useState<Partial<Record<TermsType, boolean>>>({});
+  // 체크한 약관과 그때 보인 판. 판이 바뀌면 그 체크는 없던 것이 된다 (앞 판에 한 체크를 새 판의 동의로 쓰지 않는다)
+  const [agreed, setAgreed] = useState<Partial<Record<TermsType, string>>>({});
   const [error, setError] = useState<string | null>(null);
   const version = (type: TermsType) => versionIn(terms.data, type);
-  // 보이는 판이 방금 받은 것일 때만 동의를 받는다 (판을 보여 주지 못한 채 동의한 것으로 적지 않는다)
-  const termsReady = terms.isSuccess && !terms.isFetching;
-  const ready = outdatedRequired.every((t) => checked[t]);
+  const checked = (type: TermsType) => agreed[type] !== undefined && agreed[type] === version(type);
+  // 보이는 판이 방금 받은 것일 때만 체크와 동의를 받는다 (판을 보여 주지 못한 채 동의한 것으로 적지 않는다)
+  const state = termsState(terms);
+  const termsReady = state === 'ready';
+  const ready = outdatedRequired.every(checked);
 
   const agree = async () => {
     if (!termsReady) return;
@@ -56,27 +50,22 @@ function ReconsentDialog({ me }: { me: Me }) {
       await save.mutateAsync(async (latest) => {
         const outdated = latest.agreements.outdated;
         // 창을 연 뒤 다른 필수 약관도 지난 판이 됐다: 보여 주지 않은 약관에 동의한 것으로 적지 않는다
-        if (REQUIRED_TERMS.some((t) => outdated.includes(t) && !checked[t])) {
+        if (REQUIRED_TERMS.some((t) => outdated.includes(t) && !checked(t))) {
           throw new TermsChangedError();
         }
-        // 서버는 저장하는 때의 판으로 동의를 적는다. 화면에 보인 판이 그사이 또 올라갔으면 보내지 않는다
-        // (요청에 판을 실을 수 없어 확인과 저장 사이의 짧은 틈은 남는다: 백엔드에 판을 함께 받도록 요청해 두었다)
-        const now = await fetchTerms();
-        if (now.some((t) => checked[t.type] && t.version !== versionIn(shown, t.type))) {
-          throw new TermsChangedError();
-        }
+        await checkShownTerms(shown); // 화면에 보인 판이 그사이 또 올라갔으면 보내지 않는다
         return bodyFromMe(latest, {
           TERMS_OF_SERVICE: true,
           PRIVACY_COLLECTION: true,
           MARKETING: outdated.includes('MARKETING')
-            ? Boolean(checked.MARKETING)
+            ? checked('MARKETING')
             : latest.agreements.marketing,
         });
       });
     } catch (e) {
       if (e instanceof TermsChangedError) {
         setError(e.message);
-        setChecked({}); // 새 판을 본 뒤 다시 체크하게 한다
+        setAgreed({}); // 새 판을 본 뒤 다시 체크하게 한다
         void client.invalidateQueries({ queryKey: queryKeys.me(me.user.userId) });
         void terms.refetch();
         return;
@@ -89,10 +78,12 @@ function ReconsentDialog({ me }: { me: Me }) {
   const row = (type: TermsType, required: boolean) => (
     <div key={type} className="term">
       <Checkbox
-        checked={checked[type] ?? false}
+        checked={checked(type)}
         required={required}
+        disabled={!termsReady || save.isPending}
         onChange={(e) => {
-          setChecked((c) => ({ ...c, [type]: e.target.checked }));
+          const shown = e.target.checked ? version(type) : undefined;
+          setAgreed((a) => ({ ...a, [type]: shown }));
           setError(null);
         }}
       >
@@ -133,18 +124,7 @@ function ReconsentDialog({ me }: { me: Me }) {
             </p>
           </>
         )}
-        {terms.isError && !terms.isFetching && (
-          <div className="g8" role="alert">
-            <Note tone="y" icon="warning--alt">
-              약관 판을 확인하지 못했습니다. 다시 시도해 주세요.
-            </Note>
-            <div className="row">
-              <Button size="sm" icon="renew" onClick={() => void terms.refetch()}>
-                다시 시도
-              </Button>
-            </div>
-          </div>
-        )}
+        {state === 'error' && <TermsLoadError onRetry={() => void terms.refetch()} />}
         {error && (
           <div role="alert">
             <Note tone="y" icon="warning--alt">
