@@ -1,5 +1,6 @@
 import type { Schemas } from '@/shared/api/client';
 import { seoulDate } from '@/shared/lib/seoulDate';
+import type { MockCheckout } from './fixtures/checkout';
 import type { MockPlaces } from './fixtures/places';
 import { nextAgreements, type MockProfile, type ProfileInput } from './fixtures/profile';
 import type { MockTraveler } from './fixtures/travelers';
@@ -67,6 +68,29 @@ function saveSearches(list: MockSearch[]) {
 }
 
 const allSearches = () => (searches ??= loadSearches());
+
+// 주문도 새로고침해도 이어지도록 sessionStorage 에 둔다 (결제 진행을 이어 볼 때). 여행자 정보는 주문에 들어 있지 않다
+const CHECKOUTS_KEY = 'tp.mock.checkouts';
+let checkouts: MockCheckout[] | null = null;
+
+function loadCheckouts(): MockCheckout[] {
+  try {
+    const raw = sessionStorage.getItem(CHECKOUTS_KEY);
+    return raw ? (JSON.parse(raw) as MockCheckout[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCheckouts(list: MockCheckout[]) {
+  try {
+    sessionStorage.setItem(CHECKOUTS_KEY, JSON.stringify(list));
+  } catch {
+    // 저장소를 쓸 수 없으면 이 탭에서만 기억한다
+  }
+}
+
+const allCheckouts = () => (checkouts ??= loadCheckouts());
 
 /** 등록한 패스키. 공개키는 두지 않는다 (Mock 은 서명을 검증하지 않는다) */
 export interface MockPasskey {
@@ -458,6 +482,29 @@ export const mockDb = {
     saveSearches(list);
     return next;
   },
+  /** 주문을 만든다. 번호는 1부터 차례로 붙는다 */
+  addCheckout(order: Omit<MockCheckout, 'checkoutId'>): MockCheckout {
+    const list = allCheckouts();
+    const added: MockCheckout = { checkoutId: list.length + 1, ...order };
+    list.push(added);
+    saveCheckouts(list);
+    return added;
+  },
+  findCheckout(checkoutId: number): MockCheckout | undefined {
+    return allCheckouts().find((o) => o.checkoutId === checkoutId);
+  },
+  checkoutsOf(userId: number): MockCheckout[] {
+    return allCheckouts().filter((o) => o.userId === userId);
+  },
+  /** 주문을 바꿔 저장한다 (승인한 시각 등) */
+  updateCheckout(checkoutId: number, change: Partial<MockCheckout>): MockCheckout | undefined {
+    const list = allCheckouts();
+    const found = list.find((o) => o.checkoutId === checkoutId);
+    if (!found) return undefined;
+    Object.assign(found, change);
+    saveCheckouts(list);
+    return found;
+  },
   /** 검색 한 버전의 가장 최근 장소 추천 */
   findPlaces(searchId: number, versionNo: number) {
     return places.get(placesKey(searchId, versionNo));
@@ -672,6 +719,7 @@ export function resetMockDb() {
   usedRefreshTokens.clear();
   users = null;
   searches = null;
+  checkouts = null;
   places.clear();
   travelers = [];
   travelerSeq = 0;
@@ -690,6 +738,7 @@ export function resetMockDb() {
     localStorage.removeItem(PAYMENT_METHODS_KEY);
     localStorage.removeItem(MANDATES_KEY);
     sessionStorage.removeItem(SEARCHES_KEY);
+    sessionStorage.removeItem(CHECKOUTS_KEY);
   } catch {
     // 저장소가 없는 환경
   }

@@ -1,0 +1,252 @@
+// Mock 주문(결제). 백엔드(CheckoutDraftService · CheckoutService · CheckoutErrorCode)와 같은 검사 순서 · 문구로 돌려준다.
+// 진행 상태는 승인한 뒤 흐른 시간으로 정한다. 여행자 · 여권 정보는 주문에 저장하지 않는다(초안 응답에만 싣는다).
+import type { Schemas } from '@/shared/api/client';
+import { seoulDate } from '@/shared/lib/seoulDate';
+import type { MockMandate } from '../db';
+import type { MockTraveler } from './travelers';
+
+type Combination = Schemas['Combination'];
+type DraftItem = Schemas['CheckoutDraftItem'];
+type Progress = Schemas['CheckoutProgress'];
+type Step = Schemas['CheckoutProgressStep'];
+
+/**
+ * 주문 목 시나리오 (?mockScenario= 로 고른다. 결제 확인 화면의 주소에 붙이면 초안을 만들 때 정해져 그 주문 내내 쓴다)
+ * - payPriceChanged: 판매자 견적이 검색할 때와 다르다 (priceChanged)
+ * - paySoldOut: 초안을 만들 때 품절 (409 MERCHANT409_1)
+ * - payQuoteShort: 견적이 20초 뒤에 만료된다
+ * - payDeclined: 내 카드 결제가 거절돼 모두 되돌린다 (COMPENSATED · PAYMENT422_1)
+ * - payRolledBack: 마지막 확정이 실패해 모두 되돌린다 (COMPENSATED · MERCHANT409_1)
+ * - payReview: 되돌리기도 실패해 운영자가 확인한다 (NEEDS_MANUAL_REVIEW)
+ */
+export const CHECKOUT_SCENARIOS = [
+  'payPriceChanged',
+  'paySoldOut',
+  'payQuoteShort',
+  'payDeclined',
+  'payRolledBack',
+  'payReview',
+] as const;
+export type CheckoutScenario = (typeof CHECKOUT_SCENARIOS)[number];
+
+export function parseCheckoutScenario(value: string | null): CheckoutScenario | undefined {
+  const v = value?.toLowerCase();
+  return CHECKOUT_SCENARIOS.find((s) => s.toLowerCase() === v);
+}
+
+/** 목 서버에 남는 주문 한 건. 여행자는 남기지 않는다 */
+export interface MockCheckout {
+  checkoutId: number;
+  userId: number;
+  searchId: number;
+  versionNo: number;
+  orderName: string;
+  items: DraftItem[];
+  totalAmount: number;
+  currency: string;
+  mandateId: number;
+  paymentMethodId: number;
+  scenario?: CheckoutScenario;
+  /** 만든 시각 · 승인 마감 · 승인한 시각 (epoch ms) */
+  createdAt: number;
+  expiresAt: number;
+  approvedAt?: number;
+}
+
+export const CHECKOUT_ERRORS = {
+  CHECKOUT400_2: [400, '여행자 수가 검색한 인원과 다릅니다. 인원만큼 여행자를 골라 주세요.'],
+  CHECKOUT400_3: [400, '항공권을 예약하려면 모든 여행자의 여권 정보가 필요합니다.'],
+  CHECKOUT404_1: [404, '주문을 찾을 수 없습니다.'],
+  CHECKOUT409_1: [409, '현재 주문 상태에서 할 수 없는 요청입니다.'],
+  CHECKOUT409_3: [409, '진행 중인 주문이 있습니다. 끝난 뒤 다시 시도해 주세요.'],
+  CHECKOUT409_4: [409, '견적 유효시간이 지났습니다. 주문을 다시 만들어 주세요.'],
+  CHECKOUT409_5: [409, '결제 권한이 바뀌었습니다. 주문을 다시 만들어 주세요.'],
+  MERCHANT409_1: [409, '품절된 상품입니다.'],
+} as const;
+export type CheckoutErrorCode = keyof typeof CHECKOUT_ERRORS;
+
+/** 초안 요청 본문 검사 (백엔드 CheckoutReqDTO.CreateCheckout). 통과하면 null */
+export function checkoutBodyErrors(body: unknown): Record<string, string> | null {
+  const b = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
+  const errors: Record<string, string> = {};
+  for (const field of ['searchId', 'versionNo', 'travelerIds']) {
+    if (b[field] === undefined || b[field] === null) errors[field] = '널이어서는 안됩니다';
+  }
+  if (Array.isArray(b.travelerIds)) {
+    if (b.travelerIds.length < 1 || b.travelerIds.length > 10) {
+      errors.travelerIds = '크기가 1에서 10 사이여야 합니다';
+    } else if (new Set(b.travelerIds).size !== b.travelerIds.length) {
+      errors.travelerIdsDistinct = '같은 여행자를 두 번 넣을 수 없습니다.';
+    }
+  }
+  if (b.personalInfoAgreed !== true) {
+    errors.personalInfoAgreed = '판매자에게 개인정보를 제공하는 데 동의해야 주문할 수 있습니다.';
+  }
+  return Object.keys(errors).length ? errors : null;
+}
+
+const TTL_MS = 10 * 60 * 1000;
+const SHORT_TTL_MS = 20 * 1000;
+/** payPriceChanged 에서 판매자가 올려 부르는 금액 */
+const PRICE_UP = 12_000;
+
+/** 판매자 견적으로 정해진 주문. 추가 선택은 들어가지 않는다 */
+export function quoteOf(c: Combination, scenario: CheckoutScenario | undefined, now: number) {
+  const { flight, stay } = c;
+  const up = scenario === 'payPriceChanged' ? PRICE_UP : 0;
+  const numbers = [flight.outboundFlightNo, flight.inboundFlightNo].filter(Boolean).join(' · ');
+  const items: DraftItem[] = [
+    {
+      merchantId: 'A',
+      category: 'FLIGHT',
+      title: `${flight.airlineName} ${numbers} (${flight.passengerCount}명)`,
+      amount: c.flightAmount + up,
+      searchedAmount: c.flightAmount,
+    },
+    {
+      merchantId: 'B',
+      category: 'STAY',
+      title: `${stay.hotelName} ${stay.nights}박${stay.roomType ? ` · ${stay.roomType}` : ''}`,
+      amount: c.stayAmount,
+      searchedAmount: c.stayAmount,
+    },
+  ];
+  return {
+    orderName: `${flight.airlineName} 항공권 · ${stay.hotelName} ${stay.nights}박`,
+    items,
+    totalAmount: items.reduce((sum, item) => sum + item.amount, 0),
+    currency: c.currency,
+    expiresAt: now + (scenario === 'payQuoteShort' ? SHORT_TTL_MS : TTL_MS),
+  };
+}
+
+/** 결제 권한이 이 금액을 허락하는가 (백엔드 MandateAuthorizationService). 허락하지 않으면 에러 코드 */
+export function mandateRefusal(
+  mandate: MockMandate | undefined,
+  amount: number,
+  usedThisMonth: number,
+) {
+  if (!mandate) return 'MANDATE404_2';
+  const { allowedItems, perPaymentLimit, monthlyLimit } = mandate.document;
+  if (!allowedItems.includes('FLIGHT') || !allowedItems.includes('STAY')) return 'MANDATE422_1';
+  if (amount > perPaymentLimit) return 'MANDATE422_2';
+  if (usedThisMonth + amount > monthlyLimit) return 'MANDATE422_3';
+  return null;
+}
+
+const mask = (number: string) => `${'*'.repeat(Math.max(0, number.length - 4))}${number.slice(-4)}`;
+
+export function draftView(
+  order: MockCheckout,
+  mandate: MockMandate,
+  travelers: MockTraveler[],
+): Schemas['CheckoutDraft'] {
+  return {
+    checkoutId: order.checkoutId,
+    status: 'DRAFT',
+    orderName: order.orderName,
+    items: order.items,
+    totalAmount: order.totalAmount,
+    currency: order.currency,
+    priceChanged: order.items.some((i) => i.amount !== i.searchedAmount),
+    passkeyRequired: mandate.document.approvalMode === 'PASSKEY_EVERY_PAYMENT',
+    expiresAt: new Date(order.expiresAt).toISOString(),
+    card: { cardCompany: mandate.document.cardCompany, cardLast4: mandate.document.cardLast4 },
+    travelers: travelers.map((t) => ({
+      travelerId: t.travelerId,
+      nameKo: t.nameKo,
+      familyName: t.familyName,
+      givenName: t.givenName,
+      passportNumberMasked: t.passport ? mask(t.passport.number) : null,
+    })),
+  };
+}
+
+/** 단계 하나에 걸리는 시간. 화면에서 진행이 보일 만큼, 테스트에서는 짧게 */
+export const STEP_MS = import.meta.env.MODE === 'test' ? 100 : 900;
+
+/** 단계의 순서: 판매자마다 확보 → 내 카드 결제 → 판매자마다 결제 → 판매자마다 확정 */
+const PLAN = [
+  ['HOLD', 'A'],
+  ['HOLD', 'B'],
+  ['COLLECT', 'trupass'],
+  ['PAY', 'A'],
+  ['PAY', 'B'],
+  ['CONFIRM', 'A'],
+  ['CONFIRM', 'B'],
+] as const;
+
+/** 시나리오가 실패하는 단계(몇 번째)와 이유 */
+const FAILS: Partial<Record<CheckoutScenario, { at: number; code: string }>> = {
+  payDeclined: { at: 2, code: 'PAYMENT422_1' },
+  payRolledBack: { at: 6, code: 'MERCHANT409_1' },
+  payReview: { at: 5, code: 'MERCHANT504_1' },
+};
+
+const iso = (ms: number) => new Date(ms).toISOString();
+
+/** 지금의 진행 상태. 판매자를 한 단계씩 진행하고, 실패하면 잠시 되돌린 뒤 끝난다 */
+export function checkoutProgressOf(order: MockCheckout, now: number): Progress {
+  const { checkoutId, totalAmount, currency, approvedAt } = order;
+  const view = (
+    status: Progress['status'],
+    stepOf: (i: number) => Pick<Step, 'status' | 'errorCode'>,
+    failureCode: string | null = null,
+    finishedAt: number | null = null,
+  ): Progress => ({
+    checkoutId,
+    status,
+    totalAmount,
+    currency,
+    failureCode,
+    steps: PLAN.map(([type, merchantId], i) => ({ type, merchantId, ...stepOf(i) })),
+    createdAt: iso(order.createdAt),
+    approvedAt: approvedAt === undefined ? null : iso(approvedAt),
+    finishedAt: finishedAt === null ? null : iso(finishedAt),
+  });
+  if (approvedAt === undefined)
+    return view('DRAFT', () => ({ status: 'PENDING', errorCode: null }));
+
+  const passed = Math.floor((now - approvedAt) / STEP_MS);
+  const fail = order.scenario && FAILS[order.scenario];
+  if (!fail || passed <= fail.at) {
+    const done = passed >= PLAN.length;
+    return view(
+      done ? 'COMPLETED' : 'IN_PROGRESS',
+      (i) => ({ status: i < passed ? 'SUCCEEDED' : 'PENDING', errorCode: null }),
+      null,
+      done ? approvedAt + PLAN.length * STEP_MS : null,
+    );
+  }
+  const undone = passed > fail.at + 2;
+  const review = order.scenario === 'payReview';
+  return view(
+    !undone ? 'COMPENSATING' : review ? 'NEEDS_MANUAL_REVIEW' : 'COMPENSATED',
+    (i) => {
+      if (i === fail.at) return { status: 'FAILED', errorCode: fail.code };
+      if (i > fail.at) return { status: 'PENDING', errorCode: null };
+      if (!undone) return { status: 'SUCCEEDED', errorCode: null };
+      // 운영자 확인: 내 카드 결제를 되돌리지 못했다
+      if (review && PLAN[i]![0] === 'COLLECT') {
+        return { status: 'COMPENSATION_FAILED', errorCode: 'PAYMENT504_1' };
+      }
+      return { status: 'COMPENSATED', errorCode: null };
+    },
+    fail.code,
+    undone ? approvedAt + (fail.at + 3) * STEP_MS : null,
+  );
+}
+
+const RUNNING: readonly Progress['status'][] = ['IN_PROGRESS', 'COMPENSATING'];
+export const checkoutRunning = (order: MockCheckout, now: number) =>
+  RUNNING.includes(checkoutProgressOf(order, now).status);
+
+/** 이번 달(한국 시간)에 쓴 금액. 되돌린 주문은 세지 않는다 */
+export const usedThisMonth = (orders: MockCheckout[], now: number) =>
+  orders
+    .filter((o) => {
+      if (o.approvedAt === undefined) return false;
+      const sameMonth = seoulDate(o.approvedAt).slice(0, 7) === seoulDate(now).slice(0, 7);
+      return sameMonth && checkoutProgressOf(o, now).status !== 'COMPENSATED';
+    })
+    .reduce((sum, o) => sum + o.totalAmount, 0);
