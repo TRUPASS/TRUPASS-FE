@@ -450,35 +450,49 @@ describe('설정: 회원 탈퇴 (DELETE /users/me)', () => {
     await waitFor(() => expect(session.get()).toBeNull());
   });
 
-  it('탈퇴 응답을 받는 사이 다른 탭이 다른 계정으로 로그인했으면, storage 이벤트가 오기 전이어도 그 로그인 상태를 지우지 않는다', async () => {
-    const user = member();
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
-    let asked!: () => void;
-    const started = new Promise<void>((r) => (asked = r));
-    server.use(
-      http.delete('*/users/me', async () => {
-        asked();
-        await gate;
-      }),
-    );
-    const router = open();
+  it.each([
+    ['', false],
+    [' (이 탭의 로그인은 저장소에 쓰지 못한 경우)', true],
+  ])(
+    '탈퇴 응답을 받는 사이 다른 탭이 다른 계정으로 로그인했으면, storage 이벤트가 오기 전이어도 그 로그인 상태를 지우지 않는다%s',
+    async (_, unsaved) => {
+      const blocked = vi.spyOn(Storage.prototype, 'setItem');
+      if (unsaved) {
+        blocked.mockImplementation(() => {
+          throw new DOMException('가득 참', 'QuotaExceededError');
+        });
+      }
+      onTestFinished(() => blocked.mockRestore());
+      const user = member();
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let asked!: () => void;
+      const started = new Promise<void>((r) => (asked = r));
+      server.use(
+        http.delete('*/users/me', async () => {
+          asked();
+          await gate;
+        }),
+      );
+      const router = open();
 
-    await confirmAndWithdraw();
-    await started;
-    const other = signInMockElsewhere(
-      { sub: 'other', email: 'other@example.com', name: '다른사람' },
-      { notify: false },
-    );
-    expect(session.get()?.user.userId).toBe(user.userId); // 이 탭은 아직 모른다
-    release();
+      await confirmAndWithdraw();
+      await started;
+      blocked.mockRestore();
+      const other = signInMockElsewhere(
+        { sub: 'other', email: 'other@example.com', name: '다른사람' },
+        { notify: false },
+      );
+      expect(session.get()?.user.userId).toBe(user.userId); // 이 탭은 아직 모른다
+      release();
 
-    await waitFor(() => expect(session.get()?.user.userId).toBe(other.userId));
-    await delay(100);
-    expect(mockDb.findUser(user.userId)?.withdrawnAt).toBeTruthy();
-    expect(localStorage.getItem('tp.auth')).toContain('other@example.com');
-    expect(router.state.location.pathname).toBe(routes.account);
-  });
+      await waitFor(() => expect(session.get()?.user.userId).toBe(other.userId));
+      await delay(100);
+      expect(mockDb.findUser(user.userId)?.withdrawnAt).toBeTruthy();
+      expect(localStorage.getItem('tp.auth')).toContain('other@example.com');
+      expect(router.state.location.pathname).toBe(routes.account);
+    },
+  );
 
   it('재확인 토큰이 만료됐거나 이미 썼으면(PASSKEY403_3) 재확인부터 다시 하라고 한다', async () => {
     const user = member();

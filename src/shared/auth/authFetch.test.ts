@@ -699,6 +699,25 @@ describe('authFetch (API 클라이언트)', () => {
       expect(calls).toEqual([]);
     });
 
+    it('401 뒤 토큰을 바꾸는 사이 다른 계정으로 바뀌었으면 401 대신 계정이 바뀌었다고 알린다', async () => {
+      const { calls } = backend({ valid: new Set(['access-other']) });
+      signIn();
+      localStorage.setItem('tp.auth', JSON.stringify(otherSession())); // 이 탭은 아직 모른다
+
+      await expect(asUser()).rejects.toBeInstanceOf(AccountChangedError);
+      expect(calls).toEqual(['me access-1']);
+      expect(session.get()?.user.userId).toBe(OTHER.userId);
+    });
+
+    it('401 뒤 토큰을 바꾸지 못했으면(세션이 끝남) 401 을 그대로 돌려준다', async () => {
+      const { calls } = backend({ valid: new Set() });
+      signIn({ refreshToken: 'unknown' });
+
+      expect((await asUser()).response.status).toBe(401);
+      expect(calls).toEqual(['me access-1', 'refresh unknown']);
+      expect(session.get()).toBeNull();
+    });
+
     it('로그아웃했으면 보내지 않는다', async () => {
       const { calls } = backend();
 

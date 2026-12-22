@@ -125,17 +125,28 @@ function load(): Loaded {
   }
 }
 
-/** 저장소에 쓰지 못해 로그인 상태가 이 탭의 메모리에만 있다 */
-let memoryOnly = false;
+/**
+ * 저장소에 쓰지 못해 로그인 상태가 이 탭의 메모리에만 있다. 그때 저장소에 있던 값(raw)을 적어 둔다:
+ * 나중에 읽은 값이 그것과 다르면 다른 탭이 쓴 것이라 저장소를 따른다.
+ */
+let memoryOnly: { raw: string | null } | null = null;
+
+function rawStored(): string | null {
+  try {
+    return localStorage.getItem(KEY);
+  } catch {
+    return null;
+  }
+}
 
 function save(next: Session | null) {
   try {
     if (next) localStorage.setItem(KEY, JSON.stringify(next));
     else localStorage.removeItem(KEY);
-    memoryOnly = false;
+    memoryOnly = null;
   } catch {
     // 저장소를 쓸 수 없는 환경(사생활 보호 모드 등): 이 탭에서만 로그인이 유지된다
-    memoryOnly = next !== null;
+    memoryOnly = next ? { raw: rawStored() } : null;
   }
 }
 
@@ -163,6 +174,7 @@ interface Write {
 function adopt({ stored, expired }: Loaded) {
   const had = cache != null;
   cache = stored;
+  memoryOnly = null; // 이제 저장소에서 읽은 값이다
   if (stored) ended = null;
   else if (expired) ended = 'expired';
   // 다른 탭이 끝냈다: 그 탭이 적어 둔 이유를 따른다. 적힌 것이 없으면 로그아웃으로 본다 (만료 안내를 띄우지 않는다)
@@ -196,11 +208,12 @@ export const session = {
   },
   /**
    * 저장소에서 다시 읽는다. 다른 탭이 토큰을 바꿨을 수 있을 때 쓴다.
-   * 저장소에 쓰지 못한 로그인은 메모리 값이 전부라 그대로 둔다 (비어 있는 저장소를 로그아웃으로 보지 않는다)
+   * 저장소에 쓰지 못한 로그인은 메모리 값이 전부라 그대로 둔다 (비어 있는 저장소를 로그아웃으로 보지 않는다).
+   * 그 뒤 다른 탭이 저장소를 바꿨으면 저장소를 따른다 (다른 탭의 로그인을 이 탭이 지우지 않게 한다)
    */
   reload(): Session | null {
     const before = session.get();
-    if (memoryOnly) return before;
+    if (memoryOnly && rawStored() === memoryOnly.raw) return before;
     const next = load();
     if (
       next.stored?.refreshToken !== before?.refreshToken ||
@@ -222,10 +235,14 @@ export const session = {
     save(next);
     notify();
   },
-  /** 로그인한 사람의 정보만 바꾼다 (로그아웃 상태면 아무것도 하지 않는다) */
+  /**
+   * 로그인한 사람의 정보만 바꾼다 (로그아웃했거나 다른 사람이면 아무것도 하지 않는다).
+   * 토큰은 저장소의 최신 값을 그대로 둔다: 다른 탭이 토큰을 바꾸거나 다시 로그인한 뒤 storage 이벤트가 오기 전이면 메모리 값은 낡았다.
+   * 낡은 토큰을 다시 적으면 다음 재발급에서 이미 쓴 토큰으로 보여 그 사람의 세션이 모두 폐기된다.
+   */
   setUser(user: SessionUser, write: Write = {}) {
-    const current = session.get();
-    if (current) session.set({ ...current, user }, write);
+    const current = session.reload();
+    if (current?.user.userId === user.userId) session.set({ ...current, user }, write);
   },
   /**
    * 지금 사용자의 회원 정보 입력 여부를 이 탭에서 서버로 확인했는가. 저장소에 남아 있던 값(앱을 막 열었을 때)은 낡았을 수 있어 false 다.

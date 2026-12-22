@@ -63,7 +63,14 @@ export async function authFetch(request: Request, startedBy?: number): Promise<R
   if (first.status !== 401 || !current) return first;
 
   const next = mine(await refreshSession(current.refreshToken));
-  if (!next) return first;
+  if (!next) {
+    // 다른 계정으로 바뀌어서 다시 보내지 못한 것이면 그렇게 알린다. 세션이 끝났거나 토큰을 바꾸지 못했으면 401 을 그대로 돌려준다
+    const now = session.reload()?.user.userId;
+    if (startedBy !== undefined && now !== undefined && now !== startedBy) {
+      throw new AccountChangedError();
+    }
+    return first;
+  }
   return send(withToken(again, next.accessToken));
 }
 

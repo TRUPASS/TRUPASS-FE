@@ -29,7 +29,8 @@ export function useApplyMe() {
     async (me: Me) => {
       const key = queryKeys.me(me.user.userId);
       await client.cancelQueries({ queryKey: key });
-      if (session.get()?.user.userId !== me.user.userId) return false;
+      // 저장소를 다시 읽어서 본다: 다른 탭이 다른 계정으로 로그인한 뒤 storage 이벤트가 오기 전일 수 있다
+      if (session.reload()?.user.userId !== me.user.userId) return false;
       client.setQueryData(key, me);
       session.setUser(me.user, { confirmed: true });
       return true;
