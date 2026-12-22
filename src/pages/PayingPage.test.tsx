@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { routes } from '@/app/routes';
 import { mockDb } from '@/mocks/db';
@@ -12,6 +13,7 @@ import { signInMock } from '@/test/mockSession';
 import { openPay } from '@/test/payApp';
 import { newQueryClient } from '@/test/render';
 import { server } from '@/test/server';
+import { tripDetail } from '@/test/trips';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
 
@@ -243,14 +245,70 @@ describe('결제 진행', () => {
 });
 
 describe('결제 완료', () => {
-  it('완료된 주문의 금액과 승인 시각만 보여 준다', async () => {
+  const serveTrip = (answerTrip: () => HttpResponse<string | object | null>) =>
+    server.use(http.get('*/trips/1', answerTrip));
+  const trip = tripDetail({
+    summary: { tripId: 1, orderNo: 'TP-20261222-0001', totalAmount: 812_000 },
+    payment: { totalAmount: 812_000 },
+  });
+
+  it('예약번호 · 항공 · 숙소 · 결제 요약을 내 여행에서 읽어 보여 준다', async () => {
     order(LONG_AGO);
+    serveTrip(() => HttpResponse.json(ok(trip)));
     openPay(COMPLETE);
-    expect(await screen.findByText('결제가 완료되었습니다')).toBeInTheDocument();
-    expect(screen.getByText(formatKrw(812_000))).toBeInTheDocument();
+    const booked = (await screen.findByText('예약번호 MRA-000417')).closest('section')!;
+    expect(within(booked).getByRole('heading', { name: '예약 내역' })).toBeInTheDocument();
+    expect(booked).toHaveTextContent('대한항공 KE 703 / KE 704');
+    expect(booked).toHaveTextContent('01.10 (일) 09:05 인천 → 나리타');
+    expect(booked).toHaveTextContent('우에노 스테이 인');
+    expect(booked).toHaveTextContent('예약번호 MRB-000417');
+    expect(booked).toHaveTextContent(formatKrw(596_400));
+    expect(screen.getByText(/주문번호 TP-20261222-0001/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '결제 요약' }).closest('section')).toHaveTextContent(
+      formatKrw(812_000),
+    );
     expect(screen.getByText('승인 시각')).toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent(/PDF|이메일|메일|영수증/);
+    expect(screen.queryByText('승인 금액')).toBeNull(); // 결제 요약에 있다
+    expect(screen.getByRole('link', { name: '내 여행에서 일정 보기' })).toHaveAttribute(
+      'href',
+      '/trips/1',
+    );
+    expect(document.body).not.toHaveTextContent(/PDF|이메일|메일|영수증|일시불/);
     noSample();
+  });
+
+  it('내 여행만 실패하면 결제 완료는 그대로 알리고 예약 내역 칸에서 다시 시도하게 한다', async () => {
+    order(LONG_AGO);
+    let failing = true;
+    serveTrip(() =>
+      failing
+        ? HttpResponse.json(failure('COMMON404', '요청한 리소스를 찾을 수 없습니다.'), {
+            status: 404,
+          })
+        : HttpResponse.json(ok(trip)),
+    );
+    openPay(COMPLETE);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '결제는 완료되었지만 예약 내역을 불러오지 못했습니다.',
+    );
+    expect(screen.getByText('결제가 완료되었습니다')).toBeInTheDocument();
+    expect(screen.getByText(formatKrw(812_000))).toBeInTheDocument(); // 승인한 금액
+    noSample();
+    failing = false;
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByText(/예약번호 MRA-000417/)).toBeInTheDocument();
+  });
+
+  it('주문이 끝난 것을 보면 받아 둔 내 여행과 이번 달에 쓴 금액을 다시 묻게 한다', async () => {
+    order(LONG_AGO);
+    serveTrip(() => HttpResponse.json(ok(trip)));
+    const client = newQueryClient();
+    client.setQueryData(queryKeys.tripList, { upcoming: [], past: [] });
+    client.setQueryData(queryKeys.myMandate, null);
+    openPay(COMPLETE, client);
+    await screen.findByText('결제가 완료되었습니다');
+    expect(client.getQueryState(queryKeys.tripList)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(queryKeys.myMandate)?.isInvalidated).toBe(true);
   });
 
   it('끝나지 않은 주문이면 진행 화면으로 보낸다', async () => {

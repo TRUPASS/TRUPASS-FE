@@ -1,6 +1,12 @@
 import { Navigate } from 'react-router';
 import { routes } from '@/app/routes';
+import { LoadFailed, Loading } from '@/features/trips/LoadNotice';
+import { TripBookings } from '@/features/trips/TripBookings';
+import { TripPaySummary } from '@/features/trips/TripPaySummary';
+import { tripPath } from '@/features/trips/tripRef';
+import type { CheckoutProgress } from '@/shared/api/checkout';
 import { useCheckout } from '@/shared/api/queries/checkouts';
+import { useTrip } from '@/shared/api/queries/trips';
 import { Button } from '@/shared/ui/Button';
 import { Icon } from '@/shared/ui/Icon';
 import { payPaths } from './checkoutRef';
@@ -11,7 +17,67 @@ import { PayShell } from './PayShell';
 const TAB = '결제 완료';
 
 /**
- * 로그인한 사람의 결제 완료. 주문이 정말 끝났는지(COMPLETED) 확인하고 결제한 금액과 승인 시각을 보여 준다.
+ * 결제가 끝난 주문. 예약번호 · 항공 · 숙소는 내 여행(GET /trips/{id}, 여행 번호 = 주문 번호)에서 읽는다.
+ * 내 여행을 읽지 못해도 결제는 끝난 것이므로 완료는 그대로 알리고, 예약 내역 칸에서만 다시 시도하게 한다.
+ */
+function Paid({ progress }: { progress: CheckoutProgress }) {
+  const { data: trip, isError, isFetching, refetch } = useTrip(progress.checkoutId);
+  return (
+    <PayShell tab={TAB} head="여행 준비가 끝났습니다" current={5}>
+      <div className="two">
+        <div className="two-m">
+          <section className="pnl">
+            <div className="done-h">
+              <Icon name="checkmark--filled" size={28} className="cok" />
+              <div className="g4 grow">
+                <h2 className="t-h2">결제가 완료되었습니다</h2>
+                <p className="t-md c2">
+                  {`항공권과 숙소 예약이 모두 확정되었습니다.${trip ? ` 주문번호 ${trip.summary.orderNo}` : ''}`}
+                </p>
+              </div>
+            </div>
+          </section>
+          {trip ? (
+            <TripBookings trip={trip} />
+          ) : (
+            <section className="pnl">
+              <div className="pnl-h">
+                <h2 className="t-h3">예약 내역</h2>
+              </div>
+              <div className="pnl-b">
+                {isError ? (
+                  <LoadFailed
+                    text="결제는 완료되었지만 예약 내역을 불러오지 못했습니다."
+                    retry={() => void refetch()}
+                    busy={isFetching}
+                  />
+                ) : (
+                  <Loading text="예약 내역을 불러오는 중입니다" />
+                )}
+              </div>
+            </section>
+          )}
+        </div>
+        <aside className="two-r">
+          {trip && <TripPaySummary trip={trip} />}
+          {/* 결제 요약이 있으면 금액은 거기에만 적는다 */}
+          <OrderApproval progress={progress} amount={!trip} />
+          <div className="g8">
+            <Button kind="pri" size="lg" className="fill" to={tripPath(progress.checkoutId)}>
+              내 여행에서 일정 보기
+            </Button>
+            <Button size="lg" className="fill" to={routes.search}>
+              새 검색
+            </Button>
+          </div>
+        </aside>
+      </div>
+    </PayShell>
+  );
+}
+
+/**
+ * 로그인한 사람의 결제 완료. 주문이 정말 끝났는지(COMPLETED) 확인하고 예약 내역 · 결제 요약 · 승인 시각을 보여 준다.
  * 끝나지 않았거나 운영자 확인으로 바뀌었으면 결제 진행 화면으로 보낸다.
  */
 export function CompleteScreen({ checkoutId }: { checkoutId: number | null }) {
@@ -31,29 +97,5 @@ export function CompleteScreen({ checkoutId }: { checkoutId: number | null }) {
       </PayShell>
     );
   }
-  return (
-    <PayShell tab={TAB} head="여행 준비가 끝났습니다" current={5}>
-      <div className="two">
-        <div className="two-m">
-          <section className="pnl">
-            <div className="done-h">
-              <Icon name="checkmark--filled" size={28} className="cok" />
-              <div className="g4 grow">
-                <h2 className="t-h2">결제가 완료되었습니다</h2>
-                <p className="t-md c2">항공권과 숙소 예약이 모두 확정되었습니다.</p>
-              </div>
-            </div>
-          </section>
-        </div>
-        <aside className="two-r">
-          <OrderApproval progress={data} />
-          <div className="g8">
-            <Button kind="pri" size="lg" className="fill" to={routes.search}>
-              새 검색
-            </Button>
-          </div>
-        </aside>
-      </div>
-    </PayShell>
-  );
+  return <Paid progress={data} />;
 }
