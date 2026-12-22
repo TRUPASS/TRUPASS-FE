@@ -505,6 +505,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/trips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 여행 목록
+         * @description 예약이 끝난(주문이 COMPLETED 인) 여행을 다가오는 여행(여행 중 포함, 출발이 빠른 순)과 지난 여행(최근 순)으로 나눠 준다. 없으면 빈 배열이다. 완료된 뒤 결제가 결제사에서 취소된 주문은 status = UNDER_REVIEW 로 남는다. phase 와 daysUntilDeparture 는 한국 날짜로 센다.
+         */
+        get: operations["listTrips"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{tripId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 여행 상세(일정 · 결제 요약)
+         * @description tripId 는 주문 ID(checkoutId)다. 내용은 주문할 때의 값이라 검색에서 조합을 바꿔도 달라지지 않는다. schedule 은 날짜별 일정의 종류만 주고 자세한 값은 flight · stay · places 에서 읽는다. 항공 시각은 공항 현지 시각이다. 체크인 · 체크아웃은 날짜만 준다(시각은 없다). 영수증 · 확정서 문서는 아직 없다.
+         */
+        get: operations["getTrip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/searches": {
         parameters: {
             query?: never;
@@ -1552,6 +1592,201 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["CheckoutProgress"];
+        };
+        /**
+         * @description 여행이 언제인가 (한국 날짜 기준)
+         * @enum {string}
+         */
+        TripPhase: "UPCOMING" | "ONGOING" | "PAST";
+        /**
+         * @description 예약 상태. UNDER_REVIEW 는 예약은 남아 있지만 결제가 결제사에서 취소돼 운영자가 확인 중
+         * @enum {string}
+         */
+        TripStatus: "CONFIRMED" | "UNDER_REVIEW";
+        /**
+         * @description 일정 한 줄의 종류
+         * @enum {string}
+         */
+        TripScheduleType: "OUTBOUND_FLIGHT" | "CHECK_IN" | "FREE" | "CHECK_OUT" | "INBOUND_FLIGHT";
+        /** @description 내 여행 */
+        MyTrips: {
+            upcoming: components["schemas"]["TripSummary"][];
+            past: components["schemas"]["TripSummary"][];
+        };
+        /** @description 여행 한 건 요약 */
+        TripSummary: {
+            /**
+             * Format: int64
+             * @description 여행 ID. 주문 ID(checkoutId)와 같다
+             */
+            tripId: number;
+            /**
+             * @description 주문번호
+             * @example TP-20261110-0417
+             */
+            orderNo: string;
+            /** @example 도쿄 3박 4일 */
+            title: string;
+            status: components["schemas"]["TripStatus"];
+            phase: components["schemas"]["TripPhase"];
+            /**
+             * Format: int64
+             * @description 출발까지 남은 날. 출발일이 오늘이거나 지났으면 0
+             */
+            daysUntilDeparture: number;
+            /**
+             * @description 도착 도시 이름
+             * @example 도쿄
+             */
+            destinationName?: string | null;
+            /**
+             * Format: date
+             * @description 가는 편이 출발하는 날
+             */
+            startDate: string;
+            /**
+             * Format: date
+             * @description 여행이 끝나는 날(오는 편 도착일. 편도면 체크아웃 날)
+             */
+            endDate: string;
+            /** Format: int32 */
+            nights: number;
+            /** Format: int32 */
+            travelerCount: number;
+            airlineName: string;
+            hotelName: string;
+            /** Format: int64 */
+            totalAmount: number;
+            /** @example KRW */
+            currency: string;
+        };
+        /** @description 항공 한 구간 */
+        TripFlightLeg: {
+            /**
+             * @description 편명. 경유면 쉼표로 잇는다
+             * @example KE 703
+             */
+            flightNo?: string | null;
+            /** @example ICN */
+            origin: string;
+            /**
+             * @description 공항 이름. 모르면 null
+             * @example 인천
+             */
+            originName?: string | null;
+            /** @example NRT */
+            destination: string;
+            /** @example 나리타 */
+            destinationName?: string | null;
+            /**
+             * @description 공항 현지 시각. 시간대가 없다
+             * @example 2026-11-10T09:05:00
+             */
+            departingAt: string;
+            /**
+             * @description 공항 현지 시각. 시간대가 없다
+             * @example 2026-11-10T11:30:00
+             */
+            arrivingAt: string;
+            /** Format: int32 */
+            durationMinutes?: number | null;
+            /** Format: int32 */
+            stops: number;
+        };
+        /** @description 항공. 시각은 공항 현지 시각이다 */
+        TripFlight: {
+            airlineName: string;
+            /** @example ECONOMY */
+            cabinClass: string;
+            /** @description 항공 예약번호 */
+            bookingNo?: string | null;
+            outbound: components["schemas"]["TripFlightLeg"];
+            /** @description 오는 편. 편도면 null */
+            inbound?: components["schemas"]["TripFlightLeg"] | null;
+        };
+        /** @description 숙소. 체크인 · 체크아웃 시각은 숙소 공급사가 주지 않아 날짜만 있다 */
+        TripStay: {
+            hotelName: string;
+            roomType?: string | null;
+            address?: string | null;
+            /** Format: double */
+            latitude?: number | null;
+            /** Format: double */
+            longitude?: number | null;
+            breakfastIncluded: boolean;
+            /** Format: date */
+            checkIn: string;
+            /** Format: date */
+            checkOut: string;
+            /** Format: int32 */
+            nights: number;
+            /** @description 숙소 예약번호 */
+            bookingNo?: string | null;
+        };
+        /** @description 하루 일정. 자유 일정은 이어진 날을 하나로 묶는다 */
+        TripDay: {
+            /** Format: date */
+            date: string;
+            /**
+             * Format: date
+             * @description 묶은 마지막 날. 하루면 date 와 같다
+             */
+            endDate: string;
+            items: components["schemas"]["TripScheduleType"][];
+        };
+        /** @description 숙소 주변 추천 장소 */
+        TripPlaces: {
+            /** Format: int64 */
+            searchId: number;
+            /** Format: int32 */
+            versionNo: number;
+            /**
+             * Format: int32
+             * @description 예약한 숙소로 받은 추천 장소 수. 추천을 받지 않았거나 다른 숙소로 받았으면 0
+             */
+            count: number;
+        };
+        /** @description 결제 항목 */
+        TripPaymentItem: {
+            category: components["schemas"]["OfferCategory"];
+            title: string;
+            /** Format: int64 */
+            amount: number;
+        };
+        /** @description 결제 요약 */
+        TripPayment: {
+            /** Format: int64 */
+            totalAmount: number;
+            currency: string;
+            items: components["schemas"]["TripPaymentItem"][];
+            cardCompany: string;
+            cardLast4: string;
+            /**
+             * Format: date-time
+             * @description 결제한 시각
+             */
+            paidAt?: string | null;
+        };
+        /** @description 여행 상세 */
+        TripDetail: {
+            summary: components["schemas"]["TripSummary"];
+            flight: components["schemas"]["TripFlight"];
+            stay: components["schemas"]["TripStay"];
+            schedule: components["schemas"]["TripDay"][];
+            places: components["schemas"]["TripPlaces"];
+            payment: components["schemas"]["TripPayment"];
+        };
+        ApiResponseMyTrips: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["MyTrips"];
+        };
+        ApiResponseTripDetail: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["TripDetail"];
         };
         CreateSearchBody: {
             /**
@@ -3393,6 +3628,66 @@ export interface operations {
                 };
             };
             /** @description CHECKOUT404_1(없거나 남의 주문) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listTrips: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 내 여행 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMyTrips"];
+                };
+            };
+            /** @description 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 여행 상세 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTripDetail"];
+                };
+            };
+            /** @description TRIP404_1(없거나 남의 여행이거나 예약이 끝나지 않은 주문) · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;

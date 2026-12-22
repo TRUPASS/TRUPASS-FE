@@ -117,7 +117,11 @@ export function useSearchVersion(
 }
 
 /** 결과 화면의 [선택한 조합]과 아래 고정 바. 검색이 끝나기 전이면 404(COMBINATION404_1)다 */
-export function useCombination(searchId: number, versionNo: number) {
+export function useCombination(
+  searchId: number,
+  versionNo: number,
+  { staleTime }: { staleTime?: number } = {},
+) {
   return useQuery({
     queryKey: queryKeys.combination(searchId, versionNo),
     queryFn: async () =>
@@ -128,6 +132,7 @@ export function useCombination(searchId: number, versionNo: number) {
         ),
       ),
     retry: retryOnce,
+    ...(staleTime !== undefined && { staleTime }),
   });
 }
 

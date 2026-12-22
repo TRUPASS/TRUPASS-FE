@@ -1,5 +1,5 @@
 // 주문(결제). 초안은 다시 조회할 수 없어 받은 값을 쿼리 캐시(메모리)에만 둔다. 새로고침하면 사라지고, 로그아웃하면 clearOnSignOut 이 지운다.
-import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
+import { skipToken, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { session } from '@/shared/auth/session';
 import {
@@ -40,6 +40,18 @@ export function checkoutPollInterval(
 }
 
 /**
+ * 주문이 끝난 것(완료 · 되돌림 · 운영자 확인)을 처음 보면 이번 달에 쓴 금액과 내 여행을 다시 읽게 한다.
+ * 받아 둔 상태와 견주므로 새 상태를 캐시에 넣기 전에 부른다.
+ */
+function refreshWhenEnded(client: QueryClient, progress: CheckoutProgress) {
+  if (checkoutRunning(progress.status) || progress.status === 'DRAFT') return;
+  const known = client.getQueryData<CheckoutProgress>(queryKeys.checkout(progress.checkoutId));
+  if (known?.status === progress.status) return;
+  void client.invalidateQueries({ queryKey: queryKeys.myMandate });
+  void client.invalidateQueries({ queryKey: queryKeys.trips });
+}
+
+/**
  * 주문의 진행 상태. 진행 중이면 끝날 때까지 다시 읽는다. checkoutId 가 null 이면 조회하지 않는다.
  * 조회가 실패해도 결제가 실패한 것이 아니므로, 이미 받은 상태는 그대로 두고 계속 읽는다.
  */
@@ -49,10 +61,7 @@ export function useCheckout(checkoutId: number | null) {
     queryKey: queryKeys.checkout(checkoutId ?? 0),
     queryFn: async () => {
       const progress = await getCheckout(checkoutId!);
-      // 결제가 끝나면(완료 · 되돌림) 이번 달에 쓴 금액이 바뀐다
-      if (!checkoutRunning(progress.status) && progress.status !== 'DRAFT') {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.myMandate });
-      }
+      refreshWhenEnded(queryClient, progress);
       return progress;
     },
     enabled: checkoutId !== null,
@@ -92,6 +101,7 @@ export function useKeepCheckout() {
     progress: useCallback(
       (owner: number | undefined, progress: CheckoutProgress) => {
         if (!mine(owner)) return false;
+        refreshWhenEnded(queryClient, progress);
         queryClient.setQueryData(queryKeys.checkout(progress.checkoutId), progress);
         return true;
       },

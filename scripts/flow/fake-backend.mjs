@@ -296,6 +296,93 @@ function combinationOf(search) {
   };
 }
 
+/** 주문할 때 복사해 두는 여행 내용 */
+function tripOf(c) {
+  const flight = offerFlights().find((f) => f.flightOfferId === c.flight.flightOfferId);
+  const stay = flight.stays.find((s) => s.stayOfferId === c.stay.stayOfferId);
+  const names = { PUS: '김해', KIX: '간사이' };
+  const leg = (l) => ({
+    flightNo: l.flightNo,
+    origin: l.origin,
+    originName: names[l.origin] ?? null,
+    destination: l.destination,
+    destinationName: names[l.destination] ?? null,
+    departingAt: l.departingAt,
+    arrivingAt: l.arrivingAt,
+    durationMinutes: l.durationMinutes ?? null,
+    stops: l.stops,
+  });
+  return {
+    flight: {
+      airlineName: flight.airlineName,
+      cabinClass: flight.cabinClass,
+      bookingNo: 'MRA-000001',
+      outbound: leg(flight.outbound),
+      inbound: leg(flight.inbound),
+    },
+    stay: {
+      hotelName: stay.hotelName,
+      roomType: stay.roomType,
+      address: stay.address,
+      latitude: null,
+      longitude: null,
+      breakfastIncluded: stay.breakfastIncluded,
+      checkIn: stay.checkIn,
+      checkOut: stay.checkOut,
+      nights: stay.nights,
+      bookingNo: 'MRB-000001',
+    },
+    items: [
+      { category: 'FLIGHT', title: `${flight.airlineName} 항공권`, amount: c.flightAmount },
+      { category: 'STAY', title: `${stay.hotelName} ${stay.nights}박`, amount: c.stayAmount },
+    ],
+  };
+}
+
+/** 예약이 끝난 주문의 여행 상세 */
+function tripDetail(order, now) {
+  const { flight, stay, items } = order.trip;
+  const startDate = flight.outbound.departingAt.slice(0, 10);
+  const endDate = flight.inbound.arrivingAt.slice(0, 10);
+  const days = (from, to) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
+  const paidOn = seoulDate(order.approvedAt).replaceAll('-', '');
+  return {
+    summary: {
+      tripId: order.checkoutId,
+      orderNo: `TP-${paidOn}-${String(order.checkoutId).padStart(4, '0')}`,
+      title: `오사카 ${stay.nights}박 ${days(startDate, endDate) + 1}일`,
+      status: 'CONFIRMED',
+      phase: 'UPCOMING',
+      daysUntilDeparture: Math.max(0, days(seoulDate(now), startDate)),
+      destinationName: '오사카',
+      startDate,
+      endDate,
+      nights: stay.nights,
+      travelerCount: 2,
+      airlineName: flight.airlineName,
+      hotelName: stay.hotelName,
+      totalAmount: order.totalAmount,
+      currency: 'KRW',
+    },
+    flight,
+    stay,
+    schedule: [
+      { date: startDate, endDate: startDate, items: ['OUTBOUND_FLIGHT', 'CHECK_IN'] },
+      { date: '2027-01-10', endDate: '2027-01-10', items: ['FREE'] },
+      { date: endDate, endDate, items: ['CHECK_OUT', 'INBOUND_FLIGHT'] },
+    ],
+    places: { searchId: order.searchId, versionNo: order.versionNo, count: 0 },
+    payment: {
+      totalAmount: order.totalAmount,
+      currency: 'KRW',
+      items,
+      cardCompany: CARD.cardCompany,
+      cardLast4: CARD.cardLast4,
+      paidAt: iso(order.approvedAt),
+    },
+  };
+}
+
 /** now: 지금 시각(ms)을 주는 함수. 결제 권한의 유효기간과 만료를 이 시계로 정한다 */
 export function createFakeBackend({ now = Date.now } = {}) {
   const users = new Map(); // 계정 이름 → 사용자
@@ -552,6 +639,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
         if (path === '/searches' || path.startsWith('/searches/')) return searchRoute();
         if (path.startsWith('/step-up/')) return stepUpRoute();
         if (path === '/checkouts' || path.startsWith('/checkouts/')) return checkoutRoute();
+        if (path === '/trips' || path.startsWith('/trips/')) return tripRoute();
         // 권한 증명서(등록한 권한에 서명한 원문을 더해 준다)와 폐기. 없거나 남의 권한이면 MANDATE404_1
         if (['GET', 'DELETE'].includes(req.method()) && /^\/mandates\/\d+$/.test(path)) {
           const userId = access.get(bearer);
@@ -653,6 +741,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
           versionNo,
           mandateId: mandate.mandateId,
           totalAmount: c.totalAmount,
+          trip: tripOf(c),
           createdAt: at,
           expiresAt: at + 600_000,
         };
@@ -724,6 +813,25 @@ export function createFakeBackend({ now = Date.now } = {}) {
         return ok(checkoutProgress(order, at));
       }
       return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
+    }
+
+    // 내 여행: 예약이 끝난 주문만 나온다. 여행 번호는 주문 번호와 같다. 없는 여행 · 남의 여행은 TRIP404_1
+    function tripRoute() {
+      const userId = access.get(bearer);
+      if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
+      if (req.method() !== 'GET') {
+        return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
+      }
+      const at = now();
+      const booked = [...orders.values()].filter(
+        (o) => o.userId === userId && checkoutProgress(o, at).status === 'COMPLETED',
+      );
+      // 검색 결과의 출발일(2027-01-09)은 늘 앞날이라 지난 여행은 없다
+      if (path === '/trips') {
+        return ok({ upcoming: booked.map((o) => tripDetail(o, at).summary), past: [] });
+      }
+      const order = booked.find((o) => `/trips/${o.checkoutId}` === path);
+      return order ? ok(tripDetail(order, at)) : fail(404, 'TRIP404_1', '여행을 찾을 수 없습니다.');
     }
 
     // 검색: 로그인이 필요하다. 남의 검색 · 없는 버전은 404

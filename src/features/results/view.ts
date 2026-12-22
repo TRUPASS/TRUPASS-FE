@@ -199,7 +199,7 @@ export function listOf<T>(value: readonly T[] | null | undefined): T[] {
 }
 
 /** "2026-12-18T09:10:00" → { date: "2026-12-18", time: "09:10" } (공항 현지 시각을 그대로 읽는다) */
-function splitLocal(value: string): { date: string; time: string } {
+export function splitLocal(value: string): { date: string; time: string } {
   const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(value);
   return m ? { date: m[1]!, time: m[2]! } : { date: value, time: '' };
 }

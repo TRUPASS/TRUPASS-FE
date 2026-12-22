@@ -8,9 +8,12 @@ import { Kv } from '@/shared/ui/Status';
 export function OrderApproval({
   progress,
   draft,
+  amount = true,
 }: {
   progress: CheckoutProgress;
   draft?: CheckoutDraft | null;
+  /** 승인 금액을 함께 적는가 */
+  amount?: boolean;
 }) {
   const approvedAt = stampText(progress.approvedAt);
   return (
@@ -19,11 +22,13 @@ export function OrderApproval({
         <h2 className="t-h3">승인 기록</h2>
       </div>
       <div className="pnl-b pnl-kv">
-        <Kv k="승인 금액" line={false}>
-          <span className="num w5">{formatMoney(progress.totalAmount, progress.currency)}</span>
-        </Kv>
+        {amount && (
+          <Kv k="승인 금액" line={false}>
+            <span className="num w5">{formatMoney(progress.totalAmount, progress.currency)}</span>
+          </Kv>
+        )}
         {approvedAt && (
-          <Kv k="승인 시각">
+          <Kv k="승인 시각" line={amount}>
             <span className="num">{approvedAt}</span>
           </Kv>
         )}

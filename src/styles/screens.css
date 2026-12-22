@@ -2511,6 +2511,16 @@ body[data-stage='done'] .dots.live {
   align-items: flex-end;
   gap: 4px;
 }
+.trip-row {
+  display: flex;
+  color: inherit;
+}
+.trip-row > .ic {
+  align-self: center;
+}
+.trip-row:hover {
+  background: var(--surface-sub);
+}
 .pax {
   flex-direction: row;
   align-items: center;
@@ -2591,7 +2601,11 @@ body[data-stage='done'] .dots.live {
 }
 .tl-c {
   flex: none;
+  /* 판매자의 예약번호는 길 수 있다. 설명을 밀어내지 않게 꺾는다 */
+  max-width: 200px;
   line-height: 24px;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 .doc.first {
   border-top: 0;
@@ -2870,6 +2884,13 @@ body[data-stage='done'] .dots.live {
     justify-content: space-between;
     padding-left: 34px;
   }
+  /* 여행 줄: 왼쪽 아이콘이 없으므로 금액을 글과 나란히 맞추고, 화살표는 둘 자리가 없어 뺀다 */
+  .trip-row .pr {
+    padding-left: 0;
+  }
+  .trip-row > .ic {
+    display: none;
+  }
   .vt thead {
     display: none;
   }
@@ -2948,6 +2969,10 @@ body[data-stage='done'] .dots.live {
   .tl-x {
     order: 2;
     flex: 1 1 100%;
+  }
+  .tl-c {
+    max-width: 100%;
+    text-align: left;
   }
   .acts {
     flex-direction: column;

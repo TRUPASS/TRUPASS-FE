@@ -23,6 +23,17 @@ const PAY_SCREENS: string[] = [routes.checkout, routes.paying, routes.complete, 
 
 const trimSlash = (pathname: string) => pathname.replace(/\/+$/, '') || '/';
 
+/** 화면을 견줄 때 쓰는 경로. 라우터는 경로를 디코드해 대소문자 구분 없이 맞추고, 풀 수 없으면 그대로 견준다 */
+function screenPath(pathname: string): string {
+  let path = pathname;
+  try {
+    path = decodeURIComponent(pathname);
+  } catch {
+    // 풀 수 없는 경로
+  }
+  return trimSlash(path).toLowerCase();
+}
+
 /**
  * 돌아갈 경로로 써도 되는 값이면 경로(pathname + search)를 돌려주고, 아니면 null.
  * 앱 안의 경로만 받는다: '/' 로 시작하고, 다른 사이트로 읽힐 수 있는 모양('//' · '/\' · 스킴 · 제어 문자)이 아니며,
@@ -66,9 +77,10 @@ export function loginPathFrom(from: string): string {
  */
 export function needsLogin(pathname: string, search: string): boolean {
   if (!searchApiOn) return false;
-  const path = trimSlash(pathname);
+  const path = screenPath(pathname);
   return (
     PAY_SCREENS.includes(path) ||
+    path.startsWith(`${routes.trips}/`) ||
     (SIGNED_IN_SCREENS.includes(path) && readSearchKey(new URLSearchParams(search)) !== null)
   );
 }
@@ -78,14 +90,7 @@ export function needsLogin(pathname: string, search: string): boolean {
  * 검색 · 결제 · 내 여행 · 계정 화면은 보낸다. 랜딩 · 로그인 · 회원 정보 입력 · 디자인 기준은 그대로 둔다.
  */
 export function needsProfileFirst(pathname: string): boolean {
-  let path: string;
-  try {
-    // 라우터는 경로를 디코드해 대소문자 구분 없이 맞춘다
-    path = trimSlash(decodeURIComponent(pathname)).toLowerCase();
-  } catch {
-    return true;
-  }
-  return !BEFORE_PROFILE.includes(path);
+  return !BEFORE_PROFILE.includes(screenPath(pathname));
 }
 
 /** 질문 작성을 마치고 들어온 경로에만 검색을 이어 간다. 저장된 문장만으로 판단하지 않는다. */

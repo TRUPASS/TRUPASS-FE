@@ -6,6 +6,8 @@ import type { MockSearch } from '@/mocks/fixtures/search';
 import { CheckoutPage } from '@/pages/CheckoutPage';
 import { CompletePage } from '@/pages/CompletePage';
 import { PayingPage } from '@/pages/PayingPage';
+import { TripPage } from '@/pages/TripPage';
+import { TripsPage } from '@/pages/TripsPage';
 import { signInMock } from './mockSession';
 import { newQueryClient, renderWithQuery } from './render';
 
@@ -80,7 +82,7 @@ export function readyToPay({
   return { user, travelers, sign };
 }
 
-/** 결제 화면(확인 · 진행 · 완료)을 앱처럼 로그인 관문 안에 그린다 */
+/** 결제 화면(확인 · 진행 · 완료)과 내 여행을 앱처럼 로그인 관문 안에 그린다 */
 export function openPay(path: string, client = newQueryClient()) {
   const gated = (element: React.ReactNode) => <RequireSession>{element}</RequireSession>;
   const router = createMemoryRouter(
@@ -88,6 +90,8 @@ export function openPay(path: string, client = newQueryClient()) {
       { path: routes.checkout, element: gated(<CheckoutPage />) },
       { path: routes.paying, element: gated(<PayingPage />) },
       { path: routes.complete, element: gated(<CompletePage />) },
+      { path: routes.trips, element: gated(<TripsPage />) },
+      { path: routes.trip, element: gated(<TripPage />) },
       { path: routes.mandate, element: <p>결제 권한 화면</p> },
       { path: routes.results, element: <p>검색 결과 화면</p> },
       { path: routes.login, element: <p>로그인 화면</p> },

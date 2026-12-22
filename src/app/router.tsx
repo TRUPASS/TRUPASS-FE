@@ -20,6 +20,7 @@ import { SearchPage } from '@/pages/SearchPage';
 import { SignupPage } from '@/pages/SignupPage';
 import { StyleGuidePage } from '@/pages/StyleGuidePage';
 import { TravelersPage } from '@/pages/TravelersPage';
+import { TripPage } from '@/pages/TripPage';
 import { TripsPage } from '@/pages/TripsPage';
 import { DesignLayout } from './layout/DesignLayout';
 import { forgetScrollOnFreshVisit } from './layout/scrollMemory';
@@ -82,6 +83,14 @@ export const router = createBrowserRouter([
         element: (
           <RequireSession>
             <TripsPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.trip,
+        element: (
+          <RequireSession>
+            <TripPage />
           </RequireSession>
         ),
       },
