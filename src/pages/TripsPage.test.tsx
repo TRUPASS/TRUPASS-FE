@@ -30,7 +30,20 @@ function serve(upcoming: TripDetail[], past: TripDetail[] = []) {
         : HttpResponse.json(failure('TRIP404_1', '여행을 찾을 수 없습니다.'), { status: 404 });
     }),
   );
+  pickedStay(upcoming[0]?.stay.hotelName ?? '');
 }
+/** 검색에서 지금 고른 숙소 */
+const pickedStay = (hotelName: string) =>
+  server.use(
+    http.get('*/searches/5/versions/2/combination', () =>
+      HttpResponse.json(ok({ stay: { hotelName } })),
+    ),
+  );
+const noTrip = () =>
+  server.use(
+    http.get('*/trips/7', () => HttpResponse.json(failure('COMMON404', '없음'), { status: 404 })),
+  );
+const MINUTE_AGO = { updatedAt: Date.now() - 60_000 };
 const schedule = () => screen.findByRole('list', { name: '날짜별 일정' });
 /** 일정의 날짜별 칸. 그 안의 일정 한 줄도 목록이라 바로 아래 칸만 센다 */
 const dayList = async () => [...(await schedule()).children] as HTMLElement[];
@@ -134,7 +147,9 @@ describe('내 여행', () => {
     serve([short]);
     openPay(routes.trips);
     const days = await dayList();
-    expect(within(days[0]!).getByRole('link', { name: '추천 장소 9곳 보기' })).toBeInTheDocument();
+    expect(
+      await within(days[0]!).findByRole('link', { name: '추천 장소 9곳 보기' }),
+    ).toBeInTheDocument();
   });
 
   it('추천 장소가 있으면 몇 곳인지 적고, 0곳이면 찾으러 가게 한다', async () => {
@@ -150,6 +165,26 @@ describe('내 여행', () => {
       'href',
       '/places?searchId=5&versionNo=2',
     );
+  });
+
+  it('예약한 뒤 검색에서 다른 숙소로 바꿨으면 그 숙소의 추천 장소로 보내지 않는다', async () => {
+    serve([tripDetail()]);
+    pickedStay('신주쿠 그랜드 호텔');
+    openPay(routes.trips);
+    expect(await screen.findByText(/다른 숙소로 바꿔/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /추천 장소/ })).toBeNull();
+  });
+
+  it('지금 고른 숙소를 확인하지 못했으면 추천 장소로 보내지 않고 그렇게 알린다', async () => {
+    serve([tripDetail()]);
+    server.use(
+      http.get('*/searches/5/versions/2/combination', () =>
+        HttpResponse.json(failure('SEARCH404_1', '없음'), { status: 404 }),
+      ),
+    );
+    openPay(routes.trips);
+    expect(await screen.findByText('추천 장소를 확인하지 못했습니다')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /추천 장소/ })).toBeNull();
   });
 
   it('결제가 취소돼 확인 중이면 예약 확정이라고 적지 않고 그렇게 알린다', async () => {
@@ -235,7 +270,7 @@ describe('내 여행', () => {
     expect(await schedule()).toBeInTheDocument();
   });
 
-  it('목록과 상세의 상태가 다르면 나중에 받은 쪽을 따른다', async () => {
+  it('목록과 상세 가운데 한쪽이라도 확인 중이면 확인 중으로 본다', async () => {
     const review = tripDetail({ summary: { status: 'UNDER_REVIEW' } });
     // 목록을 받은 뒤 결제가 취소됐다
     serve([tripDetail()]);
@@ -255,6 +290,31 @@ describe('내 여행', () => {
     openPay(routes.trips, client);
     expect(await screen.findByText('확인 중')).toBeInTheDocument();
     expect(screen.queryByText('예약 확정')).toBeNull();
+  });
+
+  it('취소 전에 만든 상세가 늦게 도착해도 목록의 확인 중을 확정으로 덮지 않는다', async () => {
+    serve([tripDetail({ summary: { status: 'UNDER_REVIEW' } })]);
+    // 목록을 받은 뒤에야 상세를 묻는다: 상세가 늘 나중에 도착한다
+    server.use(http.get('*/trips/7', () => HttpResponse.json(ok(tripDetail()))));
+    openPay(routes.trips);
+    expect(await schedule()).toBeInTheDocument();
+    expect(screen.getByText('확인 중')).toBeInTheDocument();
+    expect(screen.queryByText('예약 확정')).toBeNull();
+  });
+
+  it('한 줄로 요약한 여행도 상세에서 확인 중으로 받았으면 그렇게 적는다', async () => {
+    const second = { tripId: 8, title: '오사카 2박 3일' };
+    serve([tripDetail(), tripDetail({ summary: second })]);
+    const client = newQueryClient();
+    client.setQueryData(
+      queryKeys.trip(8),
+      tripDetail({ summary: { ...second, status: 'UNDER_REVIEW' } }),
+      MINUTE_AGO,
+    );
+    openPay(routes.trips, client);
+    expect(await screen.findByRole('link', { name: /오사카 2박 3일/ })).toHaveTextContent(
+      '확인 중',
+    );
   });
 
   it('금액을 읽을 수 없는 여행이 섞여 있으면 빠뜨리지 않고 불러오지 못했다고 알린다', async () => {
@@ -293,6 +353,21 @@ describe('여행 한 건 (/trips/:tripId)', () => {
     failing = false;
     await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
     expect(await schedule()).toBeInTheDocument();
+  });
+
+  it('목록에서 확인 중으로 받은 여행은 옛 상세가 확정이어도 확인 중으로 적는다', async () => {
+    serve([]);
+    noTrip();
+    const client = newQueryClient();
+    client.setQueryData(queryKeys.trip(7), tripDetail(), MINUTE_AGO);
+    client.setQueryData(queryKeys.tripList, {
+      upcoming: [tripDetail({ summary: { status: 'UNDER_REVIEW' } }).summary],
+      past: [],
+    });
+    openPay('/trips/7', client);
+    expect(await screen.findByRole('alert')).toHaveTextContent('최신 내용을 불러오지 못해');
+    expect(screen.getByText('확인 중')).toBeInTheDocument();
+    expect(screen.queryByText('예약 확정')).toBeNull();
   });
 
   it('로그인하지 않았으면 이 여행을 돌아올 곳으로 붙여 로그인으로 보낸다', async () => {

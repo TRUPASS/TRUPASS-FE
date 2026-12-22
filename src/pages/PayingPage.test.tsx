@@ -292,11 +292,32 @@ describe('결제 완료', () => {
       '결제는 완료되었지만 예약 내역을 불러오지 못했습니다.',
     );
     expect(screen.getByText('결제가 완료되었습니다')).toBeInTheDocument();
+    expect(screen.queryByText(/모두 확정되었습니다/)).toBeNull(); // 확인하지 못했다
     expect(screen.getByText(formatKrw(812_000))).toBeInTheDocument(); // 승인한 금액
     noSample();
     failing = false;
     await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
     expect(await screen.findByText(/예약번호 MRA-000417/)).toBeInTheDocument();
+  });
+
+  it('받아 둔 내역이 있는데 다시 읽지 못하면 옛 내역이라고 알리고 다시 시도하게 한다', async () => {
+    order(LONG_AGO);
+    let failing = true;
+    serveTrip(() =>
+      failing
+        ? HttpResponse.json(failure('COMMON404', '없음'), { status: 404 })
+        : HttpResponse.json(ok(trip)),
+    );
+    const client = newQueryClient();
+    client.setQueryData(queryKeys.trip(1), trip, { updatedAt: Date.now() - 60_000 });
+    openPay(COMPLETE, client);
+    expect(await screen.findByRole('alert')).toHaveTextContent('앞서 받은 내역을 보여 줍니다.');
+    expect(screen.getByText('예약번호 MRA-000417')).toBeInTheDocument();
+    expect(screen.queryByText(/모두 확정되었습니다/)).toBeNull();
+    failing = false;
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByText(/모두 확정되었습니다/)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('내 여행이 확인 중이라고 답하면 확정됐다고 쓰지 않고 그 여행으로 보낸다', async () => {

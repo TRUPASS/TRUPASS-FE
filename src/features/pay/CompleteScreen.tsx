@@ -6,7 +6,7 @@ import { TripPaySummary } from '@/features/trips/TripPaySummary';
 import { tripPath } from '@/features/trips/tripRef';
 import type { CheckoutProgress } from '@/shared/api/checkout';
 import { useCheckout } from '@/shared/api/queries/checkouts';
-import { useTrip } from '@/shared/api/queries/trips';
+import { useTrip, useTripSummary } from '@/shared/api/queries/trips';
 import { Button } from '@/shared/ui/Button';
 import { Icon } from '@/shared/ui/Icon';
 import { payPaths } from './checkoutRef';
@@ -22,10 +22,17 @@ const TAB = '결제 완료';
  */
 function Paid({ progress }: { progress: CheckoutProgress }) {
   const { data: trip, isError, isFetching, refetch } = useTrip(progress.checkoutId);
+  const summary = useTripSummary(progress.checkoutId);
   // 주문을 확인한 뒤 결제가 결제사에서 취소됐다. 확정됐다고 쓰지 않고, 확인 중이라고 알리는 그 여행으로 보낸다
-  if (trip?.summary.status === 'UNDER_REVIEW') {
+  if (summary?.status === 'UNDER_REVIEW') {
     return <Navigate to={tripPath(progress.checkoutId)} replace />;
   }
+  // 확정됐다는 말은 내 여행이 그렇게 답했을 때만 한다. 주문이 끝난 뒤에도 결제가 취소될 수 있다
+  const booked = isError
+    ? '지금 예약 상태는 확인하지 못했습니다.'
+    : trip
+      ? '항공권과 숙소 예약이 모두 확정되었습니다.'
+      : '예약 상태를 확인하고 있습니다.';
   return (
     <PayShell tab={TAB} head="여행 준비가 끝났습니다" current={5}>
       <div className="two">
@@ -36,11 +43,18 @@ function Paid({ progress }: { progress: CheckoutProgress }) {
               <div className="g4 grow">
                 <h2 className="t-h2">결제가 완료되었습니다</h2>
                 <p className="t-md c2">
-                  {`항공권과 숙소 예약이 모두 확정되었습니다.${trip ? ` 주문번호 ${trip.summary.orderNo}` : ''}`}
+                  {trip ? `${booked} 주문번호 ${trip.summary.orderNo}` : booked}
                 </p>
               </div>
             </div>
           </section>
+          {trip && isError && (
+            <LoadFailed
+              text="최신 예약 내역을 불러오지 못해 앞서 받은 내역을 보여 줍니다."
+              retry={() => void refetch()}
+              busy={isFetching}
+            />
+          )}
           {trip ? (
             <TripBookings trip={trip} />
           ) : (

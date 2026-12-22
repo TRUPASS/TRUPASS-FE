@@ -59,16 +59,14 @@ function Columns({ trip, children }: { trip: TripDetail | undefined; children: R
 }
 
 /** 여행이 있을 때: 첫 번째 다가오는 여행은 일정까지, 나머지는 한 줄씩 */
-function Trips({ upcoming, past, receivedAt }: MyTrips & { receivedAt: number }) {
+function Trips({ upcoming, past }: MyTrips) {
   const [first, ...rest] = upcoming;
   const query = useTrip(first?.tripId ?? null);
-  // 상세를 목록보다 나중에 받았으면 상태와 남은 날은 상세의 것이 최신이다
-  const newer = query.data && query.dataUpdatedAt >= receivedAt ? query.data.summary : first;
   return (
     <Columns trip={query.data}>
       {first ? (
         <BookedTrip
-          summary={newer ?? first}
+          trip={first}
           detail={query.data}
           failed={query.isError}
           busy={query.isFetching}
@@ -90,7 +88,7 @@ const upcomingNote = (upcoming: TripSummary[]) =>
 
 /** 로그인한 사람의 내 여행. 예약이 끝난 여행만 나온다 */
 export function TripsScreen() {
-  const { data, dataUpdatedAt, isError, isFetching, refetch } = useTrips();
+  const { data, isError, isFetching, refetch } = useTrips();
   const retry = () => void refetch();
   if (!data) {
     return (
@@ -126,7 +124,7 @@ export function TripsScreen() {
           </div>
         </Box>
       ) : (
-        <Trips {...data} receivedAt={dataUpdatedAt} />
+        <Trips {...data} />
       )}
     </TripsShell>
   );
@@ -167,13 +165,7 @@ export function TripScreen({ tripId }: { tripId: number | null }) {
         />
       )}
       <Columns trip={data}>
-        <BookedTrip
-          summary={data.summary}
-          detail={data}
-          failed={false}
-          busy={false}
-          retry={retry}
-        />
+        <BookedTrip trip={data.summary} detail={data} failed={false} busy={false} retry={retry} />
       </Columns>
     </TripsShell>
   );

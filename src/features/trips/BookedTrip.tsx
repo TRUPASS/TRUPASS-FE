@@ -1,5 +1,7 @@
 import { Link } from 'react-router';
 import { searchPaths } from '@/features/search/searchRef';
+import { useCombination } from '@/shared/api/queries/searches';
+import { useTripSummary } from '@/shared/api/queries/trips';
 import type {
   TripDetail,
   TripLeg,
@@ -17,8 +19,17 @@ import { dayText, periodText, roomText, tripLegView, whenText } from './tripView
 const codeText = (bookingNo: string | null) =>
   bookingNo === null ? undefined : `예약번호 ${bookingNo}`;
 
-/** 추천 장소로 가는 길. 받아 둔 추천이 없으면 새로 찾으러 간다 */
-function PlacesLink({ places }: { places: TripPlaces }) {
+/**
+ * 추천 장소로 가는 길. 받아 둔 추천이 없으면 새로 찾으러 간다.
+ * 추천 장소 화면은 검색에서 지금 고른 숙소를 기준으로 한다. 예약한 뒤 다른 숙소로 바꿨으면 예약한 숙소의 장소가 아니므로
+ * 보내지 않는다. 여행에는 숙소 번호가 없어 이름으로 견준다(둘 다 같은 숙소 후보에서 온 이름이다).
+ */
+function PlacesLink({ places, hotelName }: { places: TripPlaces; hotelName: string }) {
+  const { data: picked, isError } = useCombination(places.searchId, places.versionNo);
+  if (!picked) return isError ? '추천 장소를 확인하지 못했습니다' : null;
+  if (picked.stay.hotelName !== hotelName) {
+    return '검색에서 다른 숙소로 바꿔 이 숙소의 추천 장소는 볼 수 없습니다';
+  }
   return (
     <Link className="lnk w5" to={searchPaths.places(places)}>
       {places.count > 0 ? `추천 장소 ${places.count}곳 보기` : '추천 장소 찾기'}
@@ -38,6 +49,7 @@ function Event({
   showPlaces: boolean;
 }) {
   const { flight, stay, places } = trip;
+  const link = <PlacesLink places={places} hotelName={stay.hotelName} />;
   const fly = (leg: TripLeg) => {
     const { time, route, sub } = tripLegView(leg, flight);
     return <TripEvent time={time} title={route} sub={sub} code={codeText(flight.bookingNo)} />;
@@ -57,8 +69,8 @@ function Event({
               {[stay.address, roomText(stay)].filter(Boolean).join(', ')}
               {showPlaces && (
                 <>
-                  {'. '}
-                  <PlacesLink places={places} />
+                  <br />
+                  {link}
                 </>
               )}
             </>
@@ -69,7 +81,7 @@ function Event({
     case 'CHECK_OUT':
       return <TripEvent time="체크아웃" title={stay.hotelName} />;
     case 'FREE':
-      return <TripEvent time="종일" title="자유 일정" sub={<PlacesLink places={places} />} />;
+      return <TripEvent time="종일" title="자유 일정" sub={link} />;
   }
 }
 
@@ -78,19 +90,20 @@ function Event({
  * 체크인 · 체크아웃 시각과 문서는 서버에 없어 적지 않는다.
  */
 export function BookedTrip({
-  summary,
+  trip,
   detail,
   failed,
   busy,
   retry,
 }: {
-  summary: TripSummary;
+  trip: TripSummary;
   detail: TripDetail | undefined;
   /** 상세를 불러오지 못했다. 앞서 받은 상세가 있으면 그대로 보여 주고 그 사실을 알린다 */
   failed: boolean;
   busy: boolean;
   retry: () => void;
 }) {
+  const summary = useTripSummary(trip.tripId) ?? trip;
   const hasFree = detail?.schedule.some((day) => day.items.includes('FREE')) ?? false;
   return (
     <TripFrame
