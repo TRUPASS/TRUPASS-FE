@@ -69,6 +69,7 @@ export function needsLogin(pathname: string, search: string): boolean {
   const path = trimSlash(pathname);
   return (
     PAY_SCREENS.includes(path) ||
+    path.startsWith(`${routes.trips}/`) ||
     (SIGNED_IN_SCREENS.includes(path) && readSearchKey(new URLSearchParams(search)) !== null)
   );
 }

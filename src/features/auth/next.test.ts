@@ -119,7 +119,7 @@ describe('needsLogin (로그인해야 내용이 나오는 화면)', () => {
     },
   );
 
-  it.each([routes.checkout, routes.paying, routes.complete, routes.trips])(
+  it.each([routes.checkout, routes.paying, routes.complete, routes.trips, '/trips/7'])(
     '%s 는 늘 그렇다 (진행 중인 결제를 이어서 본다)',
     (path) => {
       expect(needsLogin(path, '?checkoutId=7')).toBe(true);
