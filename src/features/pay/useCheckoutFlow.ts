@@ -72,14 +72,16 @@ export function useCheckoutFlow({ searchKey, basis, travelerIds }: FlowInput) {
     setProblem(CHANGED);
   }
 
-  // 화면에서 버린 초안은 캐시에서도 지운다 (여행자 이름 · 가린 여권번호가 들어 있다)
+  // 화면에서 버린 초안은 캐시에서도 지운다 (여행자 이름 · 가린 여권번호가 들어 있다).
+  // 받자마자 버려 화면에 한 번도 나오지 않은 초안도 있어 그릴 때마다 본다
   const { drop } = keep;
   const heldId = held?.checkoutId ?? null;
-  const shown = useRef<number | null>(null);
+  const kept = useRef<number | null>(null);
   useEffect(() => {
-    if (shown.current !== null && shown.current !== heldId) drop(shown.current);
-    shown.current = heldId;
-  }, [heldId, drop]);
+    if (kept.current === null || kept.current === heldId) return;
+    drop(kept.current);
+    kept.current = null;
+  });
 
   const expiresAt = draft && !busy && !unsure ? Date.parse(draft.expiresAt) : null;
   useEffect(() => {
@@ -161,10 +163,17 @@ export function useCheckoutFlow({ searchKey, basis, travelerIds }: FlowInput) {
           owner,
         );
         // 다른 탭에서 조합을 바꿨으면 서버는 바뀐 조합으로 초안을 만든다. 조합을 다시 읽어, 화면에서 본 것과 다르면 초안을 버리게 한다
-        await queryClient.invalidateQueries({
-          queryKey: queryKeys.combination(searchKey.searchId, searchKey.versionNo),
-        });
-        if (!alive.current || !keep.draft(owner, made)) return;
+        const queryKey = queryKeys.combination(searchKey.searchId, searchKey.versionNo);
+        await queryClient.invalidateQueries({ queryKey });
+        if (!alive.current) return;
+        // 다시 읽지 못했으면(실패 · 연결 끊김) 화면의 상품과 초안의 금액이 같은 조합인지 알 수 없다. 승인하게 두지 않는다
+        const combination = queryClient.getQueryState(queryKey);
+        if (combination?.isInvalidated !== false) {
+          settle(checkoutProblem(combination?.error));
+          return;
+        }
+        if (!keep.draft(owner, made)) return;
+        kept.current = made.checkoutId;
         setHeld({ checkoutId: made.checkoutId, basis });
       } catch (error) {
         if (alive.current) settle(checkoutProblem(error));

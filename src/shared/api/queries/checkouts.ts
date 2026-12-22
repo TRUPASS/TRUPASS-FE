@@ -29,14 +29,14 @@ export const checkoutGone = (error: unknown) =>
   error.status !== 408 &&
   error.status !== 429;
 
-/** 다음에 다시 읽을 간격. 끝난 주문이거나 다시 물어도 같은 실패면 멈춘다 */
+/** 다음에 다시 읽을 간격. 끝난 주문을 확인했거나 다시 물어도 같은 실패면 멈춘다 */
 export function checkoutPollInterval(
   progress: CheckoutProgress | undefined,
   error: unknown,
 ): number | false {
   if (checkoutGone(error)) return false;
-  // 진행 상태를 아직 모르면(조회 실패) 알 때까지 읽는다
-  return !progress || checkoutRunning(progress.status) ? CHECKOUT_POLL_MS : false;
+  // 마지막 조회가 실패했으면 읽을 때까지 묻는다. 앞서 받아 둔 상태가 끝난 주문이어도 그사이 운영자 확인으로 바뀌었을 수 있다
+  return error || !progress || checkoutRunning(progress.status) ? CHECKOUT_POLL_MS : false;
 }
 
 /**

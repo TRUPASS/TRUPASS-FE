@@ -159,7 +159,31 @@ describe('결제 진행', () => {
     order();
     const { router } = openPay(PAYING);
     await waitFor(() => expect(router.state.location.pathname).toBe(routes.checkout));
-    expect(router.state.location.search).toBe('?searchId=1&versionNo=1');
+    // 이 주문이 정말 승인 전인지 결제 확인이 다시 본다
+    expect(router.state.location.search).toBe('?checkoutId=1&searchId=1&versionNo=1');
+    expect(await screen.findByRole('button', { name: '결제 금액 확인' })).toBeInTheDocument();
+  });
+
+  it('받아 둔 상태가 승인 전이어도 다른 탭에서 승인했으면 진행 상황을 보여 준다', async () => {
+    order(0);
+    const client = newQueryClient();
+    client.setQueryData(queryKeys.checkout(1), {
+      ...RUNNING,
+      status: 'DRAFT',
+      steps: [],
+      approvedAt: null,
+    });
+    const { router } = openPay(PAYING, client);
+    expect(
+      await screen.findByRole('heading', { name: '결제를 진행하고 있습니다' }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname + router.state.location.search).toBe(PAYING);
+  });
+
+  it('로그인하지 않고 열면 주문 주소를 돌아올 곳으로 붙여 로그인 화면으로 보낸다', async () => {
+    const { router } = openPay(PAYING);
+    expect(await screen.findByText('로그인 화면')).toBeInTheDocument();
+    expect(router.state.location.search).toBe(`?returnTo=${encodeURIComponent(PAYING)}`);
   });
 
   it.each([
@@ -247,5 +271,26 @@ describe('결제 완료', () => {
     openPay(COMPLETE);
     expect(await screen.findByText(/운영자가 확인하고 있습니다\./)).toBeInTheDocument();
     expect(screen.queryByText('결제가 완료되었습니다')).toBeNull();
+  });
+
+  it('받아 둔 상태가 완료여도 다시 읽기가 실패하면 읽을 때까지 묻는다', async () => {
+    signInMock();
+    const client = newQueryClient();
+    client.setQueryData(queryKeys.checkout(1), { ...RUNNING, status: 'COMPLETED' });
+    let lost = true;
+    server.use(
+      http.get('*/checkouts/1', () =>
+        lost
+          ? HttpResponse.json(failure('COMMON503', '잠시 뒤에'), { status: 503 })
+          : answer({ ...RUNNING, status: 'NEEDS_MANUAL_REVIEW', failureCode: 'CHECKOUT409_6' }),
+      ),
+    );
+    openPay(COMPLETE, client);
+    expect(await screen.findByText('결제가 완료되었습니다')).toBeInTheDocument();
+    await waitFor(() => expect(client.getQueryState(queryKeys.checkout(1))?.status).toBe('error'));
+    lost = false;
+    expect(
+      await screen.findByText(/운영자가 확인하고 있습니다\./, {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
   });
 });

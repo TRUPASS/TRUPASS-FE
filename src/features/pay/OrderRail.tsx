@@ -86,10 +86,13 @@ function Confirmed({ draft }: { draft: CheckoutDraft }) {
 function Problem({
   problem,
   searchKey,
+  locked,
   onRetry,
 }: {
   problem: CheckoutProblem;
   searchKey: SearchKey;
+  /** 아직 채우지 않은 것이 있어 다시 시도할 수 없다 (아래의 큰 버튼과 같다) */
+  locked: boolean;
   onRetry: () => void;
 }) {
   const { next } = problem;
@@ -120,7 +123,7 @@ function Problem({
         </Button>
       )}
       {next === 'retry' && (
-        <Button size="sm" icon="renew" onClick={onRetry}>
+        <Button size="sm" icon="renew" disabled={locked} onClick={onRetry}>
           다시 시도
         </Button>
       )}
@@ -172,6 +175,7 @@ export function OrderRail({
             <Problem
               problem={problem}
               searchKey={searchKey}
+              locked={locked}
               onRetry={draft ? flow.approve : flow.quote}
             />
           )}

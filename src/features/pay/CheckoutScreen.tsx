@@ -79,12 +79,15 @@ function CheckoutForm({ searchKey }: { searchKey: SearchKey }) {
  */
 function ResumeOrder({ checkoutId, searchKey }: { checkoutId: number; searchKey: SearchKey }) {
   const { data, error, errorUpdateCount, isFetchedAfterMount } = useCheckout(checkoutId);
+  /** 이 주문은 승인되지 않은 것을 확인했다. 그 뒤의 다시 읽기가 실패해도 쓰던 화면을 닫지 않는다 */
+  const [cleared, setCleared] = useState(false);
   if (data && data.status !== 'DRAFT') {
     return <Navigate to={payPaths.paying(checkoutId, searchKey)} replace />;
   }
-  if ((data && isFetchedAfterMount) || checkoutGone(error)) {
-    return <CheckoutForm searchKey={searchKey} />;
-  }
+  // 화면을 연 뒤에 새로 받은 답만 믿는다: 다시 읽기가 실패하면 앞서 받아 둔 '승인 전'이 그대로 남아 있을 수 있다
+  const unapproved = (data && isFetchedAfterMount && !error) || checkoutGone(error);
+  if (unapproved && !cleared) setCleared(true);
+  if (unapproved || cleared) return <CheckoutForm searchKey={searchKey} />;
   return (
     <section className="pnl">
       <div className="pnl-b g12">

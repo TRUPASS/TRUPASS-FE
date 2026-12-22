@@ -130,7 +130,8 @@ export function PayingScreen({
     return <Navigate to={payPaths.complete(data.checkoutId)} replace />;
   }
   if (data?.status === 'DRAFT' && searchKey) {
-    return <Navigate to={searchPaths.checkout(searchKey)} replace />;
+    // 주문 번호를 함께 넘긴다: 앞서 받아 둔 '승인 전'일 수 있어 결제 확인이 이 주문부터 다시 확인한다
+    return <Navigate to={payPaths.approving(data.checkoutId, searchKey)} replace />;
   }
   return (
     <PayShell

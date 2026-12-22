@@ -4,14 +4,18 @@ import userEvent from '@testing-library/user-event';
 import { getResponse, http, HttpResponse } from 'msw';
 import { routes } from '@/app/routes';
 import { mockDb } from '@/mocks/db';
-import { failure } from '@/mocks/fixtures/auth';
+import { failure, ok } from '@/mocks/fixtures/auth';
 import { combinationOf } from '@/mocks/fixtures/search';
 import { handlers } from '@/mocks/handlers';
+import type { CheckoutProgress } from '@/shared/api/checkout';
+import { queryKeys } from '@/shared/api/queries/keys';
+import { session } from '@/shared/auth/session';
 import { formatKrw } from '@/shared/lib/format';
 import { V1 } from '@/shared/sample/data';
 import { ceremonyError, installFakePasskey, type FakePasskey } from '@/test/fakePasskey';
 import { signInMock } from '@/test/mockSession';
 import { openPay, readyToPay } from '@/test/payApp';
+import { newQueryClient } from '@/test/render';
 import { server } from '@/test/server';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
@@ -25,6 +29,20 @@ beforeEach(() => {
 const PATH = `${routes.checkout}?searchId=1&versionNo=1`;
 const QUOTE = '결제 금액 확인';
 const APPROVE = '패스키로 승인하고 결제';
+/** 같은 항공권에 다른 숙소를 고른 조합 */
+const OTHER_STAY = { flightOfferId: 101, stayOfferId: 202, addonIds: [] };
+/** 승인하지 않은 1번 주문의 진행 상태 */
+const DRAFT_PROGRESS: CheckoutProgress = {
+  checkoutId: 1,
+  status: 'DRAFT',
+  totalAmount: 812_000,
+  currency: 'KRW',
+  failureCode: null,
+  steps: [],
+  createdAt: '2026-12-22T00:00:00Z',
+  approvedAt: null,
+  finishedAt: null,
+};
 
 /** 보낸 주문 요청 ('POST /checkouts') */
 function recordCheckouts() {
@@ -112,9 +130,19 @@ describe('결제 확인: 금액 확인 전', () => {
     expect(document.body).not.toHaveTextContent(formatKrw(V1.total));
   });
 
-  it('로그인하지 않았으면 예시 대신 로그인 화면으로 보낸다', async () => {
-    openPay(PATH);
+  it('로그인하지 않았으면 예시 대신 로그인 화면으로 보내고, 돌아올 주소를 붙인다', async () => {
+    const { router } = openPay(PATH);
     expect(await screen.findByText('로그인 화면')).toBeInTheDocument();
+    expect(router.state.location.search).toBe(`?returnTo=${encodeURIComponent(PATH)}`);
+  });
+
+  it('보고 있다가 로그아웃했으면 돌아올 주소를 붙이지 않는다', async () => {
+    readyToPay();
+    const { router } = openPay(PATH);
+    await screen.findByText('성인 2명 · 1명 고름');
+    act(() => session.clear());
+    expect(await screen.findByText('로그인 화면')).toBeInTheDocument();
+    expect(router.state.location.search).toBe('');
   });
 });
 
@@ -256,6 +284,72 @@ describe('결제 확인: 금액 확인과 승인', () => {
     expect(screen.queryByRole('button', { name: APPROVE })).toBeNull();
     expect(posted(calls)).toEqual(['POST /checkouts']);
   });
+
+  it('여행자를 바꾼 것 없이 저장하면 초안을 두고, 가린 번호가 같은 여권으로 바꾸면 버린다', async () => {
+    readyToPay();
+    await quoted();
+    await screen.findByRole('button', { name: APPROVE });
+    const edit = async (change?: (dialog: HTMLElement) => Promise<void>) => {
+      await userEvent.click(button('고르기 · 수정'));
+      const dialog = screen.getByRole('dialog', { name: '탑승객 · 투숙객 고르기' });
+      await userEvent.click(within(dialog).getByRole('button', { name: 'KIM MINSU 수정' }));
+      await change?.(dialog);
+      await userEvent.click(within(dialog).getByRole('button', { name: '저장' }));
+      await within(dialog).findByText(/저장했습니다/);
+      await userEvent.click(within(dialog).getByRole('button', { name: '완료' }));
+    };
+
+    await edit();
+    expect(button(APPROVE)).toBeEnabled();
+
+    // 끝 네 자리와 만료일이 같아 목록에 보이는 값은 그대로다
+    await edit(async (dialog) => {
+      await userEvent.type(within(dialog).getByLabelText(/^여권번호/), 'M99995671');
+      await userEvent.type(within(dialog).getByLabelText(/^만료일/), '2032-01-01');
+    });
+    expect(await within(rail()).findByText(/바뀌었습니다/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: APPROVE })).toBeNull();
+  });
+
+  it('다른 탭에서 조합을 바꿨으면 바뀐 조합으로 만든 초안을 버리고, 여행자 정보도 남기지 않는다', async () => {
+    readyToPay();
+    const calls = recordCheckouts();
+    const { client } = openPay(PATH);
+    await screen.findByText('성인 2명 · 1명 고름');
+    await fill();
+    const before = amounts().totalAmount;
+    mockDb.updateSearch(1, 1, { selection: OTHER_STAY });
+    expect(amounts().totalAmount).not.toBe(before);
+
+    await userEvent.click(button(QUOTE));
+    expect(await within(rail()).findByText(/고른 조합이 바뀌었습니다/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: APPROVE })).toBeNull();
+    expect(posted(calls)).toEqual(['POST /checkouts']);
+    expect(client.getQueryData(queryKeys.checkoutDraft(1))).toBeUndefined();
+
+    await userEvent.click(button(QUOTE));
+    expect(await screen.findByRole('button', { name: APPROVE })).toBeEnabled();
+  });
+
+  it('금액을 확인한 뒤 조합을 다시 읽지 못하면 승인하게 두지 않는다', async () => {
+    readyToPay();
+    const { client } = openPay(PATH);
+    await screen.findByText('성인 2명 · 1명 고름');
+    await fill();
+    server.use(
+      http.get('*/searches/1/versions/1/combination', () =>
+        HttpResponse.json(failure('COMMON404', '없습니다.'), { status: 404 }),
+      ),
+    );
+    await userEvent.click(button(QUOTE));
+    expect(await within(rail()).findByText('없습니다.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: APPROVE })).toBeNull();
+    expect(client.getQueryData(queryKeys.checkoutDraft(1))).toBeUndefined();
+
+    server.resetHandlers();
+    await userEvent.click(button(QUOTE));
+    expect(await screen.findByRole('button', { name: APPROVE })).toBeEnabled();
+  });
 });
 
 describe('결제 확인: 견적 만료', () => {
@@ -353,6 +447,52 @@ describe('결제 확인: 승인 응답을 받지 못했을 때', () => {
     await screen.findByRole('heading', { name: '결제를 진행하고 있습니다' });
     expect(router.state.location.pathname).toBe(routes.paying);
   });
+
+  it('받아 둔 상태가 승인 전이어도 다시 읽지 못하면 새 주문을 열지 않고, 읽을 때까지 확인한다', async () => {
+    readyToPay();
+    const client = newQueryClient();
+    client.setQueryData(queryKeys.checkout(1), DRAFT_PROGRESS);
+    let lost = true;
+    server.use(
+      http.get('*/checkouts/1', () =>
+        HttpResponse.json(
+          lost
+            ? failure('COMMON500', '서버 오류')
+            : ok({
+                ...DRAFT_PROGRESS,
+                status: 'IN_PROGRESS',
+                approvedAt: DRAFT_PROGRESS.createdAt,
+              }),
+          { status: lost ? 503 : 200 },
+        ),
+      ),
+    );
+    const { router } = openPay(`${routes.checkout}?checkoutId=1&searchId=1&versionNo=1`, client);
+    expect(await screen.findByText(/이미 결제가 시작됐을 수 있어/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: QUOTE })).toBeNull();
+
+    lost = false;
+    await waitFor(() => expect(router.state.location.pathname).toBe(routes.paying), {
+      timeout: 4000,
+    });
+  });
+
+  it('승인 전인 것을 확인한 뒤에는 다시 읽기가 실패해도 쓰던 화면을 닫지 않는다', async () => {
+    readyToPay();
+    let lost = false;
+    server.use(
+      http.get('*/checkouts/1', () =>
+        lost ? HttpResponse.error() : HttpResponse.json(ok(DRAFT_PROGRESS)),
+      ),
+    );
+    const { client } = openPay(`${routes.checkout}?checkoutId=1&searchId=1&versionNo=1`);
+    await screen.findByText('성인 2명 · 1명 고름');
+    await fill();
+    lost = true;
+    await act(() => client.refetchQueries({ queryKey: queryKeys.checkout(1) }));
+    expect(client.getQueryState(queryKeys.checkout(1))?.status).toBe('error');
+    expect(button(QUOTE)).toBeEnabled();
+  });
 });
 
 describe('결제 확인: 막혔을 때의 안내', () => {
@@ -412,6 +552,24 @@ describe('결제 확인: 막혔을 때의 안내', () => {
       expect(within(rail()).getByRole(role, { name })).toBeInTheDocument();
     },
   );
+
+  it('동의를 풀면 [다시 시도]도 막고, 다시 동의하면 연다', async () => {
+    readyToPay();
+    failQuote(502, 'MERCHANT502_1');
+    const calls = recordCheckouts();
+    await quoted();
+    const retry = await within(rail()).findByRole('button', { name: '다시 시도' });
+    const consent = screen.getAllByRole('checkbox')[2]!;
+    await userEvent.click(consent);
+    expect(retry).toBeDisabled();
+    await userEvent.click(retry);
+    expect(posted(calls)).toHaveLength(1);
+
+    server.resetHandlers();
+    await userEvent.click(consent);
+    await userEvent.click(retry);
+    expect(await screen.findByRole('button', { name: APPROVE })).toBeEnabled();
+  });
 
   it('결제사 설정 문제(CHECKOUT503_1)면 다시 시도를 권하지 않고 버튼을 잠근다', async () => {
     readyToPay();
