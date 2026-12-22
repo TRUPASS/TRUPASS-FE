@@ -1,15 +1,9 @@
 import type { Schemas } from '@/shared/api/client';
 import { seoulDate } from '@/shared/lib/seoulDate';
-import type { MockScenario } from './fixtures/checkout';
 import type { MockPlaces } from './fixtures/places';
+import { nextAgreements, type MockProfile, type ProfileInput } from './fixtures/profile';
+import type { MockTraveler } from './fixtures/travelers';
 import type { MockSearch } from './fixtures/search';
-
-interface MockCheckout {
-  packageId: string;
-  scenario: MockScenario;
-  /** GET /api/checkouts/{id} 호출 횟수 */
-  ticks: number;
-}
 
 /** Mock 로그인으로 가입한 사람 */
 export interface MockUser {
@@ -18,11 +12,13 @@ export interface MockUser {
   email: string;
   name: string;
   createdAt: string;
+  /** 회원 정보. 회원 정보 입력 전(또는 예전에 저장한 사람)이면 없다 */
+  profile?: MockProfile;
+  /** 탈퇴한 때. 탈퇴하면 Google 계정과의 연결이 끊겨 같은 계정으로 다시 로그인하면 새 회원이 된다 */
+  withdrawnAt?: string;
 }
 
 /** 브라우저 탭(또는 테스트) 메모리에만 있는 Mock 상태. 새로고침하면 초기화된다. */
-const checkouts = new Map<string, MockCheckout>();
-let sequence = 0;
 /** 이미 쓴 refresh token (한 번만 쓸 수 있다) */
 const usedRefreshTokens = new Set<string>();
 
@@ -285,27 +281,19 @@ const signingRequests = new Map<number, MockSigningRequest>();
 
 // 장소 추천: 검색 한 버전("searchId.versionNo")마다 가장 최근 추천 하나. 탭 메모리에만 둔다
 const places = new Map<string, MockPlaces>();
+/** 여행자 · 여권은 메모리에만 둔다 (저장소에 남기지 않는다) */
+let travelers: MockTraveler[] = [];
+let travelerSeq = 0;
 const placesKey = (searchId: number, versionNo: number) => `${searchId}.${versionNo}`;
 
 export const mockDb = {
-  nextId(prefix: string) {
-    sequence += 1;
-    return `${prefix}-${Date.now().toString(36)}-${sequence}`;
-  },
-  getCheckout(id: string) {
-    return checkouts.get(id);
-  },
-  saveCheckout(id: string, checkout: MockCheckout) {
-    checkouts.set(id, checkout);
-    return checkout;
-  },
   /** Google 계정(sub)으로 찾고, 없으면 가입시킨다. 백엔드 UserService.loginWithGoogle 과 같다 */
   signIn(account: { sub: string; email: string; name: string }): {
     user: MockUser;
     newUser: boolean;
   } {
     const list = allUsers();
-    const found = list.find((u) => u.sub === account.sub);
+    const found = list.find((u) => u.sub === account.sub && !u.withdrawnAt);
     if (found) return { user: found, newUser: false };
     const user: MockUser = {
       userId: list.reduce((max, u) => Math.max(max, u.userId), 0) + 1,
@@ -320,6 +308,88 @@ export const mockDb = {
   },
   findUser(userId: number) {
     return allUsers().find((u) => u.userId === userId);
+  },
+  /** 회원 정보 입력 · 수정. 약관은 이번에 동의한 것으로 맞춘다(같은 판은 동의 시각을 그대로 둔다) */
+  updateProfile(userId: number, input: ProfileInput): MockUser | undefined {
+    const list = allUsers();
+    const user = list.find((u) => u.userId === userId);
+    if (!user) return undefined;
+    const now = new Date().toISOString();
+    user.profile = {
+      nickname: input.nickname,
+      birthYear: input.birthYear,
+      gender: input.gender,
+      interests: input.interests,
+      agreements: nextAgreements(user.profile?.agreements ?? {}, input.agreed, now),
+      completedAt: user.profile?.completedAt ?? now,
+    };
+    saveUsers(list);
+    return user;
+  },
+  /** 테스트 · 개발용: 회원 정보 입력을 마친 상태로 둔다 (닉네임은 이름, 필수 약관만 동의) */
+  completeProfile(userId: number, change: Partial<ProfileInput> = {}): MockUser | undefined {
+    const user = mockDb.findUser(userId);
+    if (!user) return undefined;
+    return mockDb.updateProfile(userId, {
+      nickname: Array.from(user.name).slice(0, 12).join('').padEnd(2, '님'),
+      birthYear: 1994,
+      gender: null,
+      interests: [],
+      agreed: ['TERMS_OF_SERVICE', 'PRIVACY_COLLECTION'],
+      ...change,
+    });
+  },
+  /**
+   * 회원 탈퇴 (백엔드 UserService.withdraw). 개인정보 · 회원 정보 · 약관 동의를 지우고 여행자 · 패스키를 지운다.
+   * 같은 Google 계정으로 다시 로그인하면 새 회원이 된다. 이 회원의 토큰으로 오는 요청은 USER401_1 이다
+   */
+  withdrawUser(userId: number) {
+    const list = allUsers();
+    const user = list.find((u) => u.userId === userId);
+    if (!user) return;
+    user.withdrawnAt = new Date().toISOString();
+    user.sub = `withdrawn:${userId}`;
+    user.email = `withdrawn-${userId}@invalid`;
+    user.name = '';
+    delete user.profile;
+    saveUsers(list);
+    travelers = travelers.filter((t) => t.userId !== userId);
+    for (const p of mockDb.passkeysOf(userId)) mockDb.deletePasskey(p.passkeyId);
+  },
+  /** 내 여행자: 본인이 맨 앞이고 나머지는 등록 순 (백엔드 findAllByUserIdOrderBySelfDescIdAsc) */
+  travelersOf(userId: number): MockTraveler[] {
+    return travelers
+      .filter((t) => t.userId === userId)
+      .sort((a, b) => Number(b.self) - Number(a.self) || a.travelerId - b.travelerId);
+  },
+  findTraveler(travelerId: number): MockTraveler | undefined {
+    return travelers.find((t) => t.travelerId === travelerId);
+  },
+  addTraveler(
+    traveler: Omit<MockTraveler, 'travelerId' | 'createdAt' | 'updatedAt'>,
+  ): MockTraveler {
+    const now = new Date().toISOString();
+    travelerSeq += 1;
+    const added = { ...traveler, travelerId: travelerSeq, createdAt: now, updatedAt: now };
+    travelers.push(added);
+    return added;
+  },
+  updateTraveler(travelerId: number, change: Partial<MockTraveler>): MockTraveler | undefined {
+    const found = travelers.find((t) => t.travelerId === travelerId);
+    if (!found) return undefined;
+    Object.assign(found, change, { updatedAt: new Date().toISOString() });
+    return found;
+  },
+  deleteTraveler(travelerId: number) {
+    travelers = travelers.filter((t) => t.travelerId !== travelerId);
+  },
+  /** 테스트 · 개발용: 약관 동의를 이전 판으로 바꿔 둔다 (재동의가 필요한 상태를 만든다) */
+  setAgreementVersion(userId: number, type: keyof MockProfile['agreements'], version: string) {
+    const list = allUsers();
+    const agreement = list.find((u) => u.userId === userId)?.profile?.agreements[type];
+    if (!agreement) return;
+    agreement.version = version;
+    saveUsers(list);
   },
   /** 검색을 하나 만든다. 번호는 1부터 차례로 붙는다 */
   createSearch(search: Omit<MockSearch, 'searchId' | 'versionNo'>): MockSearch {
@@ -599,12 +669,12 @@ export const mockDb = {
 };
 
 export function resetMockDb() {
-  checkouts.clear();
-  sequence = 0;
   usedRefreshTokens.clear();
   users = null;
   searches = null;
   places.clear();
+  travelers = [];
+  travelerSeq = 0;
   passkeys = null;
   passkeySeq = null;
   paymentMethods = null;

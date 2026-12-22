@@ -2,7 +2,9 @@
 //   POST /auth/google  — ID 토큰 검증 → 처음이면 가입(newUser) → 토큰 쌍 (AuthService · UserService)
 //   POST /auth/refresh — refresh token 은 한 번만 쓴다. 이미 쓴 것이 오면 그 사람의 것을 모두 폐기한다 (RefreshTokenService)
 //   POST /auth/logout  — refresh token 폐기
-//   GET  /users/me     — 토큰이 없으면 COMMON401, 틀렸거나 만료됐으면 COMMON401_1
+//   GET  /users/me     — 토큰이 없으면 COMMON401, 틀렸거나 만료됐으면 COMMON401_1. 회원 정보 입력 여부(profileCompleted)와 약관 동의를 준다
+//   PUT  /users/me/profile — 회원 정보 입력 · 수정 (UserController). GET /terms — 약관 판(모두 v1)
+//   GET  /travelers    — 결제 확인 화면의 탑승객 · 투숙객 목록 (빈 목록)
 //   검색(계약 B1 · B2) — POST /searches · GET …/progress · POST …/cancel · GET …/versions/{n} · GET …/combination
 //                       진행 상태는 시작한 뒤 흐른 시간으로 정한다 (흐름 검사가 오래 걸리지 않게 단계마다 1.5초)
 //   결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록 (FE 가 배포본 결과 화면에 맞춰 적은 계약)
@@ -226,8 +228,26 @@ export function createFakeBackend({ now = Date.now } = {}) {
     email: u.email,
     name: u.name,
     pictureUrl: null,
+    nickname: u.profile?.nickname ?? null,
+    birthYear: u.profile?.birthYear ?? null,
+    gender: u.profile?.gender ?? null,
+    interests: [...(u.profile?.interests ?? [])].sort(),
+    agreements: {
+      termsOfService: Boolean(u.profile),
+      privacyCollection: Boolean(u.profile),
+      marketing: Boolean(u.profile?.marketing),
+      marketingAgreedAt: u.profile?.marketing ? u.profile.savedAt : null,
+      outdated: [],
+      reconsentRequired: false,
+    },
+    profileCompleted: Boolean(u.profile),
     createdAt: u.createdAt,
   });
+  /** 토큰으로 찾은 사람. 없거나 틀렸으면 null */
+  const userOf = (bearer) => {
+    const userId = access.get(bearer);
+    return userId ? [...users.values()].find((u) => u.userId === userId) : null;
+  };
 
   async function handle(route) {
     const req = route.request();
@@ -366,6 +386,59 @@ export function createFakeBackend({ now = Date.now } = {}) {
           expiresAt: new Date(Date.now() + 300_000).toISOString(),
         });
       }
+      case 'PUT /users/me/profile': {
+        if (!bearer) return fail(401, 'COMMON401', '인증이 필요합니다.');
+        const user = userOf(bearer);
+        if (!user) return fail(401, 'COMMON401_1', 'access token이 올바르지 않거나 만료됐습니다.');
+        // 백엔드(UserReqDTO.Profile)와 같은 칸 검사. 실패하면 COMMON400_1 과 칸별 메시지
+        const nickname = typeof body.nickname === 'string' ? body.nickname.trim() : '';
+        const errors = {};
+        if (nickname.length < 2 || nickname.length > 12)
+          errors.nickname = '닉네임은 2~12자로 입력해 주세요.';
+        if (!Number.isInteger(body.birthYear) || body.birthYear < 1900) {
+          errors.birthYear = '출생 연도를 골라 주세요.';
+        }
+        if (
+          body.agreements?.termsOfService !== true ||
+          body.agreements?.privacyCollection !== true
+        ) {
+          errors['agreements.termsOfService'] = '필수 약관에 동의해야 합니다.';
+        }
+        if (!Array.isArray(body.interests ?? []) || (body.interests ?? []).length > 3) {
+          errors.interests = '여행 관심사는 최대 3개까지 고를 수 있습니다.';
+        }
+        if (Object.keys(errors).length > 0) {
+          return send(400, {
+            isSuccess: false,
+            code: 'COMMON400_1',
+            message: '입력값이 올바르지 않습니다.',
+            result: errors,
+          });
+        }
+        user.profile = {
+          nickname,
+          birthYear: body.birthYear,
+          gender: body.gender ?? null,
+          interests: body.interests ?? [],
+          marketing: body.agreements.marketing === true,
+          savedAt: new Date().toISOString(),
+        };
+        return ok(me(user));
+      }
+      case 'GET /terms':
+        if (!userOf(bearer))
+          return fail(401, 'COMMON401_1', 'access token이 올바르지 않거나 만료됐습니다.');
+        return ok(
+          ['TERMS_OF_SERVICE', 'PRIVACY_COLLECTION', 'MARKETING'].map((type) => ({
+            type,
+            required: type !== 'MARKETING',
+            version: 'v1',
+          })),
+        );
+      case 'GET /travelers':
+        if (!userOf(bearer))
+          return fail(401, 'COMMON401_1', 'access token이 올바르지 않거나 만료됐습니다.');
+        return ok({ maxCount: 10, travelers: [] });
       case 'GET /users/me': {
         if (!bearer) return fail(401, 'COMMON401', '인증이 필요합니다.');
         const userId = access.get(bearer);

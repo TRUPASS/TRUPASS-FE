@@ -1282,3 +1282,54 @@ body.vp {
     font-size: 16px;
   }
 }
+
+/* ───────── 창(Modal) ───────── */
+/* 브라우저의 <dialog> 를 화면 가운데에 띄운다. 창 안은 위(제목) · 가운데(스크롤) · 아래(버튼)로 나눈다 */
+.mdl {
+  width: min(720px, calc(100vw - 2 * var(--frame)));
+  max-height: calc(100dvh - 2 * var(--frame));
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--tx);
+  box-shadow: var(--e2);
+  overflow: hidden;
+}
+.mdl::backdrop {
+  background: var(--d-35);
+}
+.mdl[open] {
+  display: flex;
+  flex-direction: column;
+}
+.mdl-in {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: calc(100dvh - 2 * var(--frame));
+}
+.mdl-h {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 20px var(--pad) 16px;
+  border-bottom: 1px solid var(--line);
+}
+.mdl-b {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.mdl-f {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 16px var(--pad);
+  border-top: 1px solid var(--line);
+}
+html.mdl-open {
+  overflow: hidden;
+}

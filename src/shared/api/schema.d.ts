@@ -73,12 +73,125 @@ export interface paths {
         };
         /**
          * 내 정보
-         * @description Authorization: Bearer {accessToken} 필요
+         * @description Authorization: Bearer {accessToken} 필요. profileCompleted 가 false 면 회원 정보 입력을 아직 마치지 않았다. 로그인 응답의 user 도 같은 모양이다.
          */
         get: operations["getMe"];
         put?: never;
         post?: never;
+        /**
+         * 회원 탈퇴
+         * @description 개인정보(이메일 · 이름 · 사진 · 닉네임 · 출생 연도 · 성별 · 관심사)와 여행자 · 패스키를 지우고 약관 동의를 모두 거두며, 이 회원의 refresh token 을 모두 폐기한다. FE 는 성공하면 이 기기의 로그인 상태도 지운다. 패스키 재확인이 필요하다: POST /step-up/options · /step-up/verify (action = USER_WITHDRAW, targetId 없음)로 받은 토큰을 X-Step-Up-Token 헤더에 싣는다. 패스키가 하나도 없는 회원은 헤더 없이 보내고, Google 로그인을 한 지 10분 이내면 탈퇴된다. 그보다 오래됐으면 PASSKEY403_6 (다시 로그인한 뒤 진행).
+         */
+        delete: operations["withdraw"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 회원 정보 입력 · 수정
+         * @description 회원 정보 입력 화면(/signup)의 닉네임 · 출생 연도 · 성별 · 여행 관심사 · 약관 동의를 저장한다. 처음 저장하면 profileCompleted 가 true 가 된다. 설정에서 고칠 때도 같은 형식으로 전체를 보낸다(같은 값을 다시 보내도 결과가 같다). 약관을 true 로 보내면 지금 판으로 기록된다(재동의). 필수 약관에 동의하지 않았거나 칸이 틀리면 COMMON400_1 (result 에 {칸 경로: 메시지}), 출생 연도가 올해보다 뒤면 USER400_1.
+         */
+        put: operations["updateProfile"];
+        post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 약관 판
+         * @description 회원 정보 입력 · 재동의 화면에 쓴다. 약관마다 필수 여부와 지금 판(version)을 준다. 판이 올라가면 이전 판에 동의한 회원은 GET /users/me 의 agreements.outdated 에 그 약관이 실리고, 필수 약관이면 agreements.reconsentRequired 가 true 가 된다. Authorization: Bearer {accessToken} 필요.
+         */
+        get: operations["getTerms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/travelers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 여행자 목록
+         * @description 결제 확인 화면의 [탑승객 · 투숙객]에 쓴다. 본인이 맨 앞이고 나머지는 등록 순이다. 없으면 빈 배열이다. 여권번호는 끝 4자리만 보이고(passport.numberMasked), 여권을 등록하지 않았으면 passport 가 null 이다.
+         */
+        get: operations["listTravelers"];
+        put?: never;
+        /**
+         * 여행자 등록
+         * @description 201 COMMON201 을 돌려준다. 여권 정보는 선택이다(나중에 PUT /travelers/{travelerId}/passport 로 넣는다).
+         */
+        post: operations["createTraveler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/travelers/{travelerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 여행자 기본 정보 수정
+         * @description 본인 여부 · 한글 이름 · 영문 이름 · 생년월일 · 성별 · 국적을 전체 다시 보낸다. 여권 정보는 바뀌지 않는다.
+         */
+        put: operations["updateTraveler"];
+        post?: never;
+        /** 여행자 삭제 */
+        delete: operations["deleteTraveler"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/travelers/{travelerId}/passport": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 여권 정보 등록 · 변경
+         * @description 응답은 여행자 전체이고 여권번호는 끝 4자리만 보인다. 등록한 번호는 다시 내려주지 않으므로, 수정 화면에서 번호를 바꾸지 않았으면 이 요청을 보내지 않는다.
+         */
+        put: operations["updateTravelerPassport"];
+        post?: never;
+        /**
+         * 여권 정보 삭제
+         * @description 이미 없어도 성공한다.
+         */
+        delete: operations["deleteTravelerPassport"];
         options?: never;
         head?: never;
         patch?: never;
@@ -505,91 +618,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/trip-requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 자연어 여행 요청 생성 */
-        post: operations["createTripRequest"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/trip-requests/{requestId}/packages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** AI 가 만든 패키지 후보 조회 */
-        get: operations["getPackageOptions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/checkouts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 선택한 패키지로 체크아웃 생성 */
-        post: operations["createCheckout"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/checkouts/{checkoutId}/mandate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 패스키(WebAuthn) 서명 결과(AP2 Mandate) 제출 */
-        post: operations["submitMandate"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/checkouts/{checkoutId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 체크아웃(Saga) 진행 상태 조회 — FE 가 폴링한다 */
-        get: operations["getCheckoutStatus"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -626,16 +654,99 @@ export interface components {
              */
             sessionExpiresIn?: number;
         };
+        /** @description 내 정보. GET /users/me 와 로그인 응답의 user 가 이 형식이다. */
         Me: {
             /** Format: int64 */
             userId?: number;
             email?: string;
-            /** @description Google 계정의 이름 */
-            name?: string;
-            /** @description Google 계정의 프로필 사진 주소 */
-            pictureUrl?: string;
+            /** @description Google 계정의 이름. 없을 수 있다 */
+            name?: string | null;
+            /** @description Google 계정의 프로필 사진 주소. 없을 수 있다 */
+            pictureUrl?: string | null;
+            /** @description 닉네임. 회원 정보 입력 전에는 null */
+            nickname?: string | null;
+            /**
+             * Format: int32
+             * @description 출생 연도. 회원 정보 입력 전에는 null
+             */
+            birthYear?: number | null;
+            /** @description 성별. 고르지 않았으면 null */
+            gender?: components["schemas"]["Gender"] | null;
+            /** @description 여행 관심사(0~3개) */
+            interests?: components["schemas"]["TravelInterest"][];
+            agreements?: components["schemas"]["AgreementStatus"];
+            /** @description 회원 정보 입력을 마쳤는가. false 면 회원 정보 입력(/signup)으로 보낸다 */
+            profileCompleted?: boolean;
             /** Format: date-time */
             createdAt?: string;
+        };
+        /**
+         * @description 성별(여성 · 남성). 회원 정보에서는 선택 항목이라 "선택 안 함"이면 null 이다
+         * @enum {string}
+         */
+        Gender: "FEMALE" | "MALE";
+        /**
+         * @description 여행 관심사. 화면 문구는 FE 가 정한다(미식 · 맛집, 관광 · 명소, …)
+         * @enum {string}
+         */
+        TravelInterest: "FOOD" | "SIGHTSEEING" | "SHOPPING" | "RELAXATION" | "CULTURE" | "ARCHITECTURE" | "NATURE" | "THEME_PARK";
+        /**
+         * @description 약관. TERMS_OF_SERVICE · PRIVACY_COLLECTION 은 필수, MARKETING 은 선택
+         * @enum {string}
+         */
+        TermsType: "TERMS_OF_SERVICE" | "PRIVACY_COLLECTION" | "MARKETING";
+        /** @description 약관 동의 여부. 요청(Agreements)과 같은 모양에 마케팅 수신 동의 시각과 약관 판 확인을 더했다 */
+        AgreementStatus: {
+            termsOfService?: boolean;
+            privacyCollection?: boolean;
+            marketing?: boolean;
+            /**
+             * Format: date-time
+             * @description 지금 유지 중인 마케팅(여행 혜택 · 알림) 수신 동의를 한 시각. 동의하지 않았으면 null
+             */
+            marketingAgreedAt?: string | null;
+            /** @description 동의는 했지만 지금 판이 아닌 판에 동의한 약관. 없으면 빈 배열 */
+            outdated?: components["schemas"]["TermsType"][];
+            /** @description 회원 정보 입력을 마친 회원의 필수 약관 중 하나라도 outdated 면 true. 회원 정보 입력 전이면 false */
+            reconsentRequired?: boolean;
+        };
+        /** @description 회원 정보 입력 · 수정. 이메일은 Google 계정의 것이라 받지 않는다 */
+        Profile: {
+            /**
+             * @description 닉네임. 앞뒤 공백은 지운다. 2~12자, 제어 문자 불가
+             * @example 도쿄여행자
+             */
+            nickname: string;
+            /**
+             * Format: int32
+             * @description 출생 연도. 1900년부터 올해까지
+             * @example 1994
+             */
+            birthYear: number;
+            /** @description 성별. "선택 안 함"이면 보내지 않거나 null */
+            gender?: components["schemas"]["Gender"] | null;
+            /** @description 여행 관심사. 0~3개. 빠뜨리면 빈 목록으로 본다 */
+            interests?: components["schemas"]["TravelInterest"][];
+            agreements: components["schemas"]["Agreements"];
+        };
+        /** @description 약관 동의. termsOfService · privacyCollection 은 true 여야 한다 */
+        Agreements: {
+            /** @description (필수) Trupass 이용약관 */
+            termsOfService: boolean;
+            /** @description (필수) 개인정보 수집 · 이용 */
+            privacyCollection: boolean;
+            /** @description (선택) 여행 혜택 · 알림 수신. 보내지 않으면 false */
+            marketing?: boolean;
+        };
+        /** @description 약관 하나의 지금 판 */
+        TermsInfo: {
+            type?: components["schemas"]["TermsType"];
+            required?: boolean;
+            /**
+             * @description 지금 약관의 판(예 v1). 바뀌면 이전 판에 동의한 회원은 다시 동의해야 한다
+             * @example v1
+             */
+            version?: string;
         };
         Login: {
             tokens?: components["schemas"]["Tokens"];
@@ -660,6 +771,12 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["Me"];
+        };
+        ApiResponseListTermsInfo: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["TermsInfo"][];
         };
         ApiResponseVoid: {
             isSuccess?: boolean;
@@ -789,6 +906,135 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["StepUpToken"];
+        };
+        /** @description 여행자 등록. 기본 정보와, 있으면 여권 정보를 함께 보낸다 */
+        CreateTraveler: {
+            /** @description 회원 본인인지. 한 명만 본인일 수 있다. 보내지 않으면 false */
+            self?: boolean;
+            /**
+             * @description 한글 이름(선택). 화면 표시용. 비우면 null 로 저장된다
+             * @example 홍길동
+             */
+            nameKo?: string | null;
+            /**
+             * @description 영문 성(여권의 Surname). 영문 · 공백 · 하이픈. 대문자로 바꿔 저장한다
+             * @example HONG
+             */
+            familyName: string;
+            /**
+             * @description 영문 이름(여권의 Given names). 영문 · 공백 · 하이픈. 대문자로 바꿔 저장한다
+             * @example GILDONG
+             */
+            givenName: string;
+            /**
+             * Format: date
+             * @description 생년월일. 1900-01-01부터 오늘(한국 날짜)까지
+             * @example 1994-03-22
+             */
+            birthDate: string;
+            gender: components["schemas"]["Gender"];
+            /**
+             * @description 국적. 두 글자 국가 코드(ISO 3166-1 alpha-2). 없는 코드는 COMMON400_1
+             * @example KR
+             */
+            nationality: string;
+            /** @description 여권 정보(선택) */
+            passport?: components["schemas"]["TravelerPassport"] | null;
+        };
+        /** @description 여행자 기본 정보 수정. 여권 정보는 바뀌지 않는다 */
+        UpdateTraveler: {
+            /** @description 회원 본인인지. 한 명만 본인일 수 있다. 보내지 않으면 false */
+            self?: boolean;
+            /** @description 한글 이름(선택). 비우면 null 로 저장된다 */
+            nameKo?: string | null;
+            /** @description 영문 성(여권의 Surname) */
+            familyName: string;
+            /** @description 영문 이름(여권의 Given names) */
+            givenName: string;
+            /**
+             * Format: date
+             * @description 생년월일. 1900-01-01부터 오늘(한국 날짜)까지
+             */
+            birthDate: string;
+            gender: components["schemas"]["Gender"];
+            /** @description 국적. 두 글자 국가 코드 */
+            nationality: string;
+        };
+        /** @description 여권 정보. 등록할 때와 PUT /travelers/{travelerId}/passport 에 쓴다 */
+        TravelerPassport: {
+            /**
+             * @description 여권번호. 영문 · 숫자 6~20자. 대문자로 바꿔 암호화해 저장한다
+             * @example M12345678
+             */
+            number: string;
+            /**
+             * Format: date
+             * @description 여권 만료일. 오늘(한국 날짜) 이후여야 한다(당일까지 유효)
+             * @example 2032-05-31
+             */
+            expiresOn: string;
+            /**
+             * @description 발급 국가. 두 글자 국가 코드
+             * @example KR
+             */
+            issuingCountry: string;
+        };
+        /** @description 여행자 한 명. 여권번호는 끝 4자리만 보인다 */
+        TravelerInfo: {
+            /** Format: int64 */
+            travelerId?: number;
+            /** @description 회원 본인인지 */
+            self?: boolean;
+            /** @description 한글 이름. 없으면 null */
+            nameKo?: string | null;
+            /** @description 영문 성(대문자) */
+            familyName?: string;
+            /** @description 영문 이름(대문자) */
+            givenName?: string;
+            /** Format: date */
+            birthDate?: string;
+            gender?: components["schemas"]["Gender"];
+            /** @description 국적. 두 글자 국가 코드 */
+            nationality?: string;
+            /** @description 여권 정보. 등록하지 않았으면 null(화면의 "여권 정보 입력됨"은 null 이 아닐 때) */
+            passport?: components["schemas"]["PassportInfo"] | null;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        /** @description 등록한 여권 정보. 번호 전체는 주지 않는다 */
+        PassportInfo: {
+            /**
+             * @description 끝 4자리만 남기고 가린 여권번호
+             * @example *****5678
+             */
+            numberMasked?: string;
+            /** Format: date */
+            expiresOn?: string;
+            /** @description 발급 국가. 두 글자 국가 코드 */
+            issuingCountry?: string;
+        };
+        Travelers: {
+            /**
+             * Format: int32
+             * @description 등록할 수 있는 최대 인원. 다 채우면 [추가] 버튼을 막는다
+             */
+            maxCount?: number;
+            /** @description 본인이 맨 앞이고 나머지는 등록 순. 없으면 빈 배열 */
+            travelers?: components["schemas"]["TravelerInfo"][];
+        };
+        ApiResponseTravelers: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["Travelers"];
+        };
+        ApiResponseTravelerInfo: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["TravelerInfo"];
         };
         /** @description 등록한 카드 한 건 */
         PaymentMethod: {
@@ -1972,77 +2218,14 @@ export interface components {
             message?: string;
             result?: components["schemas"]["PlaceRecommendation"];
         };
-        CreateTripRequestBody: {
-            /** @example 다음 달에 오사카 2박 3일 다녀오고 싶어 */
-            message: string;
-        };
-        CreateTripRequestResponse: {
-            requestId: string;
-        };
-        /**
-         * @description ISO 4217 통화 코드
-         * @example KRW
-         */
-        Currency: string;
-        /** @enum {string} */
-        OfferType: "FLIGHT" | "STAY" | "EXPERIENCE";
-        PackageItem: {
-            offerId: string;
-            /** @description 판매자 식별자/이름 */
-            merchant: string;
-            type: components["schemas"]["OfferType"];
-            name: string;
-            /**
-             * Format: int64
-             * @description 판매자별 금액 (백엔드 계산 값, 최소 화폐 단위)
-             */
-            amount: number;
-        };
-        PackageOption: {
-            packageId: string;
-            title: string;
-            /**
-             * Format: int64
-             * @description 총액 (백엔드 계산 값. FE 는 계산하지 않는다)
-             */
-            totalAmount: number;
-            currency: components["schemas"]["Currency"];
-            items: components["schemas"]["PackageItem"][];
-        };
-        CreateCheckoutBody: {
-            packageId: string;
-        };
-        CreateCheckoutResponse: {
-            checkoutId: string;
-        };
-        /** @description TODO: 패스키(WebAuthn) 서명 결과 형식은 백엔드 WebAuthn 라이브러리 확정 후 정의한다. */
-        SubmitMandateBody: {
-            [key: string]: unknown;
-        };
-        /** @enum {string} */
-        CheckoutStatus: "SIGNED" | "IN_PROGRESS" | "COMPLETED" | "COMPENSATING" | "FAILED" | "NEEDS_MANUAL_REVIEW";
-        /** @enum {string} */
-        SagaStep: "HOLD" | "COLLECT" | "PAY" | "CONFIRM";
-        /** @enum {string} */
-        StepState: "PENDING" | "SUCCEEDED" | "FAILED" | "COMPENSATED";
-        CheckoutStepStatus: {
-            merchant: string;
-            step: components["schemas"]["SagaStep"];
-            state: components["schemas"]["StepState"];
-        };
-        CheckoutStatusResponse: {
-            status: components["schemas"]["CheckoutStatus"];
-            steps: components["schemas"]["CheckoutStepStatus"][];
-        };
     };
     responses: never;
     parameters: {
-        RequestId: string;
-        CheckoutId: string;
         SearchId: number;
         VersionNo: number;
         PasskeyId: number;
         PaymentMethodId: number;
+        TravelerId: number;
         MandateId: number;
         /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId})도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
         StepUpToken: string;
@@ -2163,7 +2346,295 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponseMe"];
                 };
             };
-            /** @description COMMON401(토큰 없음) · COMMON401_1(토큰이 틀렸거나 만료됨) · USER404_1 */
+            /** @description COMMON401(토큰 없음) · COMMON401_1(토큰이 틀렸거나 만료됨 · 폐기됨) · USER401_1(탈퇴한 회원) · USER404_1 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    withdraw: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 재확인 토큰. 패스키가 이미 1개 이상일 때만 필요하다(StepUpToken 과 같은 값). */
+                "X-Step-Up-Token"?: components["parameters"]["StepUpTokenOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 탈퇴했다. result 는 없다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+            /** @description PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 없거나 만료됐거나 이미 썼거나 다른 동작의 것) · PASSKEY403_6(패스키가 없고 10분 이내의 검증된 로그인이 아님) · PASSKEY503_1 · PASSKEY503_2 · USER401_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    updateProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Profile"];
+            };
+        };
+        responses: {
+            /** @description 저장한 뒤의 내 정보 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMe"];
+                };
+            };
+            /** @description COMMON400_1(입력값 오류. result 에 칸별 메시지) · USER400_1(출생 연도가 올해보다 뒤) · USER401_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getTerms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 약관마다 지금 판 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseListTermsInfo"];
+                };
+            };
+            /** @description 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listTravelers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 최대 인원과 여행자들 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTravelers"];
+                };
+            };
+            /** @description 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    createTraveler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTraveler"];
+            };
+        };
+        responses: {
+            /** @description 등록한 여행자 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTravelerInfo"];
+                };
+            };
+            /** @description COMMON400_1(칸 오류. result 에 {칸 경로: 메시지}) · TRAVELER400_1(생년월일이 1900-01-01 앞이거나 오늘 뒤) · TRAVELER400_2(여권 만료일이 오늘 앞) · TRAVELER409_1(이미 본인이 있음) · TRAVELER409_2(최대 인원) · USER401_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    updateTraveler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                travelerId: components["parameters"]["TravelerId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTraveler"];
+            };
+        };
+        responses: {
+            /** @description 고친 여행자 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTravelerInfo"];
+                };
+            };
+            /** @description TRAVELER404_1(없거나 내 여행자가 아님) · COMMON400_1 · TRAVELER400_1 · TRAVELER409_1(다른 여행자가 이미 본인. 기존 본인을 먼저 self = false 로 고친다) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteTraveler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                travelerId: components["parameters"]["TravelerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지웠다. result 는 없다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+            /** @description TRAVELER404_1(없거나 내 여행자가 아님) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    updateTravelerPassport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                travelerId: components["parameters"]["TravelerId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TravelerPassport"];
+            };
+        };
+        responses: {
+            /** @description 여권을 넣은 여행자 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTravelerInfo"];
+                };
+            };
+            /** @description TRAVELER404_1 · COMMON400_1 · TRAVELER400_2(만료일이 오늘 앞) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteTravelerPassport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                travelerId: components["parameters"]["TravelerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 여권을 지운 여행자 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTravelerInfo"];
+                };
+            };
+            /** @description TRAVELER404_1 · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3015,122 +3486,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-        };
-    };
-    createTripRequest: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateTripRequestBody"];
-            };
-        };
-        responses: {
-            /** @description 생성됨 */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CreateTripRequestResponse"];
-                };
-            };
-        };
-    };
-    getPackageOptions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                requestId: components["parameters"]["RequestId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 패키지 후보 목록 (2~3안) */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PackageOption"][];
-                };
-            };
-        };
-    };
-    createCheckout: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateCheckoutBody"];
-            };
-        };
-        responses: {
-            /** @description 생성됨 */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CreateCheckoutResponse"];
-                };
-            };
-        };
-    };
-    submitMandate: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                checkoutId: components["parameters"]["CheckoutId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SubmitMandateBody"];
-            };
-        };
-        responses: {
-            /** @description 서명 접수됨 */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    getCheckoutStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                checkoutId: components["parameters"]["CheckoutId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 현재 상태 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CheckoutStatusResponse"];
                 };
             };
         };

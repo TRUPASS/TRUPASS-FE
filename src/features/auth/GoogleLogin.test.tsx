@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { routes } from '@/app/routes';
@@ -7,6 +7,7 @@ import { LoginPage } from '@/pages/LoginPage';
 import { session, sessionFrom } from '@/shared/auth/session';
 import { prompts } from '@/shared/lib/prompts';
 import { installFakeGoogle, type FakeGoogle } from '@/test/fakeGoogle';
+import { renderWithQuery } from '@/test/render';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'google' }));
 vi.mock('@/shared/lib/env', async (importOriginal) => {
@@ -34,10 +35,16 @@ function renderLogin(search = '') {
     ],
     { initialEntries: [`${routes.login}${search}`] },
   );
-  render(<RouterProvider router={router} />);
+  renderWithQuery(<RouterProvider router={router} />);
   return router;
 }
 const googleButton = () => screen.findByRole('button', { name: 'Google 계정으로 계속하기' });
+const TRAVELER = { sub: 'traveler', email: 'traveler@example.com', name: '여행자' };
+/** 가입하고 회원 정보 입력까지 마친 계정 */
+const signedUpBefore = () => {
+  const { user } = mockDb.signIn(TRAVELER);
+  mockDb.completeProfile(user.userId, { nickname: '도쿄여행자' });
+};
 
 describe('Google 로그인 (google 모드)', () => {
   it('Google 의 공식 버튼을 "Google 계정으로 계속하기" 모양으로 그린다', async () => {
@@ -58,16 +65,30 @@ describe('Google 로그인 (google 모드)', () => {
     expect(session.get()?.user).toMatchObject({ email: 'traveler@example.com', name: '여행자' });
   });
 
-  it('이미 가입한 계정은 회원 정보 입력을 건너뛰고, 적어 둔 문장이 없으면 새 검색으로 간다', async () => {
-    mockDb.signIn({ sub: 'traveler', email: 'traveler@example.com', name: '여행자' });
+  it('회원 정보 입력을 마친 계정은 회원 정보 입력을 건너뛰고, 적어 둔 문장이 없으면 새 검색으로 간다', async () => {
+    signedUpBefore();
     renderLogin();
     await userEvent.click(await googleButton());
 
     expect(await screen.findByText('새 검색 화면')).toBeInTheDocument();
+    // 화면에 부르는 이름은 닉네임이 먼저다
+    expect(session.get()?.user).toMatchObject({ nickname: '도쿄여행자', profileCompleted: true });
+    expect(session.confirmed()).toBe(true);
   });
 
-  it('이미 가입한 계정이고 랜딩에서 적어 둔 문장이 있으면 그 문장으로 검색을 시작하러 간다', async () => {
-    mockDb.signIn({ sub: 'traveler', email: 'traveler@example.com', name: '여행자' });
+  it('가입만 하고 회원 정보 입력을 마치지 않은 계정(newUser = false)은 다시 회원 정보 입력으로 간다', async () => {
+    mockDb.signIn(TRAVELER);
+    renderLogin();
+    await userEvent.click(await googleButton());
+
+    expect(
+      await screen.findByText('회원 정보 입력 화면', {}, { timeout: 2000 }),
+    ).toBeInTheDocument();
+    expect(session.get()?.user.profileCompleted).toBe(false);
+  });
+
+  it('회원 정보 입력을 마친 계정이고 랜딩에서 적어 둔 문장이 있으면 그 문장으로 검색을 시작하러 간다', async () => {
+    signedUpBefore();
     prompts.put('flight', '크리스마스 전에 부산에서 오사카');
     const router = renderLogin('?from=search');
     expect(screen.getByText('크리스마스 전에 부산에서 오사카')).toBeInTheDocument();
@@ -79,7 +100,7 @@ describe('Google 로그인 (google 모드)', () => {
   });
 
   it('일반 로그인은 이전 조건이 남아 있어도 요약을 숨기고 새 검색으로 간다', async () => {
-    mockDb.signIn({ sub: 'traveler', email: 'traveler@example.com', name: '여행자' });
+    signedUpBefore();
     prompts.put('flight', '이전에 적은 여행 조건');
     renderLogin();
 
@@ -91,7 +112,7 @@ describe('Google 로그인 (google 모드)', () => {
   });
 
   it('검색 경로라도 조건이 없으면 일반 로그인으로 안내한다', async () => {
-    mockDb.signIn({ sub: 'traveler', email: 'traveler@example.com', name: '여행자' });
+    signedUpBefore();
     renderLogin('?from=search');
     expect(screen.queryByRole('link', { name: '문장 다시 적기' })).not.toBeInTheDocument();
     await userEvent.click(await googleButton());

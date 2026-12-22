@@ -1,6 +1,4 @@
 export const queryKeys = {
-  packages: (requestId: string) => ['trip-requests', requestId, 'packages'] as const,
-  checkout: (checkoutId: string) => ['checkouts', checkoutId] as const,
   // 검색 한 건의 한 버전에 딸린 것들. 끝 이름을 달리해 서로의 앞부분이 되지 않게 한다
   searchVersion: (searchId: number, versionNo: number) =>
     ['searches', searchId, 'versions', versionNo, 'detail'] as const,
@@ -17,6 +15,12 @@ export const queryKeys = {
   searchHistory: (searchId: number) => ['searches', searchId, 'history'] as const,
   // 새 검색 화면의 최근 검색. 검색 한 건에 딸린 키들('searches', …)의 앞부분이 되지 않게 이름을 따로 둔다
   recentSearches: ['recent-searches'] as const,
+  // 내 정보(회원 정보 · 약관 동의). 사람마다 따로 둔다: 다른 사람으로 바뀐 뒤 늦게 온 응답이 그 사람의 값이 되지 않게
+  me: (userId: number) => ['me', userId] as const,
+  // 약관마다 지금 판
+  terms: ['terms'] as const,
+  // 내 여행자(탑승객 · 투숙객) 목록과 최대 인원
+  travelers: ['travelers'] as const,
   // 내 패스키 목록
   passkeys: ['passkeys'] as const,
   // 내 결제수단(카드) 목록과 고객 키

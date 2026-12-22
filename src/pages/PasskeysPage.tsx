@@ -1,11 +1,10 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
 import type { PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser';
 import { AppFooter } from '@/app/layout/AppFooter';
 import { AppHeader } from '@/app/layout/AppHeader';
 import { routes } from '@/app/routes';
 import { forgetGoogleSelection } from '@/features/auth/gis';
-import { loginPathFrom } from '@/features/auth/next';
+import { signOutToLogin } from '@/features/auth/relogin';
 import {
   RELOGIN_MESSAGE,
   UNSUPPORTED_MESSAGE,
@@ -128,7 +127,6 @@ function PasskeyRow({
  * - 삭제: 한 번 더 묻고, 패스키로 본인을 확인한 뒤 지운다.
  */
 export function PasskeysPage() {
-  const navigate = useNavigate();
   const supported = isPasskeySupported();
   // 로그인 없이 화면만 볼 때(off)는 조회하지 않고 빈 상태를 보여 준다
   const signedIn = authMode !== 'off';
@@ -241,14 +239,13 @@ export function PasskeysPage() {
   };
 
   /**
-   * 다시 로그인하러 간다. 로그인 상태를 지우는 순간 이 화면(RequireSession)이 로그인 화면으로 보내므로,
-   * 그 뒤에 돌아올 경로(returnTo)를 붙인 주소로 덮어쓴다. 로그인을 마치면 이 화면으로 돌아온다.
+   * 다시 로그인하러 간다. 로그인 상태를 지우는 순간 이 화면(RequireSession)이 돌아올 곳(returnTo)을 붙여 로그인 화면으로 보낸다.
+   * 서버 폐기(진행 중인 재발급을 기다릴 수 있다)를 기다리는 동안에도 돌아올 곳이 붙어 있다. 로그인을 마치면 이 화면으로 돌아온다.
    */
   const signInAgain = async () => {
     setBusy('relogin');
     forgetGoogleSelection();
-    await logout();
-    await navigate(loginPathFrom(routes.passkeys), { replace: true });
+    await signOutToLogin(routes.passkeys, logout);
   };
 
   return (

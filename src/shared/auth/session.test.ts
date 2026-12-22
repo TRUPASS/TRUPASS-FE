@@ -156,6 +156,35 @@ describe('세션 끝 시각 (sessionExpiresIn)', () => {
   });
 });
 
+describe('로그인한 사람의 정보 바꾸기 (setUser)', () => {
+  const renamed = { ...USER, name: '새 이름' };
+  const stored = () => JSON.parse(localStorage.getItem('tp.auth') ?? '{}');
+
+  it('다른 탭이 토큰을 바꾼 뒤 storage 이벤트가 오기 전이어도 낡은 토큰을 다시 적지 않는다', () => {
+    session.set(sessionFrom(tokens, USER));
+    localStorage.setItem(
+      'tp.auth',
+      JSON.stringify(sessionFrom({ ...tokens, refreshToken: 'rotated' }, USER)),
+    );
+
+    session.setUser(renamed);
+
+    expect(stored()).toMatchObject({ refreshToken: 'rotated', user: { name: '새 이름' } });
+    expect(session.get()?.refreshToken).toBe('rotated');
+  });
+
+  it('다른 탭이 다른 계정으로 로그인했으면 storage 이벤트가 오기 전이어도 그 로그인을 덮지 않는다', () => {
+    session.set(sessionFrom(tokens, USER));
+    const other = sessionFrom({ ...tokens, refreshToken: 'other' }, { ...USER, userId: 2 });
+    localStorage.setItem('tp.auth', JSON.stringify(other));
+
+    session.setUser(renamed);
+
+    expect(stored()).toMatchObject({ refreshToken: 'other', user: { userId: 2 } });
+    expect(session.get()?.user.userId).toBe(2);
+  });
+});
+
 describe('로그인 상태가 끝난 이유', () => {
   it('끝낸 이유를 남기고, 화면에 알리고 나면 지운다 (한 번만 알린다)', () => {
     const { result } = renderHook(() => useSessionEnd());
@@ -240,6 +269,36 @@ describe('로그인 상태가 끝난 이유', () => {
     removeItem.mockRestore();
 
     expect(order).toEqual(['set tp.auth.end', 'remove tp.auth']);
+  });
+
+  it('저장소에 쓰지 못한 로그인은 다시 읽어도 지우지 않는다. 저장소를 쓰게 되면 저장소를 따른다', () => {
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('막힘', 'SecurityError');
+    });
+    session.set(sessionFrom(tokens, USER));
+    expect(session.reload()?.user.userId).toBe(USER.userId);
+    expect(session.ended()).toBeNull();
+    blocked.mockRestore();
+
+    session.set(sessionFrom(tokens, USER));
+    localStorage.removeItem('tp.auth'); // 다른 탭이 로그아웃했다
+    expect(session.reload()).toBeNull();
+  });
+
+  it('저장소에 쓰지 못한 로그인이어도 그 뒤 다른 탭이 저장소를 바꿨으면 저장소를 따른다', () => {
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('가득 참', 'QuotaExceededError');
+    });
+    session.set(sessionFrom(tokens, USER));
+    blocked.mockRestore();
+
+    const other = sessionFrom(
+      { ...tokens, refreshToken: 'other' },
+      { ...USER, userId: 2, email: 'other@example.com' },
+    );
+    localStorage.setItem('tp.auth', JSON.stringify(other)); // storage 이벤트는 아직 오지 않았다
+    expect(session.get()?.user.userId).toBe(USER.userId);
+    expect(session.reload()?.user.userId).toBe(2);
   });
 
   it('새로 연 탭(새로고침)은 예전에 끝난 세션을 다시 알리지 않는다', async () => {

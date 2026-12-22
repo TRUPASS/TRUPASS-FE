@@ -292,8 +292,11 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   );
   await term(0).click();
   await page.waitForTimeout(80);
-  await page.click('.tiles .opt:nth-child(1)');
-  await page.waitForTimeout(80);
+  // 실제 저장 설정에서는 관심사를 비운 채 연다: 세 개를 고른다
+  for (const nth of [1, 5, 6]) {
+    await page.click(`.tiles .opt:nth-child(${nth})`);
+    await page.waitForTimeout(60);
+  }
   const tiles = await page.evaluate(() => {
     const b = [...document.querySelectorAll('.tiles input')];
     return { on: b.filter((x) => x.checked).length, locked: b.filter((x) => x.disabled).length };
@@ -310,13 +313,25 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     (await page.evaluate(() => document.querySelector('.inp:has(#su-nick) .num').textContent)) ===
       '3 / 12',
   );
+  // 출생 연도는 비운 채 연다: 고르지 않고 보내면 그 칸 아래에 이유를 보이고 넘어가지 않는다
+  await page.click('.su-form button[type="submit"]');
+  await page.waitForTimeout(200);
+  ok(
+    '출생 연도를 고르지 않으면 보내지 않는다',
+    at(page, '/signup?from=search') &&
+      (await page.textContent('#su-birth-h')) === '출생 연도를 골라 주세요.',
+  );
+  await page.selectOption('#su-birth', '1994');
   const mark = backend.calls.length;
   await go(page, '**/search/progress?*', () => page.click('.su-form button[type="submit"]'));
+  const sent = backend.calls.slice(mark);
   ok(
-    '가입 → 적어 둔 문장으로 검색을 시작해(POST /searches) 검색 중으로 간다',
+    '가입 → 회원 정보를 저장하고(PUT /users/me/profile) 적어 둔 문장으로 검색을 시작해(POST /searches) 검색 중으로 간다',
     at(page, '/search/progress?searchId=1&versionNo=1') &&
-      backend.calls.slice(mark).includes('POST /searches (토큰)'),
-    backend.calls.slice(mark).join(', '),
+      sent.indexOf('PUT /users/me/profile (토큰)') !== -1 &&
+      sent.indexOf('PUT /users/me/profile (토큰)') < sent.indexOf('POST /searches (토큰)') &&
+      sent.filter((c) => c === 'POST /searches (토큰)').length === 1,
+    sent.join(', '),
   );
   const stages = [];
   const t0 = Date.now();

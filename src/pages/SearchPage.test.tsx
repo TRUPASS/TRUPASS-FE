@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { withNotice } from '@/features/search/notice';
 import { mockDb } from '@/mocks/db';
-import { failure } from '@/mocks/fixtures/auth';
+import { failure, ok } from '@/mocks/fixtures/auth';
 import type { MockSearch } from '@/mocks/fixtures/search';
 import { createHandlers } from '@/mocks/handlers';
 import { session, sessionFrom } from '@/shared/auth/session';
@@ -385,6 +385,26 @@ describe('새 검색: 최근 검색', () => {
     expect(asked).toEqual([]);
   });
 
+  it('받는 동안에는 빈 목록 문구 대신 불러오는 중이라고 한다 (빈 문구는 빈 배열일 때만)', async () => {
+    signInMock();
+    let answer: () => void = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.get('*/searches', async () => {
+        await answered;
+        return HttpResponse.json(ok([]));
+      }),
+    );
+    renderSearchApp('/search');
+
+    expect(await within(box()).findByText('최근 검색을 불러오고 있습니다.')).toBeInTheDocument();
+    expect(within(box()).queryByText(EMPTY)).not.toBeInTheDocument();
+    answer();
+    expect(await within(box()).findByText(EMPTY)).toBeInTheDocument();
+  });
+
   it('불러오지 못하면 그렇게 알린다', async () => {
     signInMock();
     server.use(
@@ -398,6 +418,31 @@ describe('새 검색: 최근 검색', () => {
       await within(box()).findByText('최근 검색을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.'),
     ).toBeInTheDocument();
     expect(rows()).toHaveLength(0);
+  });
+
+  it('받아 둔 빈 목록이 있어도 다시 받다가 실패하면 실패를 알린다', async () => {
+    signInMock();
+    const router = renderSearchApp('/search', { staleTime: 30_000 });
+    expect(await within(box()).findByText(EMPTY)).toBeInTheDocument();
+
+    await router.navigate('/pay/mandate');
+    expect(await screen.findByText('결제 권한 화면')).toBeInTheDocument();
+    server.use(
+      http.get('*/searches', () =>
+        HttpResponse.json(failure('COMMON500', '서버 오류입니다.'), { status: 500 }),
+      ),
+    );
+    await router.navigate('/search');
+    await screen.findByRole('heading', { name: '최근 검색' });
+
+    await waitFor(
+      () =>
+        expect(
+          within(box()).getByText('최근 검색을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.'),
+        ).toBeInTheDocument(),
+      { timeout: 3000 },
+    );
+    expect(within(box()).queryByText(EMPTY)).not.toBeInTheDocument();
   });
 
   it('다른 화면에 다녀오면 받아 둔 목록을 그대로 두지 않고 다시 받는다', async () => {

@@ -14,7 +14,6 @@ import {
   failure,
   ok,
 } from './fixtures/auth';
-import { buildCheckoutSnapshot, parseMockScenario, type MockScenario } from './fixtures/checkout';
 import {
   challengeOf,
   documentOf,
@@ -29,7 +28,6 @@ import {
   validityOf,
   type MandateErrorCode,
 } from './fixtures/mandate';
-import { packageOptionsFixture } from './fixtures/packages';
 import { selectionError, type MockSelection } from './fixtures/offers';
 import {
   CHALLENGE_TTL_S,
@@ -58,6 +56,16 @@ import {
   type PaymentErrorCode,
 } from './fixtures/payment';
 import { PLACE_SCENARIO_ERRORS, placeRecommendationFor } from './fixtures/places';
+import { TERMS, agreementView, isProfileErrors, readProfile } from './fixtures/profile';
+import {
+  TRAVELER_ERRORS,
+  TRAVELER_LIMIT,
+  rangeError,
+  readPassport,
+  readProfile as readTraveler,
+  travelerView,
+  type TravelerErrorCode,
+} from './fixtures/travelers';
 import {
   combinationOf,
   offersOf,
@@ -77,10 +85,6 @@ import {
 // 실제 요청은 주소 끝의 `/` 를 떼고 나가므로 여기서도 뗀다.
 const apiBase = env.apiBaseUrl.replace(/\/+$/, '');
 const api = (path: string) => `${apiBase}${path}`;
-
-function scenarioFrom(request: Request): MockScenario | undefined {
-  return parseMockScenario(new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM));
-}
 
 // Mock 토큰은 사용자와 만료 시각을 그대로 담는다 (서버 쪽 저장 없이 검사할 수 있게).
 // refresh token 에는 세션이 끝나는 시각도 담는다: 토큰을 바꿔도 세션 끝은 미뤄지지 않는다
@@ -123,11 +127,20 @@ function readToken(token: string, kind: 'access' | 'refresh'): number | null {
   return Number.isInteger(id) ? id : null;
 }
 
+/** 내 정보 (백엔드 UserResDTO.Me). 회원 정보 입력 전이면 닉네임 · 출생 연도가 null 이고 profileCompleted 가 false 다 */
 function me(user: MockUser) {
+  const profile = user.profile;
   return {
     userId: user.userId,
     email: user.email,
     name: user.name,
+    pictureUrl: null,
+    nickname: profile?.nickname ?? null,
+    birthYear: profile?.birthYear ?? null,
+    gender: profile?.gender ?? null,
+    interests: [...(profile?.interests ?? [])].sort(),
+    agreements: agreementView(profile),
+    profileCompleted: profile !== undefined,
     createdAt: user.createdAt,
   };
 }
@@ -144,13 +157,29 @@ function signedInUser(request: Request): MockUser | Response {
   if (userId === null) {
     return json(failure('COMMON401_1', 'access token이 올바르지 않거나 만료됐습니다.'), 401);
   }
-  return mockDb.findUser(userId) ?? json(failure('USER404_1', '사용자를 찾을 수 없습니다.'), 404);
+  const user = mockDb.findUser(userId);
+  if (!user) return json(failure('USER404_1', '사용자를 찾을 수 없습니다.'), 404);
+  // 탈퇴한 회원의 access token 은 만료까지 남지만 백엔드처럼 USER401_1 로 거절한다
+  if (user.withdrawnAt) return json(failure('USER401_1', '탈퇴한 계정입니다.'), 401);
+  return user;
 }
 
 /** 패스키 · 재확인 에러 응답 (백엔드 PasskeyErrorCode 와 같은 상태 · 문구) */
 function passkeyFailure(code: PasskeyErrorCode): Response {
   const { status, message } = passkeyError(code);
   return json(failure(code, message), status);
+}
+
+/** 여행자 에러 응답 (백엔드 TravelerErrorCode 와 같은 상태 · 문구) */
+function travelerFailure(code: TravelerErrorCode): Response {
+  const { status, message } = TRAVELER_ERRORS[code];
+  return json(failure(code, message), status);
+}
+
+/** 주소의 여행자. 없거나 내 여행자가 아니면 TRAVELER404_1 */
+function ownTraveler(user: MockUser, travelerId: unknown) {
+  const found = mockDb.findTraveler(Number(travelerId));
+  return found && found.userId === user.userId ? found : travelerFailure('TRAVELER404_1');
 }
 
 /** 결제수단 에러 응답 (백엔드 PaymentErrorCode 와 같은 상태 · 문구) */
@@ -285,10 +314,7 @@ const COMBINATION_ERRORS = {
   COMBINATION400_3: '고를 수 없는 추가 선택입니다.',
 } as const;
 
-export function createHandlers({
-  forceScenario,
-  searchScenario,
-}: { forceScenario?: MockScenario; searchScenario?: SearchScenario } = {}) {
+export function createHandlers({ searchScenario }: { searchScenario?: SearchScenario } = {}) {
   return [
     // ── 로그인 (백엔드 AuthController 와 같은 규칙) ──
     http.post(api('/auth/google'), async ({ request }) => {
@@ -314,8 +340,8 @@ export function createHandlers({
       const token = body?.refreshToken ?? '';
       const read = readRefreshToken(token);
       const user = read ? mockDb.findUser(read.userId) : undefined;
-      // 모르는 토큰이거나 이미 쓴(폐기된) 토큰. 백엔드처럼 만료보다 먼저 본다
-      if (!read || !user || mockDb.refreshTokenUsed(token)) {
+      // 모르는 토큰이거나 이미 쓴(폐기된) 토큰. 탈퇴하면 그 회원의 토큰은 모두 폐기된다. 백엔드처럼 만료보다 먼저 본다
+      if (!read || !user || user.withdrawnAt || mockDb.refreshTokenUsed(token)) {
         return json(failure('AUTH401_3', 'refresh token이 올바르지 않습니다.'), 401);
       }
       // 세션 만료: 오래 쓰지 않아 토큰이 만료됐거나, 세션 절대 만료가 지났거나 곧 지난다.
@@ -337,6 +363,125 @@ export function createHandlers({
     http.get(api('/users/me'), ({ request }) => {
       const user = signedInUser(request);
       return user instanceof Response ? user : json(ok(me(user)));
+    }),
+
+    // 회원 정보 입력 · 수정 (백엔드 UserController.updateProfile 과 같은 검사 · 문구)
+    http.put(api('/users/me/profile'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const read = readProfile(await request.json().catch(() => null));
+      if (isProfileErrors(read)) return INVALID_INPUT(read);
+      if (read.birthYear > Number(seoulDate(Date.now()).slice(0, 4))) {
+        return json(failure('USER400_1', '출생 연도가 올바르지 않습니다.'), 400);
+      }
+      await delay();
+      // 기다리는 사이 탈퇴했으면 지운 개인정보를 다시 저장하지 않는다 (백엔드는 회원 행을 잠가 탈퇴와 한 줄로 세운다)
+      if (mockDb.findUser(user.userId)?.withdrawnAt) {
+        return json(failure('USER401_1', '탈퇴한 계정입니다.'), 401);
+      }
+      const saved = mockDb.updateProfile(user.userId, read);
+      return saved
+        ? json(ok(me(saved)))
+        : json(failure('USER404_1', '사용자를 찾을 수 없습니다.'), 404);
+    }),
+
+    // 회원 탈퇴 (백엔드 UserController.withdraw). 패스키가 있으면 재확인 토큰(USER_WITHDRAW)이 있어야 한다.
+    // 패스키가 없으면 헤더 없이 통과한다(첫 패스키 등록처럼 "최근 로그인" 관문은 늘 통과. PASSKEY403_6 은 테스트에서 덮어써서 낸다)
+    http.delete(api('/users/me'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      if (mockDb.passkeysOf(user.userId).length > 0 || request.headers.get('X-Step-Up-Token')) {
+        const denied = consumeStepUp(request, user, 'USER_WITHDRAW');
+        if (denied) return denied;
+      }
+      mockDb.withdrawUser(user.userId);
+      return json(ok());
+    }),
+
+    http.get(api('/terms'), ({ request }) => {
+      const user = signedInUser(request);
+      return user instanceof Response ? user : json(ok(TERMS));
+    }),
+
+    // ── 여행자(탑승객 · 투숙객). 백엔드 TravelerController 와 같은 검사 순서 · 코드 · 문구 ──
+    http.get(api('/travelers'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      return json(
+        ok({
+          maxCount: TRAVELER_LIMIT,
+          travelers: mockDb.travelersOf(user.userId).map(travelerView),
+        }),
+      );
+    }),
+
+    http.post(api('/travelers'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+      const profile = readTraveler(body);
+      const passport = body?.passport == null ? null : readPassport(body.passport, 'passport.');
+      const errors = {
+        ...('errors' in profile ? profile.errors : {}),
+        ...(passport && 'errors' in passport ? passport.errors : {}),
+      };
+      if (Object.keys(errors).length > 0 || !('ok' in profile)) return INVALID_INPUT(errors);
+      const pp = passport && 'ok' in passport ? passport.ok : null;
+      const range = rangeError(profile.ok.birthDate, pp?.expiresOn ?? null);
+      if (range) return travelerFailure(range);
+      const mine = mockDb.travelersOf(user.userId);
+      // 백엔드처럼 인원 한도를 본인 중복보다 먼저 본다
+      if (mine.length >= TRAVELER_LIMIT) return travelerFailure('TRAVELER409_2');
+      if (profile.ok.self && mine.some((t) => t.self)) return travelerFailure('TRAVELER409_1');
+      const added = mockDb.addTraveler({ userId: user.userId, ...profile.ok, passport: pp });
+      return json(created(travelerView(added)), 201);
+    }),
+
+    http.put(api('/travelers/:travelerId'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const found = ownTraveler(user, params.travelerId);
+      if (found instanceof Response) return found;
+      const profile = readTraveler(await request.json().catch(() => null));
+      if ('errors' in profile) return INVALID_INPUT(profile.errors);
+      const range = rangeError(profile.ok.birthDate, null);
+      if (range) return travelerFailure(range);
+      const otherSelf = mockDb
+        .travelersOf(user.userId)
+        .some((t) => t.self && t.travelerId !== found.travelerId);
+      if (profile.ok.self && otherSelf) return travelerFailure('TRAVELER409_1');
+      return json(ok(travelerView(mockDb.updateTraveler(found.travelerId, profile.ok)!)));
+    }),
+
+    http.put(api('/travelers/:travelerId/passport'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const found = ownTraveler(user, params.travelerId);
+      if (found instanceof Response) return found;
+      const passport = readPassport(await request.json().catch(() => null));
+      if ('errors' in passport) return INVALID_INPUT(passport.errors);
+      const range = rangeError(null, passport.ok.expiresOn);
+      if (range) return travelerFailure(range);
+      return json(
+        ok(travelerView(mockDb.updateTraveler(found.travelerId, { passport: passport.ok })!)),
+      );
+    }),
+
+    http.delete(api('/travelers/:travelerId/passport'), ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const found = ownTraveler(user, params.travelerId);
+      if (found instanceof Response) return found;
+      return json(ok(travelerView(mockDb.updateTraveler(found.travelerId, { passport: null })!)));
+    }),
+
+    http.delete(api('/travelers/:travelerId'), ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const found = ownTraveler(user, params.travelerId);
+      if (found instanceof Response) return found;
+      mockDb.deleteTraveler(found.travelerId);
+      return json(ok());
     }),
 
     // ── 패스키 · 재확인(step-up). 코드 · 상태 · 응답 모양은 백엔드 계약과 같다 ──
@@ -915,56 +1060,6 @@ export function createHandlers({
     http.get(api('/searches/:searchId/versions/:versionNo'), ({ request, params }) => {
       const search = ownSearch(request, params);
       return search instanceof Response ? search : json(ok(versionOf(search, Date.now())));
-    }),
-
-    http.post(api('/api/trip-requests'), async ({ request }) => {
-      const body = (await request.json()) as Schemas['CreateTripRequestBody'];
-      if (!body?.message?.trim()) {
-        return HttpResponse.json({ message: 'message is required' }, { status: 400 });
-      }
-      await delay();
-      return HttpResponse.json<Schemas['CreateTripRequestResponse']>(
-        { requestId: mockDb.nextId('req') },
-        { status: 201 },
-      );
-    }),
-
-    http.get(api('/api/trip-requests/:requestId/packages'), async () => {
-      await delay();
-      return HttpResponse.json<Schemas['PackageOption'][]>(packageOptionsFixture);
-    }),
-
-    http.post(api('/api/checkouts'), async ({ request }) => {
-      const body = (await request.json()) as Schemas['CreateCheckoutBody'];
-      const checkoutId = mockDb.nextId('chk');
-      mockDb.saveCheckout(checkoutId, {
-        packageId: body.packageId,
-        scenario: forceScenario ?? scenarioFrom(request) ?? 'SUCCESS',
-        ticks: 0,
-      });
-      await delay();
-      return HttpResponse.json<Schemas['CreateCheckoutResponse']>({ checkoutId }, { status: 201 });
-    }),
-
-    http.post(api('/api/checkouts/:checkoutId/mandate'), async () => {
-      // TODO: 패스키 서명 형식이 정해지면 body 를 검증한다.
-      await delay();
-      return new HttpResponse(null, { status: 204 });
-    }),
-
-    http.get(api('/api/checkouts/:checkoutId'), ({ params, request }) => {
-      const checkoutId = String(params.checkoutId);
-      // 직접 URL 로 들어온 경우(새로고침 등)에도 동작하도록 없으면 만든다.
-      const checkout =
-        mockDb.getCheckout(checkoutId) ??
-        mockDb.saveCheckout(checkoutId, { packageId: 'unknown', scenario: 'SUCCESS', ticks: 0 });
-
-      // ?mockScenario= 로 언제든 시나리오를 바꿀 수 있다.
-      checkout.scenario = forceScenario ?? scenarioFrom(request) ?? checkout.scenario;
-      const snapshot = buildCheckoutSnapshot(checkout.scenario, checkout.ticks);
-      checkout.ticks += 1;
-
-      return HttpResponse.json<Schemas['CheckoutStatusResponse']>(snapshot);
     }),
   ];
 }

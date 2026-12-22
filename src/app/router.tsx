@@ -1,16 +1,13 @@
 import { createBrowserRouter, type RouteObject } from 'react-router';
 import { RequireSession } from '@/features/auth/RequireSession';
 import { SessionEndGate } from '@/features/auth/SessionEndGate';
-import { ApprovalPage } from '@/pages/ApprovalPage';
-import { ChatPage } from '@/pages/ChatPage';
+import { AccountPage } from '@/pages/AccountPage';
 import { CheckoutPage } from '@/pages/CheckoutPage';
-import { CheckoutStatusPage } from '@/pages/CheckoutStatusPage';
 import { CompletePage } from '@/pages/CompletePage';
 import { LandingPage } from '@/pages/LandingPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { MandatePage } from '@/pages/MandatePage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
-import { PackagesPage } from '@/pages/PackagesPage';
 import { PasskeysPage } from '@/pages/PasskeysPage';
 import { PayingPage } from '@/pages/PayingPage';
 import { PaymentFailPage } from '@/pages/PaymentFailPage';
@@ -22,6 +19,7 @@ import { SearchingPage } from '@/pages/SearchingPage';
 import { SearchPage } from '@/pages/SearchPage';
 import { SignupPage } from '@/pages/SignupPage';
 import { StyleGuidePage } from '@/pages/StyleGuidePage';
+import { TravelersPage } from '@/pages/TravelersPage';
 import { TripsPage } from '@/pages/TripsPage';
 import { DesignLayout } from './layout/DesignLayout';
 import { forgetScrollOnFreshVisit } from './layout/scrollMemory';
@@ -60,6 +58,14 @@ export const router = createBrowserRouter([
       { path: routes.complete, element: <CompletePage /> },
       { path: routes.trips, element: <TripsPage /> },
       {
+        path: routes.account,
+        element: (
+          <RequireSession>
+            <AccountPage />
+          </RequireSession>
+        ),
+      },
+      {
         path: routes.paymentMethods,
         element: (
           <RequireSession>
@@ -75,17 +81,21 @@ export const router = createBrowserRouter([
           </RequireSession>
         ),
       },
+      {
+        path: routes.travelers,
+        element: (
+          <RequireSession>
+            <TravelersPage />
+          </RequireSession>
+        ),
+      },
       { path: routes.styleguide, element: <StyleGuidePage /> },
     ]),
   },
-  // API 연동 뼈대: Mock API 로 요청 → 패키지 → 승인 → 진행 상태가 이어진다. 위 화면에 API 를 붙이면서 하나씩 합친다.
+  // 디자인 틀 밖의 화면: 토스 결제창이 돌아오는 주소와 없는 주소
   {
     element: <RootLayout />,
     children: gated([
-      { path: routes.chat, element: <ChatPage /> },
-      { path: routes.packages, element: <PackagesPage /> },
-      { path: routes.approval, element: <ApprovalPage /> },
-      { path: routes.checkoutStatus, element: <CheckoutStatusPage /> },
       { path: routes.paymentSuccess, element: <PaymentSuccessPage /> },
       { path: routes.paymentFail, element: <PaymentFailPage /> },
       { path: '*', element: <NotFoundPage /> },

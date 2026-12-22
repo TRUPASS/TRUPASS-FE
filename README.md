@@ -5,8 +5,8 @@ Trupass — "말 한 번으로 떠나고, 결제는 서명 한 번" AI 여행 �
 > **화면**은 디자인까지 입혀져 있고, 지금은 예시 데이터로 채워져 있습니다
 > (랜딩 → 로그인 → 회원 정보 → 검색 → 결과 → 장소 → 결제 → 내 여행).
 > **Google 로그인**은 백엔드와 연동되어 있습니다 (아래 [로그인 (Google)](#로그인-google)).
-> **그 밖의 API 연동**은 뼈대가 따로 있습니다 (OpenAPI 타입 생성, MSW Mock, 요청 → 패키지 → 승인 → 진행 상태).
-> 디자인된 화면에 API 를 붙이면서 뼈대 페이지를 하나씩 합쳐 갑니다. 실제 패스키·토스 연동은 아직 없습니다.
+> 회원 정보 입력 · 약관 재동의 · 검색 · 장소 · 결제 권한 · 탑승객 · 투숙객 · 설정은 백엔드 API 에 붙어 있고, 결제 실행(주문)은 아직 예시 데이터입니다.
+> API 타입은 OpenAPI 스펙에서 생성하고, 백엔드 없이 개발할 때는 MSW Mock 으로 같은 계약을 흉내 냅니다.
 
 ## 5분 온보딩
 
@@ -47,22 +47,9 @@ pnpm dev
 http://localhost:5173 을 열면 랜딩부터 결제 완료 · 내 여행까지 디자인된 화면을 눌러 볼 수 있습니다.
 이 화면들은 예시 데이터로 그리므로 백엔드와 Mock 설정 없이도 동작합니다.
 
-**API 연동 뼈대 — Mock 모드** (백엔드 없이 개발) — `.env.local` 에 `VITE_USE_MOCK=true`
+**Mock 모드** (백엔드 없이 개발) — `.env.local` 에 `VITE_USE_MOCK=true`. Mock 로그인으로 들어가 회원 정보 입력부터 검색 · 결과 · 장소 · 설정까지 이어 볼 수 있습니다. 검색 Mock 시나리오는 아래 [검색 (API)](#검색-api)의 `?mockScenario=` 입니다.
 
-http://localhost:5173/chat → 대화 → 패키지 비교 → 승인 → 진행 상태 순서로 이동할 수 있고,
-진행 상태 페이지는 폴링할 때마다 Mock Saga 단계가 하나씩 진행됩니다.
-
-Mock 시나리오는 URL 쿼리로 바꿀 수 있습니다.
-
-| 쿼리                             | 결과                                             |
-| -------------------------------- | ------------------------------------------------ |
-| (없음) / `?mockScenario=SUCCESS` | 모든 단계 성공 → `COMPLETED`                     |
-| `?mockScenario=SOLD_OUT`         | 숙소 HOLD 실패(매진) → 항공 HOLD 보상 → `FAILED` |
-| `?mockScenario=MANUAL_REVIEW`    | 숙소 PAY 실패 → `NEEDS_MANUAL_REVIEW`            |
-
-예: `http://localhost:5173/checkout/demo?mockScenario=SOLD_OUT`
-
-**API 연동 뼈대 — 실서버 모드** — 백엔드를 `http://localhost:8080` 에 띄우고 `.env.local` 에 `VITE_USE_MOCK=false`
+**실서버 모드** — 백엔드를 `http://localhost:8080` 에 띄우고 `.env.local` 에 `VITE_USE_MOCK=false`
 
 > 백엔드에서 `http://localhost:5173` 에 대한 CORS 를 허용해야 합니다.
 
@@ -82,34 +69,32 @@ Mock 시나리오는 URL 쿼리로 바꿀 수 있습니다.
 
 ## 화면
 
-| 경로               | 화면                                                            |
-| ------------------ | --------------------------------------------------------------- |
-| `/`                | 랜딩 — 스크롤 소개와 항공 · 숙소 · 체험 문장 입력               |
-| `/login`           | 로그인 — Google 계정으로 계속하기                               |
-| `/signup`          | 회원 정보 입력 (최초 1회)                                       |
-| `/search`          | 새 검색 (로그인 후)                                             |
-| `/search/progress` | 검색 중 — 지구본 위 비행기와 호텔                               |
-| `/results`         | 검색 결과 — 항공권과 숙소 조합. `?rev=2` 는 수정 요청 뒤의 결과 |
-| `/places`          | 숙소 주변 추천 장소                                             |
-| `/pay/mandate`     | 결제 권한 등록 (첫 결제 때 한 번)                               |
-| `/pay/checkout`    | 결제 확인                                                       |
-| `/pay/processing`  | 결제 진행                                                       |
-| `/pay/complete`    | 결제 완료                                                       |
-| `/trips`           | 내 여행                                                         |
-| `/styleguide`      | 디자인 기준 — 색 · 글꼴 · 컴포넌트 · 움직임을 한 장에 모은 문서 |
+| 경로                 | 화면                                                            |
+| -------------------- | --------------------------------------------------------------- |
+| `/`                  | 랜딩 — 스크롤 소개와 항공 · 숙소 · 체험 문장 입력               |
+| `/login`             | 로그인 — Google 계정으로 계속하기                               |
+| `/signup`            | 회원 정보 입력 (최초 1회)                                       |
+| `/search`            | 새 검색 (로그인 후)                                             |
+| `/search/progress`   | 검색 중 — 지구본 위 비행기와 호텔                               |
+| `/results`           | 검색 결과 — 항공권과 숙소 조합. `?rev=2` 는 수정 요청 뒤의 결과 |
+| `/places`            | 숙소 주변 추천 장소                                             |
+| `/pay/mandate`       | 결제 권한 등록 (첫 결제 때 한 번)                               |
+| `/pay/checkout`      | 결제 확인                                                       |
+| `/pay/processing`    | 결제 진행                                                       |
+| `/pay/complete`      | 결제 완료                                                       |
+| `/trips`             | 내 여행                                                         |
+| `/account/travelers` | 탑승객 · 투숙객(여행자) 관리 — 결제 전에 미리 등록해 둔다       |
+| `/account`           | 설정 — 회원 정보 수정 · 여행 혜택 · 알림 수신 · 회원 탈퇴       |
+| `/styleguide`        | 디자인 기준 — 색 · 글꼴 · 컴포넌트 · 움직임을 한 장에 모은 문서 |
 
 검색 중 · 검색 결과는 주소에 `?searchId=12&versionNo=1` 이 붙으면 백엔드 검색 API 로 그리고, 없으면 예시 화면입니다. 아래 [검색 (API)](#검색-api).
 
-아래는 API 연동 뼈대 페이지입니다. 위 화면에 API 를 붙이면서 하나씩 합칩니다.
+아래는 디자인 틀 밖의 화면입니다. 예전 API 연동 뼈대(`/chat` · `/packages/:requestId` · `/checkout/:checkoutId` · `/checkout/:checkoutId/approve`)는 지금 흐름(검색 → 장소 → 결제)이 대신해 지웠습니다.
 
-| 경로                            | 페이지         |
-| ------------------------------- | -------------- |
-| `/chat`                         | 대화           |
-| `/packages/:requestId`          | 패키지 비교    |
-| `/checkout/:checkoutId/approve` | 승인           |
-| `/checkout/:checkoutId`         | 진행·결과      |
-| `/payments/success`             | 토스 결제 성공 |
-| `/payments/fail`                | 토스 결제 실패 |
+| 경로                | 페이지                                  |
+| ------------------- | --------------------------------------- |
+| `/payments/success` | 토스 결제 성공 (`toss.ts` 의 성공 주소) |
+| `/payments/fail`    | 토스 결제 실패                          |
 
 ## 디자인 시스템
 
@@ -198,9 +183,11 @@ Mock 시나리오는 URL 쿼리로 바꿀 수 있습니다.
 ```
 로그인 화면 ── Google 로그인 버튼(Google Identity Services) ──▶ ID 토큰
             ── POST /auth/google {idToken} ──▶ access token(30분) + refresh token(쓰지 않으면 3시간) + 세션 끝(로그인한 때부터 12시간) + user + newUser
-newUser = true  → 회원 정보 입력(/signup) → 검색
-newUser = false → 돌아갈 경로(returnTo)가 있으면 그 화면, 랜딩에서 적어 둔 문장이 있으면 그 문장으로 검색 시작(/search?start=1), 없으면 새 검색(/search)
+user.profileCompleted = false → 회원 정보 입력(/signup) ── PUT /users/me/profile ──▶ 검색
+user.profileCompleted = true  → 돌아갈 경로(returnTo)가 있으면 그 화면, 랜딩에서 적어 둔 문장이 있으면 그 문장으로 검색 시작(/search?start=1), 없으면 새 검색(/search)
 ```
+
+회원 정보 입력으로 보낼지는 `newUser` 가 아니라 `user.profileCompleted` 로 정합니다(`GET /users/me` 도 같은 모양). `newUser` 는 처음 로그인한 한 번만 `true` 라서, 가입만 하고 입력을 마치지 않고 나간 사람을 놓칩니다.
 
 ### 로그인 방식 (환경 변수로 정해진다)
 
@@ -244,6 +231,7 @@ TRUPASS 용 OAuth 2.0 클라이언트(웹 애플리케이션)는 발급되어 �
 - API 호출(`apiClient`)은 `Authorization: Bearer {accessToken}` 을 자동으로 붙입니다 (`src/shared/auth/authFetch.ts`).
   access token 이 만료되면(또는 401 을 받으면) `POST /auth/refresh` 로 새 쌍을 받아 같은 요청을 한 번 더 보냅니다.
   refresh token 은 한 번만 쓸 수 있어서(다시 쓰면 백엔드가 그 사람의 토큰을 모두 폐기한다) 동시에 여러 요청이 만료돼도 한 번만 바꾸고, 다른 탭과는 Web Locks 로 차례를 맞춥니다.
+- 개인 정보를 보내거나 계정을 바꾸는 요청(회원 정보 저장 · 탈퇴 · 여행자)은 `authFetchAs(userId)` 로 시작한 사람에게 묶습니다. 토큰을 고르는 때 로그인한 사람이 다르면 보내지 않고 `AccountChangedError` 를 던집니다.
 - 세션에는 끝이 있습니다. 토큰을 쓰지 않은 채 refresh token 수명이 지나거나, 토큰을 바꿔 왔어도 로그인한 때부터 정해진 시간(`sessionExpiresIn`, 세션 끝까지 남은 초)이 지나면 다시 로그인해야 합니다.
   `sessionExpiresIn` 은 로그인 · 토큰 재발급 응답에서 받아 끝나는 시각으로 저장합니다. 이 값을 주지 않는 백엔드나 예전에 저장한 값에는 없을 수 있고, 그때는 refresh token 만료 시각만 봅니다.
 - 로그인 상태가 끝난 이유를 구분합니다 (`SessionEnd`).
@@ -257,14 +245,62 @@ TRUPASS 용 OAuth 2.0 클라이언트(웹 애플리케이션)는 발급되어 �
   `returnTo` 는 앱 안의 경로만 받습니다(`/` 로 시작, `//` · `/\` · 스킴 · 로그인 · 회원 정보 입력 화면 제외. `src/features/auth/next.ts` 의 `safeReturnTo`). 처음 가입하는 계정은 지금처럼 회원 정보 입력을 거칩니다.
 - 앱을 열 때 `GET /users/me` 로 로그인이 유효한지 확인하고 이름 · 사진을 최신으로 맞춥니다 (`src/app/SessionSync.tsx`).
 - 로그아웃은 상단 바의 계정 메뉴(모바일은 메뉴 단추), 회원 정보 입력 화면의 [로그아웃], 랜딩 푸터(로그인한 상태면 [로그인] 자리가 같은 모양의 [로그아웃]이 됩니다)에 있습니다. `POST /auth/logout` 으로 refresh token 을 폐기합니다.
-- 로그인하지 않고 열면 막는 화면은 지금 회원 정보 입력, 결제수단 관리(`/account/payment-methods`), 패스키 관리(`/account/passkeys`), 결제 권한 등록(`/pay/mandate`) 넷입니다(`RequireSession`). 검색은 화면을 막지 않고, 로그인 전에 검색을 시작하면 적은 문장을 남겨 둔 채 로그인으로 보냅니다(아래 [검색 (API)](#검색-api)). 결제 확인부터의 화면은 아직 예시 데이터라 막지 않았습니다.
+  백엔드는 그 refresh token 이 속한 세션의 토큰을 모두 폐기합니다(같은 토큰으로 진행 중이던 재발급이 받은 새 토큰 포함, 다른 기기의 세션은 남음).
+  - 로그아웃을 누르면 이 기기의 로그인 상태를 바로 지우고, 진행 중인 재발급의 결과는 버립니다(새 토큰을 저장하지 않음). 그 응답이 `AUTH401_3` 이어도 이미 로그아웃한 것으로 보고 안내를 띄우지 않습니다.
+  - `POST /auth/logout` 은 진행 중인 재발급(다른 탭 포함, Web Locks)이 끝난 뒤에 보냅니다(`afterRefresh`, 각각 10초까지만 기다리고 `keepalive` 로 보냄). 로그아웃이 먼저 서버에 닿고 같은 토큰의 재발급이 뒤따르면 백엔드가 탈취로 보고 다른 기기의 세션까지 폐기하기 때문입니다. 이미 재발급에 쓴 토큰을 보내도 백엔드가 세션째 폐기합니다.
+  - 로그인이 필요한 화면(설정 · 여행자 · 결제수단 · 패스키 · 회원 정보 입력 등)에서 로그아웃하면 랜딩으로 옮긴 화면을 먼저 그린 뒤(`flushSync`) 로그인 상태를 지웁니다. 미뤄 그리는 사이 상태가 먼저 지워지면 그 화면이 로그인 화면으로 보냈습니다.
+- 로그인하지 않고 열면 막는 화면은 지금 회원 정보 입력, 설정(`/account`), 탑승객 · 투숙객(`/account/travelers`), 결제수단 관리(`/account/payment-methods`), 패스키 관리(`/account/passkeys`), 결제 권한 등록(`/pay/mandate`)입니다(`RequireSession`). 검색은 화면을 막지 않고, 로그인 전에 검색을 시작하면 적은 문장을 남겨 둔 채 로그인으로 보냅니다(아래 [검색 (API)](#검색-api)). 결제 확인부터의 화면은 아직 예시 데이터라 막지 않았습니다.
 
-### 백엔드에 아직 없는 것
+### 회원 정보 입력 (`PUT /users/me/profile`)
 
-- **회원 정보(닉네임 · 출생 연도 · 성별 · 관심사 · 약관 동의)를 받는 API 가 없습니다.** 지금은 회원 정보 입력 화면에서 확인만 하고 서버로 보내지 않습니다(`SignupForm` 의 제출 부분).
-  예를 들어 `PATCH /users/me {nickname, birthYear, gender, interests[], agreements}` 가 생기면 그곳에서 보내면 됩니다.
-- **회원 정보를 입력했는지 알 수 있는 값이 없습니다.** `newUser` 는 처음 로그인한 그 한 번만 `true` 라서, 회원 정보 입력을 마치지 않고 나가면 다시 그 화면으로 오지 않습니다.
-  `GET /users/me` 에 `profileCompleted` 같은 값이 생기면 그것으로 회원 정보 입력에 보낼지 정하는 것이 맞습니다.
+- **저장**: 닉네임(앞뒤 공백을 지우고 2~12자, 제어 문자 불가) · 출생 연도(1900년 ~ 올해) · 성별(`FEMALE` · `MALE`, "선택 안 함"은 `null`) · 관심사(0~3개, `FOOD` 등 enum 이름) · 약관(필수 두 개는 `true`)을 보냅니다.
+  보내기 전에 백엔드와 같은 규칙 · 문구로 확인하고, 서버가 거절하면 `COMMON400_1` 의 `result`(`{"칸 경로": "메시지"}`)를 그 칸 아래에, `USER400_1` 은 출생 연도 칸 아래에 그대로 보여 줍니다.
+  처음 열 때 닉네임만 Google 계정의 이름으로 채우고, 출생 연도 · 관심사는 비우며 약관은 직접 체크하게 둡니다(로그인 없이 화면만 볼 때는 디자인의 예시 값). 약관 옆에는 `GET /terms` 의 판(`v1`)을 적습니다. 판을 받기 전이거나 받지 못했으면 약관을 체크할 수 없고(다시 시도를 둡니다), 저장 직전에 판이 바뀌었으면 보내지 않고 새 판을 보여 준 뒤 다시 동의하게 합니다.
+- **저장한 뒤**: 응답(`Me`, `profileCompleted: true`)으로 로그인 상태와 받아 둔 내 정보를 바꾸고 다음 화면(보던 경로 → 적어 둔 문장의 검색 → 새 검색)으로 갑니다.
+  넘기는 일은 회원 정보 입력 화면 한 곳에서만 합니다(폼과 화면이 함께 옮기면 `/search?start=1` 이 두 번 열려 검색이 두 번 시작될 수 있습니다). 저장을 기다리는 사이 화면을 떠났거나 계정이 바뀌었으면 옮기지 않습니다.
+- **막는 화면**: 회원 정보 입력 전이면 검색 · 결제 · 내 여행 · 계정 화면을 회원 정보 입력으로 보냅니다(`DesignLayout`). 랜딩 · 로그인 · 디자인 기준은 그대로 둡니다.
+  기기에 남은 값은 낡았을 수 있어(다른 기기에서 입력을 마쳤을 수 있다) 이 탭에서 서버로 확인한 값(로그인 응답 · `GET /users/me` · 저장 응답)일 때만 막습니다(`session.confirmed()`). 이미 입력을 마친 사람이 `/signup` 을 열면 다음 화면으로 보냅니다.
+- 화면에 부르는 이름은 닉네임이 먼저이고, 없으면 Google 계정의 이름입니다. 입력한 관심사 · 연령대는 백엔드가 AI 조합 추천과 장소 추천에 씁니다(FE 는 저장만 합니다).
+
+### 약관 재동의
+
+- `GET /users/me`(로그인 응답 `user` 도 같음)의 `agreements.outdated` 는 지금 판이 아닌 판에 동의한 약관, `reconsentRequired` 는 회원 정보 입력을 마친 회원의 필수 약관 중 하나라도 `outdated` 면 `true` 입니다. 약관마다 지금 판은 `GET /terms`(`[{type, required, version}]`)이고 회원 정보 입력 · 재동의 화면의 약관 옆에 적습니다.
+- `reconsentRequired` 가 `true` 면 앱에 들어올 때(로그인 · 회원 정보 입력 화면 제외) 닫을 수 없는 재동의 창을 띄웁니다(`src/features/profile/ReconsentGate.tsx`). 동의하거나 로그아웃합니다.
+  창을 열 때마다 `GET /terms` 를 새로 받고, 받기 전에는 체크도 동의도 받지 않습니다(체크는 그때 보인 판에만 유효해서, 화면의 판이 바뀌면 풀립니다). 동의하면 `PUT /users/me/profile` 에 저장 직전의 `Me` 의 닉네임 · 출생 연도 · 성별 · 관심사를 그대로 넣고 약관을 `true` 로 보냅니다. 응답의 `reconsentRequired` 가 `false` 가 되면 창이 닫힙니다.
+- 앱을 쓰는 사이 필수 약관이 바뀌었으면 설정의 저장(회원 정보 · 마케팅 수신)은 보내지 않고 재동의 창부터 띄웁니다. 재동의 창도 저장 직전에 `GET /terms` 로 판을 다시 확인해, 화면에 보인 판과 다르면 새 판을 보여 주고 다시 체크하게 합니다.
+- 마케팅(선택)도 지난 판이면 창에서 체크하지 않은 채 함께 묻습니다. 보지 않은 새 판에 동의한 것으로 적지 않기 위해서이고, 체크하지 않으면 수신이 해제된다고 알립니다. 마케팅만 지난 판이면 창을 띄우지 않고 설정의 마케팅 수신 옆에 "새 약관 동의 필요"만 표시합니다.
+- 지금 판은 모두 `v1` 이라 실제로 재동의가 뜨는 회원은 없습니다. 확인하려면 로컬 DB 에서 `UPDATE user_agreements SET version='v0' WHERE terms_type='TERMS_OF_SERVICE';` 를 실행합니다. Mock 에서는 `mockDb.setAgreementVersion(userId, 'TERMS_OF_SERVICE', 'v0')` 입니다.
+
+### 설정 (`/account`)
+
+계정 메뉴의 [설정]으로 옵니다. 여행자 · 결제수단 · 패스키 화면으로 가는 줄과 아래 세 패널을 둡니다(`src/features/account/`).
+
+- **회원 정보 수정**: 회원 정보 입력 폼(`ProfileForm`)을 약관 칸 없이 그대로 쓰고 `PUT /users/me/profile` 로 전체를 다시 보냅니다. 약관은 지금 동의를 그대로 보내되, 마케팅 약관이 지난 판이면 수신 동의를 이어 보내지 않습니다(보내면 보지 않은 새 판에 동의한 것으로 기록되므로, 그 경우 미리 알립니다).
+- **저장 순서**: 회원 정보 입력 · 수정 · 마케팅 수신 · 재동의의 `PUT /users/me/profile` 은 한 줄로 차례대로 보내고(mutation scope), 본문은 저장 직전에 `GET /users/me` 로 받은 최신 값으로 만듭니다. 어느 쪽이든 저장 중이면 설정의 두 패널을 잠그고, 폼은 저장 중에 칸을 잠급니다.
+- **여행 혜택 · 알림 수신**: 같은 API 에 `agreements.marketing` 만 바꿔 보냅니다. 켜 있으면 `agreements.marketingAgreedAt`(지금 유지 중인 동의 시각)을 보입니다. 마케팅 약관이 지난 판이면 "새 약관 동의 필요"와 [새 약관에 동의]를 둡니다. 체크 상태는 서버 응답으로만 바뀝니다.
+- **회원 탈퇴(`DELETE /users/me`)**: "여행자(여권) 정보와 패스키가 함께 삭제된다"는 확인을 받은 뒤, 패스키가 있으면 기존 재확인 흐름(`withStepUp`: `POST /step-up/options {action: "USER_WITHDRAW"}` → 패스키 → `POST /step-up/verify`)으로 받은 토큰을 `X-Step-Up-Token` 에 싣습니다.
+  패스키가 없으면 헤더 없이 보냅니다(목록이 낡아 재확인에서 `PASSKEY403_1` 이 오면 헤더 없이 다시 보냅니다). 보내기 직전마다 탈퇴를 시작한 계정인지 확인해, 그사이 다른 탭에서 다른 계정으로 로그인했으면 보내지 않습니다. Google 로그인한 지 10분이 지났으면 `PASSKEY403_6` 이고 [다시 로그인](돌아올 곳 `/account`)을 보입니다. 헤더가 없거나(`PASSKEY403_2`) 토큰이 만료됐거나 이미 썼으면(`PASSKEY403_3`) 재확인부터 다시 하라고 합니다(패스키 창을 저절로 다시 띄우지 않습니다).
+  성공하면 첫 화면으로 옮긴 뒤 이 기기의 로그인 상태를 지웁니다. 이동을 `flushSync` 로 바로 그려, 지우는 순간 이 화면(`RequireSession`)이 로그인 화면으로 보내지 않게 합니다. 탈퇴한 회원의 남은 access token 은 `USER401_1`(401)이라 기존 처리(재발급 실패 → 로그아웃)를 따릅니다.
+
+## 탑승객 · 투숙객 (여행자 API)
+
+결제 확인 화면의 [탑승객 · 투숙객]과 설정의 `/account/travelers` 가 같은 목록 · 편집(`src/features/travelers/TravelerManager.tsx`)을 씁니다. 결제 확인 화면에서는 창(`Modal`)으로 띄웁니다. 패스키 재확인은 없습니다.
+
+```
+GET    /travelers                      { maxCount, travelers[] }  본인이 맨 앞, 나머지는 등록 순
+POST   /travelers                      등록(201). 여권은 함께 보내도 되고 나중에 넣어도 된다
+PUT    /travelers/{id}                 기본 정보 전체 수정 (여권은 바뀌지 않는다)
+PUT    /travelers/{id}/passport        여권 넣기 · 바꾸기
+DELETE /travelers/{id}/passport        여권 지우기 (이미 없어도 성공)
+DELETE /travelers/{id}                 여행자 삭제
+```
+
+- **칸 규칙**(보내기 전에 같은 규칙 · 문구로 확인): 영문 성 · 이름은 여권에 적힌 대로 영문 · 공백 · 하이픈, 각 40자 이하(서버가 대문자로 바꾼다). 한글 이름은 선택, 20자 이하(비우면 null). 생년월일은 1900-01-01 ~ 오늘(한국 날짜). 성별은 여권의 성별(필수). 국적 · 발급 국가는 ISO 3166-1 alpha-2 두 글자이고, 고르는 칸의 목록은 백엔드 검증과 같은 249개(`countries.ts`, 기본 `KR`)입니다. 여권번호는 영문 · 숫자 6~20자, 만료일 당일까지 유효합니다.
+- **여권 표시**: 여권번호 전체는 다시 내려오지 않습니다. 화면에는 `passport.numberMasked` 만 보이고, `passport` 가 있으면 "여권 정보 입력됨", 없으면 "여권 정보 없음"입니다.
+- **수정**: 기본 정보와 여권을 따로 저장합니다. 여권번호 칸은 비워 두고 가린 번호를 예시 글로 보입니다. 기본 정보가 바뀌었으면 `PUT /travelers/{id}`, 여권을 새로 적었으면 `PUT …/passport` 만 보냅니다.
+- **에러**: 칸 오류(`COMMON400_1`)는 `result` 의 칸 경로(`passport.number` 등) 아래에 서버 문구를, `TRAVELER400_1` 은 생년월일, `TRAVELER400_2` 는 만료일 칸에 둡니다. 본인 중복(`TRAVELER409_1`)은 "기존 본인을 먼저 본인 아님으로 고쳐 주세요"라고 안내합니다. 인원이 차면(`travelers.length >= maxCount`) [여행자 추가]를 막고, 넘겨서 보냈으면(`TRAVELER409_2`) 안내 후 목록을 다시 불러옵니다. 없거나 남의 여행자(`TRAVELER404_1`)도 목록을 다시 불러옵니다.
+- **결제 확인에서 고르기**: 장소 → 결제 권한 → 결제 확인으로 검색 번호(`?searchId=…&versionNo=…`)를 이어 주고, 그 검색의 성인 수(`GET /searches/{id}/versions/{n}` 의 `adultCount`)만큼 고릅니다. 처음에는 본인이 골라져 있고, 다 고르면 나머지는 잠깁니다. 고른 여행자는 화면의 상태로만 둡니다. **고른 여행자를 결제 요청에 싣는 주문 API 는 아직 없어(백엔드 #81) 결제 호출에는 연결하지 않았습니다.**
+- 여행자 · 여권 정보는 저장소(`localStorage` · `sessionStorage`) · console · 분석에 남기지 않습니다. Mock 도 메모리에만 둡니다.
 
 ## 검색 (API)
 
@@ -367,8 +403,9 @@ FE 가 배포본 결과 화면에 맞춰 먼저 적은 계약입니다(아래 [�
 
 API 타입은 손으로 쓰지 않고 OpenAPI 스펙에서 **생성**합니다.
 
-- 지금은 `openapi/trupass.yaml` 에 스펙을 둡니다. 로그인 · 사용자(`/auth/*`, `/users/me`)는 백엔드 코드에 맞춰 적었고, 검색(`/searches/...`)의 시작 · 진행 상태 · 취소 · 요청 표 · 선택한 조합은 팀 Notion "엔드포인트" DB 의 계약(B1 · B2)과 백엔드 코드에, 결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록은 배포본 결과 화면에 맞춰 FE 가 먼저 적었습니다. 나머지(`/api/...`)는 FE 가 먼저 쓴 초안입니다(백엔드에는 아직 없고, 백엔드 경로에는 `/api` 가 붙지 않습니다).
-- 백엔드가 준비되면 `pnpm gen:api --remote` 로 생성하고, 필요하면 `openapi/trupass.yaml` 을 백엔드 스펙으로 교체합니다.
+- 지금은 `openapi/trupass.yaml` 에 스펙을 둡니다. 로그인 · 사용자(`/auth/*`, `/users/me`)는 백엔드 코드에 맞춰 적었고, 검색(`/searches/...`)의 시작 · 진행 상태 · 취소 · 요청 표 · 선택한 조합은 팀 Notion "엔드포인트" DB 의 계약(B1 · B2)과 백엔드 코드에, 결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록은 배포본 결과 화면에 맞춰 FE 가 먼저 적었습니다. 회원 정보 · 약관 판 · 여행자 · 회원 탈퇴(`/users/me/profile` · `DELETE /users/me` · `/terms` · `/travelers`)는 백엔드 `/v3/api-docs` 를 옮겨 적었습니다(스키마 이름도 백엔드와 같습니다). 예전 초안의 `/api/...` 경로는 백엔드에 없어 지웠습니다.
+- `pnpm gen:api --remote` 는 `schema.d.ts` 를 백엔드 스펙으로 바로 덮습니다. 지금은 검색 · 결제 권한 스키마 이름이 FE 초안과 달라(예: `SearchOffers` ↔ `Offers`) 덮으면 타입 오류가 수백 개 납니다.
+  그래서 새 API 는 백엔드 `/v3/api-docs` 의 정의를 `openapi/trupass.yaml` 에 옮겨 적고 `pnpm gen:api` 로 만든 뒤, `--remote` 로 만든 결과(다른 파일로 뽑아)와 칸을 대조합니다. 스키마 이름을 백엔드와 맞추면 그때 `openapi/trupass.yaml` 을 백엔드 스펙으로 교체합니다.
 - 호출은 `src/shared/api/client.ts` 의 `apiClient`(openapi-fetch)로 하고, 쿼리 훅은 `src/shared/api/queries/` 에 둡니다.
 - 스펙을 바꾸면 `src/mocks/handlers.ts` 의 Mock 도 함께 맞춰주세요.
 
@@ -385,10 +422,10 @@ src/
 │   └── layout/ # DesignLayout(디자인된 화면의 틀), AppHeader, AppFooter, 화면 전환
 ├── pages/      # 라우트 단위 페이지 (조립만 합니다)
 ├── features/   # 기능별 컴포넌트·훅
-│               #   화면: landing, auth(Google 로그인 · 계정 메뉴), signup, search, results, places, pay, trips, styleguide
-│               #   API 뼈대: chat, packages, approval, checkout
+│               #   화면: landing, auth(Google 로그인 · 계정 메뉴), signup · profile(회원 정보 · 재동의), search, results, places,
+│               #         pay, travelers(탑승객 · 투숙객), account(설정 · 탈퇴), mandate · passkey · paymentMethod, trips, styleguide
 ├── shared/
-│   ├── api/    # client.ts, auth.ts(로그인 · 로그아웃 · 내 정보), schema.d.ts(생성물), queries/
+│   ├── api/    # client.ts, auth.ts(로그인 · 로그아웃), profile.ts(내 정보 · 회원 정보 · 약관 · 탈퇴), travelers.ts, schema.d.ts(생성물), queries/
 │   ├── auth/   # 로그인 상태(session), 토큰을 붙이고 바꾸는 fetch(authFetch), 로그인 방식(mode)
 │   ├── lib/    # env, format, cx, prompts(적어 둔 검색 문장), passkey, toss(카드 등록창, 결제 요청은 스텁)
 │   ├── sample/ # 화면을 채우는 예시 데이터
