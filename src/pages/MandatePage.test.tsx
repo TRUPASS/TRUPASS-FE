@@ -6,6 +6,7 @@ import { getResponse, http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { routes } from '@/app/routes';
 import { RequireSession } from '@/features/auth/RequireSession';
+import { MANDATE_AGAIN } from '@/features/mandate/again';
 import { mockDb } from '@/mocks/db';
 import { failure, ok } from '@/mocks/fixtures/auth';
 import { handlers } from '@/mocks/handlers';
@@ -24,7 +25,11 @@ beforeEach(() => {
   installFakePasskey();
 });
 
-function renderPage({ myMandate }: { myMandate?: Mandate } = {}) {
+function renderPage({
+  myMandate,
+  state,
+  search = '?searchId=1&versionNo=1',
+}: { myMandate?: Mandate; state?: unknown; search?: string } = {}) {
   const router = createMemoryRouter(
     [
       {
@@ -38,8 +43,9 @@ function renderPage({ myMandate }: { myMandate?: Mandate } = {}) {
       { path: routes.login, element: <p>로그인 화면</p> },
       { path: routes.checkout, element: <p>결제 확인 화면</p> },
       { path: routes.places, element: <p>장소 화면</p> },
+      { path: routes.search, element: <p>새 검색 화면</p> },
     ],
-    { initialEntries: [routes.mandate] },
+    { initialEntries: [{ pathname: routes.mandate, search, state }] },
   );
   const client = new QueryClient();
   // 다른 화면에서 받아 둔 내 결제 권한
@@ -471,7 +477,7 @@ describe('결제 권한 등록', () => {
       }),
     );
     await act(() => router.navigate(routes.places));
-    await act(() => router.navigate(routes.mandate));
+    await act(() => router.navigate(`${routes.mandate}?searchId=1&versionNo=1`));
     await userEvent.click(await screen.findByRole('button', { name: '결제수단 변경' }));
     await userEvent.click(screen.getByRole('radio', { name: /1111/ }));
     await userEvent.click(await reviewButton());
@@ -500,6 +506,15 @@ describe('결제 권한 등록', () => {
       const { userId, cards } = ready('4821');
       signedMandate(userId, cards[0]!.paymentMethodId);
     }
+
+    it('결제 확인에서 한도 때문에 막혀 왔으면(MANDATE_AGAIN) 건너뛰지 않고 다시 등록하게 한다', async () => {
+      const { userId, cards } = ready('4821');
+      signedMandate(userId, cards[0]!.paymentMethodId);
+      const { router } = renderPage({ state: MANDATE_AGAIN });
+      expect(await reviewButton()).toBeInTheDocument();
+      expect(screen.getByText(/지금 쓰는 결제 권한을 대신합니다/)).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe(routes.mandate);
+    });
 
     it('등록 화면을 건너뛰고 결제 확인으로 간다', async () => {
       registered();
@@ -541,6 +556,14 @@ describe('결제 권한 등록', () => {
       await act(() => client.invalidateQueries({ queryKey: queryKeys.myMandate }));
       await waitFor(() => expect(client.getQueryData(queryKeys.myMandate)).not.toBeNull());
       expect(screen.getByRole('button', { name: '서명할 내용 확인' })).toBeInTheDocument();
+    });
+
+    it('결제할 조합 없이 왔으면 결제 확인 대신 새 검색으로 간다', async () => {
+      const { userId, cards } = ready('4821');
+      signedMandate(userId, cards[0]!.paymentMethodId);
+      const { router } = renderPage({ search: '' });
+      expect(await screen.findByText('새 검색 화면')).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe(routes.search);
     });
 
     it('받아 둔 권한이 있어도 다시 확인하지 못했으면 건너뛰지 않고 등록하게 둔다', async () => {

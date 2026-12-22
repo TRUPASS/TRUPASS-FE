@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { routes } from '@/app/routes';
+import { wantsMandateAgain } from '@/features/mandate/again';
 import { mandateRegisterMessage, mandateSigningMessage } from '@/features/mandate/messages';
 import { MandateRegisterError, signMandate } from '@/features/mandate/register';
 import {
@@ -68,16 +69,23 @@ function Before({
  * 결제 권한 등록. 결제 권한이 없는 회원이 첫 결제에 들어가면 한 번 거친다. 이후 결제는 이 화면을 건너뛴다.
  * - 1단계: 카드 · 한도 · 허용 항목 · 유효기간 · 승인 방식을 정하고 [서명할 내용 확인]을 누르면 서버가 권한 증명서를 만든다.
  * - 2단계: 증명서를 확인하고 패스키로 서명하면 결제 권한이 등록되고 결제 확인으로 넘어간다. 적은 값이 아니라 서버가 만든 증명서를 보여 주어, 보이는 것에 서명하게 한다.
- * 이미 유효한 결제 권한이 있으면 이 화면을 건너뛰고 결제 확인으로 간다. 확인하지 못했으면 등록하게 둔다(다시 등록하면 새 권한이 이전 권한을 대신한다).
+ * 이미 유효한 결제 권한이 있으면 이 화면을 건너뛰고 결제 확인으로 간다. 결제 확인에서 한도 · 허용 항목 때문에 막혀 왔으면(MANDATE_AGAIN)
+ * 건너뛰지 않고 다시 등록하게 한다. 확인하지 못했으면 등록하게 둔다(다시 등록하면 새 권한이 이전 권한을 대신한다).
  * 로그인 없이 화면만 볼 때(off)는 예시 카드로 폼을 보여 주고, 서버를 거치지 않고 결제 확인으로 넘어간다.
  */
 export function MandatePage() {
   const navigate = useNavigate();
-  const { search } = useLocation();
+  const { search, state } = useLocation();
+  const again = wantsMandateAgain(state);
   // 장소 화면에서 검색 번호를 달고 왔으면 결제 확인에도 이어 준다 (검색 인원만큼 탑승객 · 투숙객을 고른다)
   const searchKey = readSearchKey(new URLSearchParams(search));
-  const checkoutPath = searchKey ? searchPaths.checkout(searchKey) : routes.checkout;
   const signedIn = authMode !== 'off';
+  // 등록한 뒤 갈 곳. 결제할 조합 없이 왔으면(설정 · 새 검색에서 등록) 결제 확인에 보여 줄 것이 없어 새 검색으로 간다
+  const nextPath = searchKey
+    ? searchPaths.checkout(searchKey)
+    : signedIn
+      ? routes.search
+      : routes.checkout;
   const supported = isPasskeySupported();
   const methods = usePaymentMethods({ enabled: signedIn });
   const passkeys = usePasskeys({ enabled: signedIn });
@@ -86,7 +94,7 @@ export function MandatePage() {
    * 이미 결제 권한이 있어 이 화면을 건너뛸지. 화면을 열고 처음 받은 답으로 한 번만 정한다
    * (받아 둔 값은 낡았을 수 있다. 정한 뒤에 다른 탭에서 등록하거나 여기서 등록해도 쓰던 화면을 갑자기 떠나지 않는다)
    */
-  const [skip, setSkip] = useState<boolean | null>(null);
+  const [skip, setSkip] = useState<boolean | null>(again ? false : null);
   if (signedIn && skip === null && mine.isFetchedAfterMount && !mine.isFetching) {
     // 확인하지 못했으면 받아 둔 값이 있어도 등록하게 둔다. 다시 등록하면 새 권한이 이전 권한을 대신한다
     setSkip(!mine.isError && Boolean(mine.data));
@@ -144,7 +152,7 @@ export function MandatePage() {
       setMyMandate(mandate);
       void refreshMethods();
       void refreshMyMandate();
-      if (here.current) void navigate(checkoutPath);
+      if (here.current) void navigate(nextPath);
     } catch (error) {
       setFailure(mandateRegisterMessage(error));
       // 패스키 창을 닫았으면 같은 증명서에 다시 서명할 수 있다
@@ -174,7 +182,7 @@ export function MandatePage() {
       return;
     }
     if (!signedIn) {
-      void navigate(checkoutPath);
+      void navigate(nextPath);
       return;
     }
     setPreparing(true);
@@ -191,14 +199,18 @@ export function MandatePage() {
     }
   };
 
-  if (skip) return <Navigate to={checkoutPath} replace />;
+  if (skip) return <Navigate to={nextPath} replace />;
   const checking = signedIn && skip === null;
 
   return (
     <PayShell
       tab="결제 권한 등록"
       head="결제 범위를 먼저 정합니다"
-      sub="첫 결제 때 한 번 등록합니다. 이후 결제는 여기서 정한 한도와 항목 안에서만 실행됩니다."
+      sub={
+        again
+          ? '한도와 허용 항목을 다시 정합니다. 새로 등록하면 지금 쓰는 결제 권한을 대신합니다.'
+          : '첫 결제 때 한 번 등록합니다. 이후 결제는 여기서 정한 한도와 항목 안에서만 실행됩니다.'
+      }
       current={3}
     >
       {!checking && signedIn && !supported && (
