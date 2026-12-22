@@ -86,7 +86,7 @@ export function BookedTrip({
 }: {
   summary: TripSummary;
   detail: TripDetail | undefined;
-  /** 상세를 불러오지 못했다 */
+  /** 상세를 불러오지 못했다. 앞서 받은 상세가 있으면 그대로 보여 주고 그 사실을 알린다 */
   failed: boolean;
   busy: boolean;
   retry: () => void;
@@ -109,6 +109,15 @@ export function BookedTrip({
             이 여행의 결제가 취소되어 운영자가 확인하고 있습니다. 예약은 확인이 끝날 때까지 확정으로
             보지 않습니다.
           </Note>
+        </div>
+      )}
+      {detail && failed && (
+        <div className="pnl-b">
+          <LoadFailed
+            text="최신 일정을 불러오지 못해 앞서 받은 일정을 보여 줍니다."
+            retry={retry}
+            busy={busy}
+          />
         </div>
       )}
       {detail ? (

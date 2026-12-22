@@ -22,6 +22,10 @@ const TAB = '결제 완료';
  */
 function Paid({ progress }: { progress: CheckoutProgress }) {
   const { data: trip, isError, isFetching, refetch } = useTrip(progress.checkoutId);
+  // 주문을 확인한 뒤 결제가 결제사에서 취소됐다. 확정됐다고 쓰지 않고, 확인 중이라고 알리는 그 여행으로 보낸다
+  if (trip?.summary.status === 'UNDER_REVIEW') {
+    return <Navigate to={tripPath(progress.checkoutId)} replace />;
+  }
   return (
     <PayShell tab={TAB} head="여행 준비가 끝났습니다" current={5}>
       <div className="two">

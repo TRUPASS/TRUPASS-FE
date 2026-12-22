@@ -3,10 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { routes } from '@/app/routes';
 import { failure, ok } from '@/mocks/fixtures/auth';
+import { queryKeys } from '@/shared/api/queries/keys';
 import type { TripDetail } from '@/shared/api/trips';
 import { formatKrw } from '@/shared/lib/format';
 import { signInMock } from '@/test/mockSession';
 import { openPay } from '@/test/payApp';
+import { newQueryClient } from '@/test/render';
 import { server } from '@/test/server';
 import { tripDetail } from '@/test/trips';
 
@@ -219,6 +221,42 @@ describe('내 여행', () => {
     expect(await schedule()).toBeInTheDocument();
   });
 
+  it('받아 둔 일정이 있는데 다시 읽지 못하면 그대로 보여 주되 최신이 아니라고 알린다', async () => {
+    serve([tripDetail()]);
+    server.use(
+      http.get('*/trips/7', () => HttpResponse.json(failure('COMMON404', '없음'), { status: 404 })),
+    );
+    const client = newQueryClient();
+    client.setQueryData(queryKeys.trip(7), tripDetail(), { updatedAt: Date.now() - 60_000 });
+    openPay(routes.trips, client);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '최신 일정을 불러오지 못해 앞서 받은 일정을 보여 줍니다.',
+    );
+    expect(await schedule()).toBeInTheDocument();
+  });
+
+  it('목록과 상세의 상태가 다르면 나중에 받은 쪽을 따른다', async () => {
+    const review = tripDetail({ summary: { status: 'UNDER_REVIEW' } });
+    // 목록을 받은 뒤 결제가 취소됐다
+    serve([tripDetail()]);
+    server.use(http.get('*/trips/7', () => HttpResponse.json(ok(review))));
+    const { unmount } = openPay(routes.trips);
+    expect(await screen.findByText('확인 중')).toBeInTheDocument();
+    expect(screen.queryByText('예약 확정')).toBeNull();
+    unmount();
+
+    // 앞서 받아 둔 상세는 확정이지만 새로 받은 목록은 확인 중이다
+    serve([review]);
+    server.use(
+      http.get('*/trips/7', () => HttpResponse.json(failure('COMMON404', '없음'), { status: 404 })),
+    );
+    const client = newQueryClient();
+    client.setQueryData(queryKeys.trip(7), tripDetail(), { updatedAt: Date.now() - 60_000 });
+    openPay(routes.trips, client);
+    expect(await screen.findByText('확인 중')).toBeInTheDocument();
+    expect(screen.queryByText('예약 확정')).toBeNull();
+  });
+
   it('금액을 읽을 수 없는 여행이 섞여 있으면 빠뜨리지 않고 불러오지 못했다고 알린다', async () => {
     const broken = tripDetail({ summary: { totalAmount: -1 } });
     serve([tripDetail(), broken]);
@@ -257,8 +295,9 @@ describe('여행 한 건 (/trips/:tripId)', () => {
     expect(await schedule()).toBeInTheDocument();
   });
 
-  it('로그인하지 않았으면 로그인으로 보낸다', async () => {
+  it('로그인하지 않았으면 이 여행을 돌아올 곳으로 붙여 로그인으로 보낸다', async () => {
     const { router } = openPay('/trips/7');
     await waitFor(() => expect(router.state.location.pathname).toBe(routes.login));
+    expect(router.state.location.search).toBe('?returnTo=%2Ftrips%2F7');
   });
 });

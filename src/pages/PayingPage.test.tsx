@@ -299,6 +299,17 @@ describe('결제 완료', () => {
     expect(await screen.findByText(/예약번호 MRA-000417/)).toBeInTheDocument();
   });
 
+  it('내 여행이 확인 중이라고 답하면 확정됐다고 쓰지 않고 그 여행으로 보낸다', async () => {
+    order(LONG_AGO);
+    serveTrip(() =>
+      HttpResponse.json(ok({ ...trip, summary: { ...trip.summary, status: 'UNDER_REVIEW' } })),
+    );
+    const { router } = openPay(COMPLETE);
+    expect(await screen.findByText(/결제가 취소되어 운영자가 확인하고/)).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/trips/1');
+    expect(screen.queryByText(/모두 확정되었습니다/)).toBeNull();
+  });
+
   it('주문이 끝난 것을 보면 받아 둔 내 여행과 이번 달에 쓴 금액을 다시 묻게 한다', async () => {
     order(LONG_AGO);
     serveTrip(() => HttpResponse.json(ok(trip)));
