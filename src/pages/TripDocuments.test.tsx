@@ -60,7 +60,9 @@ function serve(mail: TripMail | null = SENT_MAIL, detail: TripDetail = tripDetai
         }),
       ),
     ),
-    http.get('*/trips', () => HttpResponse.json(ok({ upcoming: [now.detail.summary], past: [] }))),
+    http.get('*/trips', () =>
+      HttpResponse.json(ok({ upcoming: [now.detail.summary], past: [], cancelled: [] })),
+    ),
     http.get('*/trips/7', () => HttpResponse.json(ok(now.detail))),
     http.get('*/trips/7/documents', () => {
       now.reads += 1;
@@ -319,7 +321,7 @@ describe('문서함', () => {
     expect(await screen.findByText(/other@example\.com 주소로/)).toBeInTheDocument();
     give();
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(client.getQueryData(queryKeys.tripDocuments(7))).toEqual({
+    expect(client.getQueryData(queryKeys.tripDocuments(7, false))).toEqual({
       ...tripDocuments(),
       held: false,
     });
@@ -477,7 +479,7 @@ describe('결제 완료의 메일 칸', () => {
     now.detail = REVIEW;
     now.documents = () => HttpResponse.json(ok({ documents: [], mail: PENDING }));
     await vi.advanceTimersByTimeAsync(MAIL_POLL_MS);
-    expect(await screen.findByText(/결제가 취소되어 운영자가 확인하고/)).toBeInTheDocument();
+    expect(await screen.findByText(/운영자가 이 여행을 확인하고 있습니다/)).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/trips/7');
   });
 });

@@ -84,7 +84,7 @@ describe('목 내 여행', () => {
     const declined = book(userId, trip(userId, 5), 'payDeclined');
     const running = book(userId, trip(userId, 5), undefined, 0);
     const others = book(userId + 100, trip(userId, 5));
-    expect(await listTrips()).toEqual({ upcoming: [], past: [] });
+    expect(await listTrips()).toEqual({ upcoming: [], past: [], cancelled: [] });
     for (const id of [declined, running, others, 999]) {
       await expect(getTrip(id)).rejects.toMatchObject({ code: 'TRIP404_1', status: 404 });
     }
@@ -96,6 +96,27 @@ describe('목 내 여행', () => {
     book(userId, trip(userId, 5), 'payReview');
     const { upcoming } = await listTrips();
     expect(upcoming.map((t) => [t.tripId, t.status])).toEqual([[canceled, 'UNDER_REVIEW']]);
+  });
+
+  it('판매자가 취소를 거절한 뒤에는 거절하기 전의 상태를 따른다: 확정이거나, 결제가 취소됐으면 확인 중이다', async () => {
+    const { userId } = signInMock();
+    const kept = book(userId, trip(userId, 5));
+    const canceled = book(userId, trip(userId, 6), 'payCanceledLater');
+    for (const id of [kept, canceled]) {
+      mockDb.updateCheckout(id, {
+        cancellation: {
+          requestedAt: Date.now() - LONG_AGO,
+          agreedRefund: 0,
+          refund: 0,
+          scenario: 'cancelRejected',
+        },
+      });
+    }
+    const { upcoming } = await listTrips();
+    expect(upcoming.map((t) => [t.tripId, t.status])).toEqual([
+      [kept, 'CONFIRMED'],
+      [canceled, 'UNDER_REVIEW'],
+    ]);
   });
 
   it('일정: 자유 일정은 이어진 날을 하나로 묶고, 1박이면 없고, 편도면 오는 편이 없다', async () => {

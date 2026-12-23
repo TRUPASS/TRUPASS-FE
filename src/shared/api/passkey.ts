@@ -18,7 +18,8 @@ export type StepUpAction =
   | 'PAYMENT_METHOD_DELETE'
   | 'PASSKEY_REGISTER'
   | 'PASSKEY_DELETE'
-  | 'CHECKOUT_APPROVE';
+  | 'CHECKOUT_APPROVE'
+  | 'BOOKING_CANCEL';
 
 export interface Passkey {
   passkeyId: number;

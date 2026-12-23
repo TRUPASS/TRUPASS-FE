@@ -1326,6 +1326,7 @@ body.vp {
   flex-direction: row;
   align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 16px var(--pad);
   border-top: 1px solid var(--line);

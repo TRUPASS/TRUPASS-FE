@@ -15,6 +15,7 @@ import {
   ok,
 } from './fixtures/auth';
 import {
+  cancellationQuoteOf,
   CHECKOUT_ERRORS,
   checkoutBodyErrors,
   checkoutBodyUnreadable,
@@ -22,6 +23,7 @@ import {
   checkoutRunning,
   draftView,
   mandateRefusal,
+  parseCancelScenario,
   parseCheckoutScenario,
   passportExpiresBefore,
   quoteOf,
@@ -45,6 +47,7 @@ import {
 import {
   canResend,
   DOCUMENT_ERRORS,
+  documentsIn,
   documentsOf,
   fileNameOf,
   isDocumentType,
@@ -89,7 +92,7 @@ import {
   travelerView,
   type TravelerErrorCode,
 } from './fixtures/travelers';
-import { myTripsOf, tripDetailOf, tripOf, tripSummaryOf } from './fixtures/trips';
+import { departed, myTripsOf, tripDetailOf, tripOf, tripSummaryOf } from './fixtures/trips';
 import {
   combinationOf,
   offersOf,
@@ -329,6 +332,21 @@ const PLACES_MS = import.meta.env.MODE === 'test' ? 200 : 2500;
 function documentFailure(code: keyof typeof DOCUMENT_ERRORS): Response {
   const [status, message] = DOCUMENT_ERRORS[code];
   return json(failure(code, message), status);
+}
+
+/** 지금 취소할 수 있는 내 주문과 환불 견적. 취소할 수 없으면 그 까닭 */
+function cancellationOf(request: Request, user: MockUser, checkoutId: unknown) {
+  const order = ownCheckout(user, checkoutId);
+  if (order instanceof Response) return order;
+  const now = Date.now();
+  if (checkoutProgressOf(order, now).status !== 'COMPLETED')
+    return checkoutFailure('CHECKOUT409_1');
+  if (departed(order, now)) return checkoutFailure('CHECKOUT409_7');
+  const scenario =
+    parseCancelScenario(new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM)) ??
+    order.cancelScenario;
+  if (scenario === 'cancelRefundOff') return checkoutFailure('CHECKOUT503_2');
+  return { order, scenario, quote: cancellationQuoteOf(order, scenario) };
 }
 
 /** 주소의 여행(예약이 끝난 내 주문). 없거나 남의 여행이면 TRIP404_1 */
@@ -959,6 +977,50 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       return order instanceof Response ? order : json(ok(checkoutProgressOf(order, Date.now())));
     }),
 
+    // ── 예약 취소 (백엔드 CheckoutCancellationService). 견적은 아무것도 바꾸지 않는다 ──
+    http.get(api('/checkouts/:checkoutId/cancellation'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      const quoted = cancellationOf(request, user, params.checkoutId);
+      return quoted instanceof Response ? quoted : json(ok(quoted.quote));
+    }),
+
+    http.post(api('/checkouts/:checkoutId/cancellation'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const body = (await request.json().catch(() => null)) as { refundAmount?: unknown } | null;
+      const agreedRefund = body?.refundAmount;
+      if (agreedRefund === undefined || agreedRefund === null) {
+        return INVALID_INPUT({ refundAmount: '널이어서는 안됩니다' });
+      }
+      if (typeof agreedRefund !== 'number' || !Number.isInteger(agreedRefund) || agreedRefund < 0) {
+        return INVALID_INPUT({ refundAmount: '0 이상이어야 합니다' });
+      }
+      await delay();
+      const quoted = cancellationOf(request, user, params.checkoutId);
+      if (quoted instanceof Response) return quoted;
+      const { order, scenario } = quoted;
+      let { quote } = quoted;
+      if (scenario === 'cancelPriceDrop' && !order.feeRaised) {
+        const raised = mockDb.updateCheckout(order.checkoutId, { feeRaised: true });
+        quote = cancellationQuoteOf(raised ?? order, scenario);
+      }
+      // 재확인 토큰을 쓰기 전에 금액을 본다
+      if (quote.refundAmount < agreedRefund) return checkoutFailure('CHECKOUT409_8');
+      const denied = consumeStepUp(request, user, 'BOOKING_CANCEL', String(order.checkoutId));
+      if (denied) return denied;
+      const now = Date.now();
+      const cancellation = {
+        requestedAt: now,
+        agreedRefund,
+        refund: quote.refundAmount,
+        scenario,
+      };
+      const saved = mockDb.updateCheckout(order.checkoutId, { cancellation });
+      return json(ok(checkoutProgressOf(saved ?? order, now)));
+    }),
+
     // ── 내 여행. 예약이 끝난 주문에서 만든다 (백엔드 TripService). 여행 번호는 주문 번호와 같다 ──
     http.get(api('/trips'), async ({ request }) => {
       const user = signedInUser(request);
@@ -995,7 +1057,9 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       const found = ownTrip(request, params.tripId);
       if (found instanceof Response) return found;
       const { trip } = found;
-      if (trip.status === 'UNDER_REVIEW') return documentFailure('DOCUMENT409_1');
+      const types = documentsIn(trip.status);
+      if (typeof types === 'string') return documentFailure(types);
+      if (type !== null && !types.includes(type)) return documentFailure('DOCUMENT409_3');
       return new HttpResponse(pdfOf(`Trupass mock ${type ?? 'ALL'} ${trip.orderNo}`), {
         headers: {
           'Content-Type': 'application/pdf',
@@ -1010,7 +1074,8 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       const found = ownTrip(request, params.tripId);
       if (found instanceof Response) return found;
       const { order, trip } = found;
-      if (trip.status === 'UNDER_REVIEW') return documentFailure('DOCUMENT409_1');
+      const types = documentsIn(trip.status);
+      if (typeof types === 'string') return documentFailure(types);
       const now = Date.now();
       const scenario = new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM);
       const last = mailOf(order, now, scenario);

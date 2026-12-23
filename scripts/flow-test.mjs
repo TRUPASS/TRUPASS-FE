@@ -880,13 +880,14 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       (await page.locator('button:has-text("패스키로 서명하고 등록")').count()) === 0,
   );
   await page.click('button:has-text("서명할 내용 확인")');
-  // 주소가 IP(127.0.0.1)라 진짜 패스키 창은 뜨지 않는다. 첫 번째는 취소하고 두 번째는 서명한 것처럼 답한다
-  await page.evaluate(() => {
+  // 주소가 IP(127.0.0.1)라 진짜 패스키 창은 뜨지 않는다. 처음 closes 번은 취소하고, 그 뒤로는 서명한 것처럼 답한다.
+  // 새로고침하면 사라지므로 다시 단다
+  const fakePasskey = (closes) => {
     let opened = 0;
     const bytes = new Uint8Array([1, 2, 3]).buffer;
     navigator.credentials.get = () => {
       opened += 1;
-      if (opened === 1) return Promise.reject(new DOMException('취소', 'NotAllowedError'));
+      if (opened <= closes) return Promise.reject(new DOMException('취소', 'NotAllowedError'));
       return Promise.resolve({
         id: 'flow',
         rawId: bytes,
@@ -895,7 +896,8 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
         getClientExtensionResults: () => ({}),
       });
     };
-  });
+  };
+  await page.evaluate(fakePasskey, 1);
   await page.click('button:has-text("패스키로 서명하고 등록")');
   await page.waitForSelector('.two-r [role="alert"]', { timeout: 4000 }).catch(() => {});
   ok(
@@ -1109,6 +1111,70 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     '내 여행: 자유 일정에서 그 검색의 추천 장소로 간다',
     tr.places === '/places?searchId=1&versionNo=2',
     tr.places,
+  );
+  // 예약 취소: 견적을 본 뒤 패스키로 확인하고 취소한다. 결과는 그 여행의 화면이 스스로 다시 읽어 보여 준다
+  await page.evaluate(fakePasskey, 0);
+  await page.click('section:has(h2:has-text("예약 취소")) button');
+  const quoteText = await page
+    .waitForSelector('dialog[open]:has-text("돌려받을 금액") tbody tr', { timeout: 4000 })
+    .then(() => page.textContent('dialog[open]'))
+    .catch(() => '');
+  const early = backend.calls.filter((c) => c.startsWith('POST /checkouts/1/cancellation'));
+  ok(
+    '예약 취소: 항목마다 결제 금액 · 수수료 · 돌려받을 금액을 먼저 보여 주고, 확인하기 전에는 보내지 않는다',
+    ['318,000원', '31,800원', '286,200원', '27,640원', '534,960원', '되돌릴 수 없습니다'].every(
+      (t) => quoteText.includes(t),
+    ) && early.length === 0,
+    quoteText,
+  );
+  await page.dblclick('dialog[open] button:has-text("예약 취소")', { timeout: 4000 });
+  const cancelling = await page
+    .waitForSelector('main:has-text("예약을 취소하고 있습니다")', { timeout: 6000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  const watched = await page.evaluate(() =>
+    document.activeElement?.textContent?.includes('예약을 취소하고 있습니다'),
+  );
+  const cancels = backend.calls.filter((c) => c === 'POST /checkouts/1/cancellation (토큰)');
+  ok(
+    '예약 취소: 두 번 눌러도 한 번만 보내고, 취소하는 동안 화면을 닫아도 된다고 알린다',
+    cancels.length === 1 &&
+      at(page, '/trips/1') &&
+      watched &&
+      cancelling.includes('이 화면을 닫아도 취소는 계속됩니다') &&
+      cancelling.includes('지금은 문서를 받을 수 없습니다') &&
+      !cancelling.includes('예약 확정') &&
+      !cancelling.includes('예약을 취소했습니다'),
+    `${cancels.length}번 ${watched} ${page.url()} ${cancelling}`,
+  );
+  const cancelled = await page
+    .waitForSelector('main:has-text("예약을 취소했습니다"):has-text("취소 수수료")', {
+      timeout: 9000,
+    })
+    .then(() => page.waitForSelector('#docs .doc', { timeout: 4000 }))
+    .then(() => page.textContent('main'))
+    .catch(() => '');
+  const left = await page.locator('#docs .doc').count();
+  ok(
+    '예약 취소: 끝나면 환불 금액과 시각을 보여 주고, 문서함에는 영수증만 남긴다',
+    ['534,960원', '59,440원', '카드사에 따라 며칠', '취소됨', '예약 취소 메일'].every((t) =>
+      cancelled.includes(t),
+    ) &&
+      left === 1 &&
+      !cancelled.includes('모두 PDF로 받기'),
+    `${left}건 ${cancelled}`,
+  );
+  await go(
+    page,
+    '**/trips',
+    () => page.click('.hdr .nav a[href="/trips"]'),
+    'main:has-text("취소한 여행")',
+  );
+  const past = await page.textContent('section:has(h2:has-text("취소한 여행"))');
+  ok(
+    '내 여행: 취소한 여행은 따로 둔다',
+    past.includes('오사카 2박 3일') && past.includes('취소됨'),
+    past,
   );
   await go(page, '**/search', () => page.click('main a.btn:has-text("새 검색")'), '.ask');
   ok('내 여행 → 새 검색', at(page, '/search'));

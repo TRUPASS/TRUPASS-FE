@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { ApiError } from '@/shared/api/client';
-import { useEditTripDocuments } from '@/shared/api/queries/tripDocuments';
+import { useEditTripDocuments, useReloadTrips } from '@/shared/api/queries/tripDocuments';
 import {
   getTripPdf,
   resendTripMail,
@@ -12,8 +12,12 @@ import { useSignedInUser } from '@/shared/auth/member';
 import { session } from '@/shared/auth/session';
 import { saveFile } from '@/shared/lib/saveFile';
 
-/** 확인 중인 예약이라 문서를 받을 수 없다 */
-const UNDER_REVIEW = 'DOCUMENT409_1';
+/** 화면이 아는 예약 상태가 낡았다: 확인 중(409_1) · 취소하는 중(409_2) · 취소됨(409_3. 영수증만 받을 수 있다) */
+const STATUS_CHANGED: readonly (string | undefined)[] = [
+  'DOCUMENT409_1',
+  'DOCUMENT409_2',
+  'DOCUMENT409_3',
+];
 /** 메일을 하루에 보낼 수 있는 만큼 다시 보냈다 */
 const MAIL_LIMIT = 'DOCUMENT429_1';
 
@@ -45,7 +49,7 @@ export interface PdfAction {
  */
 export function usePdf(tripId: number, type: DocumentType | null, fileName: string): PdfAction {
   const owner = useSignedInUser()?.userId;
-  const { reloadTrips } = useEditTripDocuments(tripId);
+  const reloadTrips = useReloadTrips();
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -62,7 +66,7 @@ export function usePdf(tripId: number, type: DocumentType | null, fileName: stri
       saveFile(file, fileName);
     } catch (error) {
       setProblem(reasonOf(error, 'PDF를 받지 못했습니다. 잠시 뒤 다시 시도해 주세요.'));
-      if (codeOf(error) === UNDER_REVIEW) void reloadTrips();
+      if (STATUS_CHANGED.includes(codeOf(error))) void reloadTrips();
     } finally {
       running.current = false;
       setBusy(false);
@@ -78,10 +82,15 @@ export interface MailAction {
   send: () => Promise<void>;
 }
 
-/** 예약 확정 메일을 다시 보낸다. 두 번 눌러도 한 번만 보낸다 */
-export function useResendMail(tripId: number, mail: TripMail | null): MailAction {
+/** 예약 확정 메일(취소한 여행이면 취소 메일)을 다시 보낸다. 두 번 눌러도 한 번만 보낸다 */
+export function useResendMail(
+  tripId: number,
+  mail: TripMail | null,
+  cancelled: boolean,
+): MailAction {
   const owner = useSignedInUser()?.userId;
-  const { putMail, reload, reloadTrips } = useEditTripDocuments(tripId);
+  const { putMail, reload } = useEditTripDocuments(tripId, cancelled);
+  const reloadTrips = useReloadTrips();
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   /** 보내지 못한 이유와 그때 보이던 메일. 그 뒤 메일 상태가 바뀌었으면 지난 이유라 보이지 않는다 */
@@ -104,7 +113,7 @@ export function useResendMail(tripId: number, mail: TripMail | null): MailAction
         text: code === MAIL_LIMIT ? `${text} 문서는 PDF로 받을 수 있습니다.` : text,
         at,
       });
-      if (code === UNDER_REVIEW) void reloadTrips();
+      if (STATUS_CHANGED.includes(code)) void reloadTrips();
       // 답을 받지 못했을 뿐 서버에는 들어갔을 수 있다. 문서함을 다시 읽어 확인한다
       else if (!(error instanceof ApiError && error.status < 500)) void reload();
     } finally {

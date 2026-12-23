@@ -50,3 +50,21 @@ describe('POST /checkouts 의 본문 검사', () => {
     expect(Object.keys(result as object)).toEqual([field]);
   });
 });
+
+describe('POST /checkouts/{checkoutId}/cancellation 의 본문 검사', () => {
+  it.each([[{}], [{ refundAmount: null }], [{ refundAmount: -1 }], [{ refundAmount: 0.5 }]])(
+    '%j 는 400 이다',
+    async (body) => {
+      readyToPay();
+      const response = await fetch(`${env.apiBaseUrl}/checkouts/1/cancellation`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.get()!.accessToken}`,
+        },
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(400);
+    },
+  );
+});

@@ -93,13 +93,21 @@ const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(f
 const plusDays = (date: string, days: number) =>
   new Date(Date.parse(date) + days * DAY_MS).toISOString().slice(0, 10);
 
-/** 예약이 끝난 주문인가: 완료됐거나, 완료된 뒤 결제가 결제사에서 취소돼 확인 중이다 */
+/** 확인 중이어도 예약이 끝난 적이 있는 주문: 완료된 뒤 결제가 결제사에서 취소됐거나, 예약 취소를 끝내지 못했다 */
+const AFTER_BOOKING: readonly (string | null | undefined)[] = ['CHECKOUT409_6', 'CHECKOUT500_3'];
+
+/** 예약이 끝난 주문이면 여행의 상태. 아니면 null */
 function bookedAs(order: MockCheckout, now: number): Schemas['TripStatus'] | null {
   const { status, failureCode } = checkoutProgressOf(order, now);
   if (status === 'COMPLETED') return 'CONFIRMED';
-  const outside = status === 'NEEDS_MANUAL_REVIEW' && failureCode === 'CHECKOUT409_6';
-  return outside ? 'UNDER_REVIEW' : null;
+  if (status === 'CANCELLING' || status === 'CANCELLED') return status;
+  const review = status === 'NEEDS_MANUAL_REVIEW' && AFTER_BOOKING.includes(failureCode);
+  return review ? 'UNDER_REVIEW' : null;
 }
+
+/** 출발 전날(한국 날짜)까지 취소할 수 있다 */
+export const departed = (order: MockCheckout, now: number) =>
+  !order.trip || seoulDate(now) >= order.trip.flight.outbound.departingAt.slice(0, 10);
 
 /** 주문번호: TP-승인한 한국 날짜-주문 번호(네 자리 이상) */
 const orderNoOf = (order: MockCheckout) =>
@@ -132,9 +140,12 @@ export function tripSummaryOf(order: MockCheckout, now: number): Schemas['TripSu
   };
 }
 
-/** 내 여행 목록: 다가오는 여행은 출발이 빠른 순, 지난 여행은 최근 순 */
+/** 내 여행 목록: 다가오는 여행은 출발이 빠른 순, 지난 여행은 최근 순, 취소한 여행은 날짜와 상관없이 나중에 취소한 순 */
 export function myTripsOf(orders: MockCheckout[], now: number): Schemas['MyTrips'] {
-  const trips = orders.map((o) => tripSummaryOf(o, now)).filter((t) => t !== null);
+  const booked = orders.map((o) => tripSummaryOf(o, now)).filter((t) => t !== null);
+  const trips = booked.filter((t) => t.status !== 'CANCELLED');
+  const cancelledAt = (t: Schemas['TripSummary']) =>
+    orders.find((o) => o.checkoutId === t.tripId)?.cancellation?.requestedAt ?? 0;
   const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   return {
     upcoming: trips
@@ -143,6 +154,9 @@ export function myTripsOf(orders: MockCheckout[], now: number): Schemas['MyTrips
     past: trips
       .filter((t) => t.phase === 'PAST')
       .sort((a, b) => order(b.endDate, a.endDate) || b.tripId - a.tripId),
+    cancelled: booked
+      .filter((t) => t.status === 'CANCELLED')
+      .sort((a, b) => cancelledAt(b) - cancelledAt(a)),
   };
 }
 
@@ -172,6 +186,7 @@ export function tripDetailOf(
   if (!summary || !order.trip) return null;
   const { flight, stay, cardCompany, cardLast4, stayOfferId } = order.trip;
   const sameStay = recommendation?.hotel.stayOfferId === stayOfferId;
+  const { cancelledAt, refundedAmount } = checkoutProgressOf(order, now).cancellation ?? {};
   return {
     summary,
     flight,
@@ -190,5 +205,10 @@ export function tripDetailOf(
       cardLast4,
       paidAt: order.approvedAt === undefined ? null : new Date(order.approvedAt).toISOString(),
     },
+    cancellable: summary.status === 'CONFIRMED' && !departed(order, now),
+    cancellation:
+      cancelledAt && typeof refundedAmount === 'number'
+        ? { cancelledAt, refundedAmount, feeAmount: order.totalAmount - refundedAmount }
+        : null,
   };
 }

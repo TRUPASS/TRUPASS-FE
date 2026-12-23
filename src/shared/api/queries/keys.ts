@@ -33,10 +33,15 @@ export const queryKeys = {
   checkout: (checkoutId: number) => ['checkouts', checkoutId] as const,
   // 방금 만든 주문 초안(항목 이름 · 금액 · 카드). 다시 조회할 수 없는 값이라 진행 상태와 따로 둔다
   checkoutDraft: (checkoutId: number) => ['checkout-drafts', checkoutId] as const,
+  // 예약 취소 환불 견적. 창을 열 때마다 새로 받는다. 사람마다 따로 둔다
+  cancellationQuote: (owner: number, checkoutId: number) =>
+    ['cancellation-quotes', owner, checkoutId] as const,
   // 내 여행. 목록과 상세를 한꺼번에 낡은 것으로 표시할 때는 trips 를 쓴다
   trips: ['trips'] as const,
   tripList: ['trips', 'list'] as const,
   trip: (tripId: number) => ['trips', 'detail', tripId] as const,
-  // 여행 문서함(문서 목록 · 메일 상태). PDF 는 담지 않는다
-  tripDocuments: (tripId: number) => ['trips', 'documents', tripId] as const,
+  // 여행 문서함(문서 목록 · 메일 상태). PDF 는 담지 않는다. 취소한 뒤의 문서함은 따로 둔다:
+  // 취소하기 전에 받은 확정서와 확정 메일을 취소한 여행의 것으로 보여 주지 않게 한다
+  tripDocuments: (tripId: number, cancelled: boolean) =>
+    ['trips', 'documents', tripId, cancelled ? 'cancelled' : 'booked'] as const,
 };

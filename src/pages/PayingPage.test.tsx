@@ -68,6 +68,7 @@ const RUNNING: CheckoutProgress = {
   createdAt: '2026-12-22T00:00:00Z',
   approvedAt: '2026-12-22T00:01:00Z',
   finishedAt: null,
+  cancellation: null,
 };
 const answer = (progress: CheckoutProgress) => HttpResponse.json(ok(progress));
 
@@ -335,7 +336,7 @@ describe('결제 완료', () => {
       HttpResponse.json(ok({ ...trip, summary: { ...trip.summary, status: 'UNDER_REVIEW' } })),
     );
     const { router } = openPay(COMPLETE);
-    expect(await screen.findByText(/결제가 취소되어 운영자가 확인하고/)).toBeInTheDocument();
+    expect(await screen.findByText(/운영자가 이 여행을 확인하고 있습니다/)).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/trips/1');
     expect(screen.queryByText(/모두 확정되었습니다/)).toBeNull();
   });
@@ -344,7 +345,7 @@ describe('결제 완료', () => {
     order(LONG_AGO);
     serveTrip(() => HttpResponse.json(ok(trip)));
     const client = newQueryClient();
-    client.setQueryData(queryKeys.tripList, { upcoming: [], past: [] });
+    client.setQueryData(queryKeys.tripList, { upcoming: [], past: [], cancelled: [] });
     client.setQueryData(queryKeys.myMandate, null);
     openPay(COMPLETE, client);
     await screen.findByText('결제가 완료되었습니다');

@@ -14,6 +14,7 @@
 //   재확인       — POST /step-up/options · POST /step-up/verify. 받은 토큰은 그 동작 · 대상에 한 번만 쓴다 (StepUpService)
 //   주문(결제)   — POST /checkouts · POST /checkouts/{id}/approve · GET /checkouts/{id} (CheckoutDraftService · CheckoutService)
 //                       진행 상태는 승인한 뒤 흐른 시간으로 정한다 (단계마다 0.6초)
+//   예약 취소    — GET · POST /checkouts/{id}/cancellation. 판매자마다 수수료 10%를 떼고 3초 뒤에 끝난다 (CheckoutCancellationService)
 //   내 여행 · 문서함 — GET /trips · GET /trips/{id} · GET …/documents · GET …/documents/pdf · POST …/documents/mail (TripService · DocumentService)
 //                       확정 메일은 요청한 지 3초가 지나면 보낸 것(SENT)이 된다. PDF 는 여는 데 문제없는 빈 문서다
 //   장소 추천    — GET · POST …/places 는 이 도시를 지원하지 않는다고 답한다 (PLACE422_1)
@@ -53,6 +54,25 @@ const STEP_AT = [
   [4000, 'STAY'],
   [5500, 'SUMMARY'],
 ];
+/** 이 시각의 한국 날짜 'YYYY-MM-DD'. 앱의 src/shared/lib/seoulDate.ts 와 같은 규칙이다 */
+const seoulDate = (ms) => new Date(ms + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const DAY_MS = 86_400_000;
+const plusDays = (day, days) =>
+  new Date(Date.parse(day) + days * DAY_MS).toISOString().slice(0, 10);
+
+// 여행 날짜: 토요일에 떠나 2박. 출발이 2주 안으로 다가오면 4주씩 미뤄, 언제 검사해도 앞으로 떠나는 여행이다
+const DEPART = (() => {
+  const soonest = plusDays(seoulDate(Date.now()), 14);
+  let day = '2027-01-09';
+  while (day < soonest) day = plusDays(day, 28);
+  return day;
+})();
+const RETURN = plusDays(DEPART, 2);
+/** 요청 표의 날짜: 연.월.일 (요일) */
+const dayText = (day) =>
+  `${day.replaceAll('-', '.')} (${'일월화수목금토'[new Date(day).getUTCDay()]})`;
+/** 월 일 */
+const monthDay = (day) => day.slice(5).split('-').map(Number).join('월 ') + '일';
 const TRIP = {
   originCountry: '대한민국',
   destinationCountry: '일본',
@@ -60,9 +80,9 @@ const TRIP = {
   originCity: '부산',
   destinationCountryCode: 'JP',
   destinationCity: '오사카',
-  departDateFrom: '2027-01-09',
-  departDateTo: '2027-01-09',
-  returnDate: '2027-01-11',
+  departDateFrom: DEPART,
+  departDateTo: DEPART,
+  returnDate: RETURN,
   departTimeFrom: null,
   departTimeTo: null,
   adultCount: 2,
@@ -80,9 +100,6 @@ const DESTINATION = {
   checkedAt: '2026-11-28T01:30:00Z',
 };
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
-
-/** 이 시각의 한국 날짜 'YYYY-MM-DD'. 앱의 src/shared/lib/seoulDate.ts 와 같은 규칙이다 */
-const seoulDate = (ms) => new Date(ms + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 /** 그날의 몇 달 뒤. 없는 날이면 말일이다 (백엔드 LocalDate.plusMonths) */
 function plusMonths(day, months) {
@@ -126,9 +143,9 @@ const OFFER_FLIGHTS = [
     '제주항공',
     318000,
     ['추천'],
-    '요청한 1월 9일 저녁 19:05 출발',
-    leg('7C 1351', 'PUS', 'KIX', '2027-01-09T19:05:00', '2027-01-09T20:30:00', 85),
-    leg('7C 1352', 'KIX', 'PUS', '2027-01-11T21:30:00', '2027-01-11T23:00:00', 90),
+    `요청한 ${monthDay(DEPART)} 저녁 19:05 출발`,
+    leg('7C 1351', 'PUS', 'KIX', `${DEPART}T19:05:00`, `${DEPART}T20:30:00`, 85),
+    leg('7C 1352', 'KIX', 'PUS', `${RETURN}T21:30:00`, `${RETURN}T23:00:00`, 90),
   ],
   [
     102,
@@ -136,9 +153,9 @@ const OFFER_FLIGHTS = [
     '피치항공',
     286000,
     ['최저가'],
-    '요청한 1월 9일 저녁 18:20 출발',
-    leg('MM 012', 'PUS', 'KIX', '2027-01-09T18:20:00', '2027-01-09T19:45:00', 85),
-    leg('MM 011', 'KIX', 'PUS', '2027-01-11T20:05:00', '2027-01-11T21:35:00', 90),
+    `요청한 ${monthDay(DEPART)} 저녁 18:20 출발`,
+    leg('MM 012', 'PUS', 'KIX', `${DEPART}T18:20:00`, `${DEPART}T19:45:00`, 85),
+    leg('MM 011', 'KIX', 'PUS', `${RETURN}T20:05:00`, `${RETURN}T21:35:00`, 90),
   ],
   [
     103,
@@ -146,9 +163,9 @@ const OFFER_FLIGHTS = [
     '대한항공',
     402000,
     [],
-    '요청한 1월 9일 저녁 19:40 출발',
-    leg('KE 2117', 'PUS', 'KIX', '2027-01-09T19:40:00', '2027-01-09T21:00:00', 80),
-    leg('KE 2118', 'KIX', 'PUS', '2027-01-11T22:00:00', '2027-01-11T23:25:00', 85),
+    `요청한 ${monthDay(DEPART)} 저녁 19:40 출발`,
+    leg('KE 2117', 'PUS', 'KIX', `${DEPART}T19:40:00`, `${DEPART}T21:00:00`, 80),
+    leg('KE 2118', 'KIX', 'PUS', `${RETURN}T22:00:00`, `${RETURN}T23:25:00`, 85),
   ],
 ];
 // 조합마다의 합계 (항공권 id → 숙소 순서대로). 계산하지 않고 적어 둔다
@@ -188,8 +205,8 @@ function offerFlights() {
       breakfastIncluded,
       refundable: true,
       cancelPolicy: '체크인 3일 전까지 무료 취소',
-      checkIn: '2027-01-09',
-      checkOut: '2027-01-11',
+      checkIn: DEPART,
+      checkOut: RETURN,
       nights: 2,
       priceAmount,
       imageUrl: null,
@@ -205,7 +222,7 @@ function offerFlights() {
 const TRAVELERS = [
   [1, true, 'HONG', 'GILDONG', '1994-03-22', 'FEMALE', '1234', '2032-01-01'],
   // 여행은 끝까지 유효하지만 입국일부터 6개월 안에 만료된다
-  [2, false, 'KIM', 'MINSU', '1993-07-09', 'MALE', '5678', '2027-05-01'],
+  [2, false, 'KIM', 'MINSU', '1993-07-09', 'MALE', '5678', plusMonths(DEPART, 4)],
 ].map(([travelerId, self, familyName, givenName, birthDate, gender, last4, expiresOn]) => ({
   travelerId,
   self,
@@ -232,14 +249,41 @@ const CHECKOUT_STEPS = [
 ];
 const CHECKOUT_STEP_MS = 600;
 
-/** 주문의 진행 상태. 단계를 하나씩 끝낸다 */
+/** 예약을 취소하는 데 걸리는 시간 */
+const CANCEL_MS = 3_000;
+
+/** 지금 취소하면 돌려받을 금액: 항목마다 수수료 10%(1원 미만은 버린다)를 뗀다 */
+function cancellationQuote({ checkoutId, totalAmount, trip }) {
+  const items = trip.items.map((item) => {
+    const feeAmount = Math.floor(item.amount / 10);
+    return { ...item, refundAmount: item.amount - feeAmount, feeAmount };
+  });
+  const feeAmount = items.reduce((sum, item) => sum + item.feeAmount, 0);
+  const refundAmount = totalAmount - feeAmount;
+  return { checkoutId, totalAmount, refundAmount, feeAmount, currency: 'KRW', items };
+}
+
+/** 예약이 끝난 주문이면 여행의 상태, 아니면 undefined */
+const tripStatus = ({ status }) =>
+  ({ COMPLETED: 'CONFIRMED', CANCELLING: 'CANCELLING', CANCELLED: 'CANCELLED' })[status];
+
+/** 주문의 진행 상태. 단계를 하나씩 끝내고, 취소를 요청하면 잠시 뒤 취소가 끝난다 */
 function checkoutProgress(order, now) {
-  const { checkoutId, totalAmount, approvedAt } = order;
+  const { checkoutId, totalAmount, approvedAt, cancellation } = order;
+  const cancelled = cancellation && now >= cancellation.at + CANCEL_MS;
   const passed = approvedAt ? Math.floor((now - approvedAt) / CHECKOUT_STEP_MS) : 0;
   const done = passed >= CHECKOUT_STEPS.length;
   return {
     checkoutId,
-    status: !approvedAt ? 'DRAFT' : done ? 'COMPLETED' : 'IN_PROGRESS',
+    status: cancellation
+      ? cancelled
+        ? 'CANCELLED'
+        : 'CANCELLING'
+      : !approvedAt
+        ? 'DRAFT'
+        : done
+          ? 'COMPLETED'
+          : 'IN_PROGRESS',
     totalAmount,
     currency: 'KRW',
     failureCode: null,
@@ -252,6 +296,15 @@ function checkoutProgress(order, now) {
     createdAt: iso(order.createdAt),
     approvedAt: approvedAt ? iso(approvedAt) : null,
     finishedAt: done ? iso(approvedAt + CHECKOUT_STEPS.length * CHECKOUT_STEP_MS) : null,
+    cancellation: cancellation
+      ? {
+          requestedAt: iso(cancellation.at),
+          agreedRefundAmount: cancellation.agreed,
+          refundedAmount: cancelled ? cancellation.refund : null,
+          cancelledAt: cancelled ? iso(cancellation.at + CANCEL_MS) : null,
+          errorCode: null,
+        }
+      : null,
   };
 }
 
@@ -358,10 +411,15 @@ const DOCS = [
   ['STAY', '숙소 예약 확정서', 'stay'],
 ];
 
-/** 마지막으로 요청한 확정 메일. 예약이 끝나면 한 통, 그 뒤로는 다시 보낸 것 */
+/** 마지막으로 요청한 메일. 예약이 끝나거나 취소가 끝나면 한 통, 그 뒤로는 다시 보낸 것 */
 function mailOf(order, now) {
-  const requestedAt =
-    order.mailResentAt?.at(-1) ?? order.approvedAt + CHECKOUT_STEPS.length * CHECKOUT_STEP_MS;
+  const { cancellation } = order;
+  const cancelledAt = cancellation ? cancellation.at + CANCEL_MS : 0;
+  const requestedAt = Math.max(
+    order.approvedAt + CHECKOUT_STEPS.length * CHECKOUT_STEP_MS,
+    now >= cancelledAt ? cancelledAt : 0,
+    order.mailResentAt?.at(-1) ?? 0,
+  );
   const sent = now - requestedAt >= MAIL_MS;
   return {
     status: sent ? 'SENT' : 'PENDING',
@@ -395,12 +453,14 @@ function tripDetail(order, now) {
   const endDate = flight.inbound.arrivingAt.slice(0, 10);
   const days = (from, to) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
   const paidOn = seoulDate(order.approvedAt).replaceAll('-', '');
+  const progress = checkoutProgress(order, now);
+  const ended = progress.status === 'CANCELLED' ? progress.cancellation : null;
   return {
     summary: {
       tripId: order.checkoutId,
       orderNo: `TP-${paidOn}-${String(order.checkoutId).padStart(4, '0')}`,
       title: `오사카 ${stay.nights}박 ${days(startDate, endDate) + 1}일`,
-      status: 'CONFIRMED',
+      status: tripStatus(progress),
       phase: 'UPCOMING',
       daysUntilDeparture: Math.max(0, days(seoulDate(now), startDate)),
       destinationName: '오사카',
@@ -417,7 +477,7 @@ function tripDetail(order, now) {
     stay,
     schedule: [
       { date: startDate, endDate: startDate, items: ['OUTBOUND_FLIGHT', 'CHECK_IN'] },
-      { date: '2027-01-10', endDate: '2027-01-10', items: ['FREE'] },
+      { date: plusDays(startDate, 1), endDate: plusDays(startDate, 1), items: ['FREE'] },
       { date: endDate, endDate, items: ['CHECK_OUT', 'INBOUND_FLIGHT'] },
     ],
     places: { searchId: order.searchId, versionNo: order.versionNo, count: 0 },
@@ -428,6 +488,12 @@ function tripDetail(order, now) {
       cardCompany: CARD.cardCompany,
       cardLast4: CARD.cardLast4,
       paidAt: iso(order.approvedAt),
+    },
+    cancellable: progress.status === 'COMPLETED',
+    cancellation: ended && {
+      cancelledAt: ended.cancelledAt,
+      refundedAmount: ended.refundedAmount,
+      feeAmount: order.totalAmount - ended.refundedAmount,
     },
   };
 }
@@ -718,7 +784,8 @@ export function createFakeBackend({ now = Date.now } = {}) {
       const userId = access.get(bearer);
       if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
       if (path === '/step-up/options') {
-        if (body.action !== 'CHECKOUT_APPROVE' || !/^[1-9]\d*$/.test(body.targetId ?? '')) {
+        const actions = ['CHECKOUT_APPROVE', 'BOOKING_CANCEL'];
+        if (!actions.includes(body.action) || !/^[1-9]\d*$/.test(body.targetId ?? '')) {
           return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
         }
         asking.set(userId, { action: body.action, targetId: body.targetId });
@@ -840,14 +907,41 @@ export function createFakeBackend({ now = Date.now } = {}) {
           },
         });
       }
-      const m = /^\/checkouts\/(\d+)(\/approve)?$/.exec(path);
+      const m = /^\/checkouts\/(\d+)(\/approve|\/cancellation)?$/.exec(path);
       const order = m && orders.get(Number(m[1]));
       if (order?.userId !== userId) return fail(404, 'CHECKOUT404_1', '주문을 찾을 수 없습니다.');
       if (req.method() === 'GET' && !m[2]) return ok(checkoutProgress(order, at));
-      if (req.method() === 'POST' && m[2]) {
-        if (order.approvedAt) {
-          return fail(409, 'CHECKOUT409_1', '현재 주문 상태에서 할 수 없는 요청입니다.');
+      const wrongStatus = () =>
+        fail(409, 'CHECKOUT409_1', '현재 주문 상태에서 할 수 없는 요청입니다.');
+      /** 재확인 토큰을 쓴다. 이 동작 · 이 주문에 받은 것이 아니면 false */
+      const confirmed = (action) => {
+        const token = headers['x-step-up-token'];
+        const grant = stepUps.get(token);
+        stepUps.delete(token);
+        return (
+          grant?.userId === userId &&
+          grant.action === action &&
+          grant.targetId === String(order.checkoutId)
+        );
+      };
+      const notConfirmed = () =>
+        fail(403, 'PASSKEY403_3', '본인 확인이 만료됐습니다. 다시 확인해 주세요.');
+      if (m[2] === '/cancellation') {
+        if (checkoutProgress(order, at).status !== 'COMPLETED') return wrongStatus();
+        const quote = cancellationQuote(order);
+        if (req.method() === 'GET') return ok(quote);
+        if (!Number.isInteger(body.refundAmount) || body.refundAmount < 0) {
+          return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
         }
+        if (quote.refundAmount < body.refundAmount) {
+          return fail(409, 'CHECKOUT409_8', '환불 금액이 바뀌었습니다. 새 금액을 확인해 주세요.');
+        }
+        if (!confirmed('BOOKING_CANCEL')) return notConfirmed();
+        order.cancellation = { at, agreed: body.refundAmount, refund: quote.refundAmount };
+        return ok(checkoutProgress(order, at));
+      }
+      if (req.method() === 'POST' && m[2]) {
+        if (order.approvedAt) return wrongStatus();
         if (order.expiresAt <= at) {
           return fail(
             409,
@@ -856,15 +950,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
           );
         }
         if (!mandate) return noMandate();
-        const token = headers['x-step-up-token'];
-        const grant = stepUps.get(token);
-        stepUps.delete(token);
-        const fits =
-          grant?.userId === userId &&
-          grant.action === 'CHECKOUT_APPROVE' &&
-          grant.targetId === String(order.checkoutId);
-        if (!fits)
-          return fail(403, 'PASSKEY403_3', '본인 확인이 만료됐습니다. 다시 확인해 주세요.');
+        if (!confirmed('CHECKOUT_APPROVE')) return notConfirmed();
         order.approvedAt = at;
         return ok(checkoutProgress(order, at));
       }
@@ -877,15 +963,26 @@ export function createFakeBackend({ now = Date.now } = {}) {
       if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
       const at = now();
       const booked = [...orders.values()].filter(
-        (o) => o.userId === userId && checkoutProgress(o, at).status === 'COMPLETED',
+        (o) => o.userId === userId && tripStatus(checkoutProgress(o, at)) !== undefined,
       );
-      // 검색 결과의 출발일(2027-01-09)은 늘 앞날이라 지난 여행은 없다
+      // 검색 결과의 출발일(DEPART)은 늘 앞날이라 지난 여행은 없다
       if (req.method() === 'GET' && path === '/trips') {
-        return ok({ upcoming: booked.map((o) => tripDetail(o, at).summary), past: [] });
+        const trips = booked.map((o) => tripDetail(o, at).summary);
+        const cancelled = (t) => t.status === 'CANCELLED';
+        return ok({
+          upcoming: trips.filter((t) => !cancelled(t)),
+          past: [],
+          cancelled: trips.filter(cancelled),
+        });
       }
       const [, id, rest = ''] = /^\/trips\/(\d+)(\/.*)?$/.exec(path) ?? [];
       const order = booked.find((o) => String(o.checkoutId) === id);
       const none = () => fail(404, 'TRIP404_1', '여행을 찾을 수 없습니다.');
+      // 취소하는 중이면 문서가 없고, 취소했으면 영수증만 있다
+      const status = order && tripStatus(checkoutProgress(order, at));
+      const docs = status === 'CANCELLING' ? [] : status === 'CANCELLED' ? [DOCS[0]] : DOCS;
+      const cancelling = () =>
+        fail(409, 'DOCUMENT409_2', '취소하는 중이라 지금은 문서를 받을 수 없습니다.');
       switch (`${req.method()} ${rest}`) {
         case 'GET ':
           return order ? ok(tripDetail(order, at)) : none();
@@ -893,7 +990,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
           if (!order) return none();
           const { orderNo } = tripDetail(order, at).summary;
           return ok({
-            documents: DOCS.map(([type, title, suffix]) => ({
+            documents: docs.map(([type, title, suffix]) => ({
               type,
               title,
               fileName: `trupass-${orderNo}-${suffix}.pdf`,
@@ -903,6 +1000,13 @@ export function createFakeBackend({ now = Date.now } = {}) {
         }
         case 'GET /documents/pdf':
           if (!order) return none();
+          if (status === 'CANCELLING') return cancelling();
+          if (
+            status === 'CANCELLED' &&
+            !['RECEIPT', null].includes(new URL(req.url()).searchParams.get('type'))
+          ) {
+            return fail(409, 'DOCUMENT409_3', '취소한 여행은 결제 영수증만 받을 수 있습니다.');
+          }
           return route.fulfill({
             status: 200,
             headers: { ...cors, 'cache-control': 'no-store' },
@@ -912,6 +1016,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
         // 보내는 중이면 그 메일을 돌려주고, 아니면 24시간에 5번까지 새로 보낸다
         case 'POST /documents/mail': {
           if (!order) return none();
+          if (status === 'CANCELLING') return cancelling();
           if (mailOf(order, at).status === 'PENDING') return ok(mailOf(order, at));
           const resent = (order.mailResentAt ??= []);
           if (resent.filter((t) => t > at - 86_400_000).length >= 5) {
@@ -1099,8 +1204,8 @@ export function createFakeBackend({ now = Date.now } = {}) {
               ? [
                   ['FLIGHT', '출발지', '부산(PUS)'],
                   ['FLIGHT', '도착지', '오사카(OSA)'],
-                  ['FLIGHT', '가는 날', '2027.01.09 (토)'],
-                  ['FLIGHT', '오는 날', '2027.01.11 (월)'],
+                  ['FLIGHT', '가는 날', dayText(DEPART)],
+                  ['FLIGHT', '오는 날', dayText(RETURN)],
                   ['FLIGHT', '출발 시간대', '저녁 18:00–23:59'],
                   ['FLIGHT', '인원', '성인 2명'],
                   ['FLIGHT', '예산', '제한 없음'],
