@@ -57,6 +57,15 @@ describe('새 검색 (API)', () => {
     expect(input(1)).toHaveAttribute('placeholder', BANGKOK.stay.ph);
   });
 
+  it('검색 출처에 실제로 조회하는 곳과 테스트 환경의 요금이라는 안내를 적는다', () => {
+    renderSearchApp('/search');
+    const box = screen.getByRole('heading', { name: '검색 출처' }).parentElement!;
+    expect(within(box).getByText('Duffel')).toBeInTheDocument();
+    expect(within(box).getByText('LiteAPI')).toBeInTheDocument();
+    expect(box).toHaveTextContent('테스트 환경의 요금이라 실제 요금과 다를 수 있습니다');
+    expect(box).not.toHaveTextContent(/트립닷컴|익스피디아|부킹닷컴|호텔스닷컴|제휴/);
+  });
+
   it('고른 예시 한 벌을 세 입력칸과 "예시" 칩에 보여 주고, 칩을 누르면 체험 칸에 채운다', async () => {
     renderSearchApp('/search');
 
