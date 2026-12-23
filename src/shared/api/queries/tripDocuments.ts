@@ -74,8 +74,16 @@ export function useEditTripDocuments(tripId: number, cancelled: boolean) {
   };
 }
 
-/** 이 화면이 아는 예약 상태가 낡았다. 내 여행(목록 · 상세 · 문서함)을 다시 읽어 화면을 맞춘다 */
+/** 이 화면이 아는 예약 상태가 낡았다. 내 여행(목록 · 상세 · 문서함)과 결제 내역을 다시 읽어 화면을 맞춘다 */
 export function useReloadTrips() {
   const client = useQueryClient();
-  return useCallback(() => client.invalidateQueries({ queryKey: queryKeys.trips }), [client]);
+  return useCallback(
+    () =>
+      Promise.all(
+        [queryKeys.trips, queryKeys.payments].map((queryKey) =>
+          client.invalidateQueries({ queryKey }),
+        ),
+      ),
+    [client],
+  );
 }

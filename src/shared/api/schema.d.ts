@@ -569,6 +569,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 결제 내역
+         * @description 내가 결제한 주문을 최근 순으로 size 건 준다. 예약에 실패해 돌려준 결제와 취소한 예약도 나온다(내 여행에는 없을 수 있다). 결제하기 전에 끝난 주문은 나오지 않는다. 다음 쪽은 nextBefore 를 before 에 넣어 읽는다.
+         */
+        get: operations["listPayments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 알림
+         * @description 최근 순으로 size 건 준다. 다음 쪽은 nextBefore 를 before 에 넣어 읽는다. 읽어도 읽음으로 바뀌지 않으므로, 목록을 보여 준 뒤 POST /notifications/read 를 부른다.
+         */
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 읽지 않은 알림 수
+         * @description 화면 위 종에 표시한다. 화면을 옮길 때마다 읽는다.
+         */
+        get: operations["getUnreadCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 알림 읽음
+         * @description upTo 와 그 전 알림을 모두 읽은 것으로 하고 남은 수를 준다. 목록을 보는 동안 새로 온 알림은 읽음이 되지 않는다.
+         */
+        post: operations["readNotifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trips/{tripId}/documents": {
         parameters: {
             query?: never;
@@ -1757,6 +1837,132 @@ export interface components {
             result?: components["schemas"]["CheckoutProgress"];
         };
         /**
+         * @description 결제가 지금 어떤 상태인가. PROCESSING 결제했고 예약하는 중 · PAID 결제 완료 · REFUNDING 돌려주는 중 · REFUNDED 모두 돌려줌 · PARTIALLY_REFUNDED 취소 수수료를 떼고 돌려줌(수수료가 전액이면 refundedAmount 가 0) · UNDER_REVIEW 운영자가 확인 중
+         * @enum {string}
+         */
+        PaymentHistoryStatus: "PROCESSING" | "PAID" | "REFUNDING" | "REFUNDED" | "PARTIALLY_REFUNDED" | "UNDER_REVIEW";
+        /** @description 결제 내역 */
+        PaymentPage: {
+            /** @description 최근 주문 순 */
+            items: components["schemas"]["PaymentRow"][];
+            /**
+             * Format: int64
+             * @description 다음 쪽을 읽을 때 before 에 넣는 값. 더 없으면 null
+             */
+            nextBefore?: number | null;
+        };
+        /** @description 결제 한 건(주문 한 건) */
+        PaymentRow: {
+            /** Format: int64 */
+            checkoutId: number;
+            /** @example TP-20261110-0417 */
+            orderNo: string;
+            /**
+             * @description 주문 이름
+             * @example 도쿄 3박 4일
+             */
+            orderName: string;
+            status: components["schemas"]["PaymentHistoryStatus"];
+            /**
+             * Format: int64
+             * @description 결제 금액
+             */
+            amount: number;
+            /**
+             * Format: int64
+             * @description 돌려준 금액. 없으면 0
+             */
+            refundedAmount: number;
+            /** @example KRW */
+            currency: string;
+            cardCompany?: string | null;
+            cardLast4?: string | null;
+            /**
+             * Format: date-time
+             * @description 결제 시각. 결제됐는지 확인 중이면 null
+             */
+            paidAt?: string | null;
+            /**
+             * Format: date-time
+             * @description 마지막으로 돌려준 시각
+             */
+            refundedAt?: string | null;
+            /**
+             * Format: int64
+             * @description 내 여행 ID. 예약이 끝난 적 없는 주문이면 null. 있으면 여행 상세와 영수증을 볼 수 있다
+             */
+            tripId?: number | null;
+        };
+        ApiResponsePaymentPage: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["PaymentPage"];
+        };
+        /**
+         * @description 알림 종류. BOOKING_CONFIRMED 예약 확정 · BOOKING_FAILED 예약하지 못함(결제했으면 모두 돌려줬다) · BOOKING_UNDER_REVIEW 운영자가 확인 중 · BOOKING_CANCELLED 취소와 환불이 끝남 · CANCELLATION_REJECTED 판매자가 취소를 거절해 예약이 그대로 · PASSKEY_RESET_REQUESTED 패스키 초기화를 요청함 · PASSKEY_RESET_COMPLETED 패스키를 초기화함
+         * @enum {string}
+         */
+        NotificationType: "BOOKING_CONFIRMED" | "BOOKING_FAILED" | "BOOKING_UNDER_REVIEW" | "BOOKING_CANCELLED" | "CANCELLATION_REJECTED" | "PASSKEY_RESET_REQUESTED" | "PASSKEY_RESET_COMPLETED";
+        /** @description 알림 목록 */
+        NotificationPage: {
+            /** @description 최근 순 */
+            items: components["schemas"]["NotificationItem"][];
+            /**
+             * Format: int64
+             * @description 읽지 않은 알림 수(이 쪽에 없는 것도 센다)
+             */
+            unreadCount: number;
+            /**
+             * Format: int64
+             * @description 다음 쪽을 읽을 때 before 에 넣는 값. 더 없으면 null
+             */
+            nextBefore?: number | null;
+        };
+        /** @description 알림 한 건. 문장은 화면이 type 으로 만든다 */
+        NotificationItem: {
+            /** Format: int64 */
+            notificationId: number;
+            type: components["schemas"]["NotificationType"];
+            /**
+             * @description 무엇에 대한 알림인지(주문 이름, 패스키 알림이면 "패스키 초기화")
+             * @example 도쿄 3박 4일
+             */
+            subject: string;
+            /**
+             * Format: int64
+             * @description 주문 ID. 내 여행의 tripId 와 같다. PASSKEY_RESET_ 으로 시작하는 알림은 null
+             */
+            checkoutId?: number | null;
+            /** Format: date-time */
+            createdAt: string;
+            read: boolean;
+        };
+        ReadNotifications: {
+            /**
+             * Format: int64
+             * @description 화면에 보인 가장 최근 알림의 notificationId. 이 알림과 그 전 알림을 모두 읽은 것으로 한다
+             */
+            upTo: number;
+        };
+        /** @description 읽지 않은 알림 수 */
+        UnreadCount: {
+            /** Format: int64 */
+            unreadCount: number;
+        };
+        ApiResponseNotificationPage: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["NotificationPage"];
+        };
+        ApiResponseUnreadCount: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["UnreadCount"];
+        };
+        /**
          * @description 여행이 언제인가 (한국 날짜 기준)
          * @enum {string}
          */
@@ -2898,6 +3104,10 @@ export interface components {
     };
     responses: never;
     parameters: {
+        /** @description 이 번호보다 앞선 것만. 첫 쪽이면 넣지 않는다 */
+        PageBefore: number;
+        /** @description 한 쪽에 받을 수 (기본 20) */
+        PageSize: number;
         SearchId: number;
         VersionNo: number;
         PasskeyId: number;
@@ -3992,6 +4202,136 @@ export interface operations {
                 };
             };
             /** @description TRIP404_1(없거나 남의 여행이거나 예약이 끝나지 않은 주문) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listPayments: {
+        parameters: {
+            query?: {
+                /** @description 이 번호보다 앞선 것만. 첫 쪽이면 넣지 않는다 */
+                before?: components["parameters"]["PageBefore"];
+                /** @description 한 쪽에 받을 수 (기본 20) */
+                size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 결제 내역 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePaymentPage"];
+                };
+            };
+            /** @description COMMON400_1(size · before 가 범위를 벗어남) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: {
+                /** @description 이 번호보다 앞선 것만. 첫 쪽이면 넣지 않는다 */
+                before?: components["parameters"]["PageBefore"];
+                /** @description 한 쪽에 받을 수 (기본 20) */
+                size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 알림 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseNotificationPage"];
+                };
+            };
+            /** @description COMMON400_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getUnreadCount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 읽지 않은 알림 수 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseUnreadCount"];
+                };
+            };
+            /** @description 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    readNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadNotifications"];
+            };
+        };
+        responses: {
+            /** @description 남은 읽지 않은 알림 수 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseUnreadCount"];
+                };
+            };
+            /** @description COMMON400_1 · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;

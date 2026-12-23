@@ -92,6 +92,8 @@ import {
   travelerView,
   type TravelerErrorCode,
 } from './fixtures/travelers';
+import { newNotices, notificationView, type MockNotification } from './fixtures/notifications';
+import { paymentsOf } from './fixtures/payments';
 import { departed, myTripsOf, tripDetailOf, tripOf, tripSummaryOf } from './fixtures/trips';
 import {
   combinationOf,
@@ -235,6 +237,29 @@ function ownCheckout(user: MockUser, checkoutId: unknown) {
 
 const INVALID_INPUT = (errors?: Record<string, string>) =>
   json(failure('COMMON400_1', '입력값이 올바르지 않습니다.', errors), 400);
+
+/** 최근 순 목록의 한 쪽: size 건(기본 20, 1–50)과 다음 쪽을 읽을 때 넣는 값 */
+function pageOf<T>(request: Request, list: T[], idOf: (item: T) => number) {
+  const query = new URL(request.url).searchParams;
+  const read = (name: string, otherwise: number, max: number) => {
+    const value = Number(query.get(name) ?? otherwise);
+    return Number.isInteger(value) && value >= 1 && value <= max ? value : null;
+  };
+  const before = read('before', Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+  const size = read('size', 20, 50);
+  if (before === null || size === null) return INVALID_INPUT();
+  const found = list.filter((item) => idOf(item) < before);
+  const items = found.slice(0, size);
+  return { items, nextBefore: found.length > size ? idOf(items.at(-1)!) : null };
+}
+
+/** 이 사람의 알림을 최근 순으로. 그사이 정해진 주문의 결과를 먼저 적는다 */
+function noticesOf({ userId }: MockUser): MockNotification[] {
+  const known = mockDb.notificationsOf(userId);
+  newNotices(mockDb.checkoutsOf(userId), known, Date.now()).forEach(mockDb.addNotification);
+  return mockDb.notificationsOf(userId);
+}
+const unreadIn = (list: MockNotification[]) => list.filter((n) => !n.read).length;
 
 /** 요청 본문의 credential (인증기 응답). 객체가 아니면 null */
 async function credentialFrom(request: Request): Promise<Record<string, unknown> | null> {
@@ -1037,6 +1062,48 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       const places = order && mockDb.findPlaces(order.searchId, order.versionNo)?.recommendation;
       const trip = order?.userId === user.userId ? tripDetailOf(order, Date.now(), places) : null;
       return trip ? json(ok(trip)) : json(failure('TRIP404_1', '여행을 찾을 수 없습니다.'), 404);
+    }),
+
+    // ── 결제 내역 (백엔드 PaymentHistoryService) ──
+    http.get(api('/payments'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      const rows = paymentsOf(mockDb.checkoutsOf(user.userId), Date.now());
+      const page = pageOf(request, rows, (r) => r.checkoutId);
+      return page instanceof Response ? page : json(ok(page));
+    }),
+
+    // ── 알림 (백엔드 NotificationService). 목록을 읽어도 읽음으로 바뀌지 않는다 ──
+    http.get(api('/notifications'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      const list = noticesOf(user);
+      const page = pageOf(request, list.map(notificationView), (n) => n.notificationId);
+      if (page instanceof Response) return page;
+      return json(ok({ ...page, unreadCount: unreadIn(list) }));
+    }),
+
+    http.get(api('/notifications/unread-count'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      return json(ok({ unreadCount: unreadIn(noticesOf(user)) }));
+    }),
+
+    http.post(api('/notifications/read'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const body = (await request.json().catch(() => null)) as { upTo?: unknown } | null;
+      const upTo = body?.upTo;
+      if (upTo === undefined || upTo === null) {
+        return INVALID_INPUT({ upTo: '널이어서는 안됩니다' });
+      }
+      if (typeof upTo !== 'number' || upTo <= 0)
+        return INVALID_INPUT({ upTo: '0보다 커야 합니다' });
+      noticesOf(user);
+      mockDb.readNotifications(user.userId, upTo);
+      return json(ok({ unreadCount: unreadIn(noticesOf(user)) }));
     }),
 
     // ── 여행 문서함 · 예약 확정 메일 (백엔드 DocumentService) ──

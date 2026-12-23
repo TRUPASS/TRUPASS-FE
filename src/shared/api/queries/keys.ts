@@ -44,4 +44,11 @@ export const queryKeys = {
   // 취소하기 전에 받은 확정서와 확정 메일을 취소한 여행의 것으로 보여 주지 않게 한다
   tripDocuments: (tripId: number, cancelled: boolean) =>
     ['trips', 'documents', tripId, cancelled ? 'cancelled' : 'booked'] as const,
+  // 결제 내역. 사람마다 따로 둔다. 한꺼번에 낡은 것으로 표시할 때는 payments 를 쓴다
+  payments: ['payments'] as const,
+  paymentList: (owner: number) => ['payments', owner] as const,
+  // 알림 목록과 읽지 않은 수. 사람마다 따로 둔다. 한꺼번에 낡은 것으로 표시할 때는 notifications 를 쓴다
+  notifications: ['notifications'] as const,
+  notificationList: (owner: number) => ['notifications', 'list', owner] as const,
+  unreadCount: (owner: number) => ['notifications', 'unread', owner] as const,
 };

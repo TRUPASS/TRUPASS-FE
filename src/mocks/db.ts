@@ -1,6 +1,7 @@
 import type { Schemas } from '@/shared/api/client';
 import { seoulDate } from '@/shared/lib/seoulDate';
 import type { MockCheckout } from './fixtures/checkout';
+import type { MockNotification } from './fixtures/notifications';
 import type { MockPlaces } from './fixtures/places';
 import { nextAgreements, type MockProfile, type ProfileInput } from './fixtures/profile';
 import type { MockTraveler } from './fixtures/travelers';
@@ -91,6 +92,29 @@ function saveCheckouts(list: MockCheckout[]) {
 }
 
 const allCheckouts = () => (checkouts ??= loadCheckouts());
+
+// 알림도 주문과 함께 sessionStorage 에 둔다. 새로고침해도 읽은 것이 다시 새 알림이 되지 않게 한다
+const NOTIFICATIONS_KEY = 'tp.mock.notifications';
+let notifications: MockNotification[] | null = null;
+
+function loadNotifications(): MockNotification[] {
+  try {
+    const raw = sessionStorage.getItem(NOTIFICATIONS_KEY);
+    return raw ? (JSON.parse(raw) as MockNotification[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveNotifications(list: MockNotification[]) {
+  try {
+    sessionStorage.setItem(NOTIFICATIONS_KEY, JSON.stringify(list));
+  } catch {
+    // 저장소를 쓸 수 없으면 이 탭에서만 기억한다
+  }
+}
+
+const allNotifications = () => (notifications ??= loadNotifications());
 
 /** 등록한 패스키. 공개키는 두지 않는다 (Mock 은 서명을 검증하지 않는다) */
 export interface MockPasskey {
@@ -505,6 +529,24 @@ export const mockDb = {
     saveCheckouts(list);
     return found;
   },
+  /** 한 사람의 알림을 최근 순으로 */
+  notificationsOf(userId: number): MockNotification[] {
+    return allNotifications()
+      .filter((n) => n.userId === userId)
+      .sort((a, b) => b.notificationId - a.notificationId);
+  },
+  /** 알림을 적는다. 번호는 1부터 차례로 붙는다 */
+  addNotification(notice: Omit<MockNotification, 'notificationId' | 'read'>) {
+    const list = allNotifications();
+    list.push({ notificationId: list.length + 1, read: false, ...notice });
+    saveNotifications(list);
+  },
+  /** upTo 와 그 전 알림을 모두 읽은 것으로 한다 */
+  readNotifications(userId: number, upTo: number) {
+    const list = allNotifications();
+    for (const n of list) if (n.userId === userId && n.notificationId <= upTo) n.read = true;
+    saveNotifications(list);
+  },
   /** 검색 한 버전의 가장 최근 장소 추천 */
   findPlaces(searchId: number, versionNo: number) {
     return places.get(placesKey(searchId, versionNo));
@@ -720,6 +762,7 @@ export function resetMockDb() {
   users = null;
   searches = null;
   checkouts = null;
+  notifications = null;
   places.clear();
   travelers = [];
   travelerSeq = 0;
@@ -739,6 +782,7 @@ export function resetMockDb() {
     localStorage.removeItem(MANDATES_KEY);
     sessionStorage.removeItem(SEARCHES_KEY);
     sessionStorage.removeItem(CHECKOUTS_KEY);
+    sessionStorage.removeItem(NOTIFICATIONS_KEY);
   } catch {
     // 저장소가 없는 환경
   }
