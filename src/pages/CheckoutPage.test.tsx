@@ -617,6 +617,13 @@ describe('결제 확인: 막혔을 때의 안내', () => {
     expect(screen.getByRole('heading', { name: '탑승객 · 투숙객' })).toHaveFocus();
   });
 
+  it('여권 만료(CHECKOUT400_4)는 화면에 적어 둔 문장보다 서버 문구를 먼저 쓴다', async () => {
+    readyToPay();
+    failQuote(400, 'CHECKOUT400_4', '서버가 보낸 여권 안내');
+    await quoted();
+    expect(await within(rail()).findByText('서버가 보낸 여권 안내')).toBeInTheDocument();
+  });
+
   it('앱에서 예약할 수 없는 상품(MERCHANT422_2)은 서버 문구를 보여 주고 결과 화면으로 보낸다', async () => {
     readyToPay();
     failQuote(422, 'MERCHANT422_2', '이 항공편은 앱에서 바로 예약할 수 없습니다.');
