@@ -2888,7 +2888,7 @@ body[data-stage='done'] .dots.live {
   .trip-row .pr {
     padding-left: 0;
   }
-  .trip-row > .ic {
+  .trip-row > .ic:last-child {
     display: none;
   }
   .vt thead {

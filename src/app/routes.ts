@@ -13,6 +13,9 @@ export const routes = {
   complete: '/pay/complete',
   trips: '/trips',
   trip: '/trips/:tripId',
+  // 결제 내역 · 알림 (로그인해야 볼 수 있다). /payments/success · fail 은 아래의 토스 주소다
+  payments: '/payments',
+  notifications: '/notifications',
   // 계정: 설정(회원 정보 수정 · 알림 수신 · 탈퇴), 결제수단(카드) 관리, 패스키 등록 · 관리 (로그인해야 볼 수 있다)
   account: '/account',
   paymentMethods: '/account/payment-methods',
