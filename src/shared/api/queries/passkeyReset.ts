@@ -7,10 +7,10 @@ import { retryOnce } from './searches';
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 
-/** 다음에 다시 물을 때까지(ms). 기다리는 중이면 끝낼 수 있게 되는 때에, 늦어도 10분마다 묻는다. 기기의 시계가 빨라도 자주 묻지 않는다 */
+/** 다음에 다시 물을 때까지(ms). 끝낼 수 있게 되는 때와 기한이 지나는 때에, 늦어도 10분마다 묻는다. 기기의 시계가 빨라도 자주 묻지 않는다 */
 export function nextAsk(reset: PasskeyReset | undefined, now: number): number | false {
-  if (reset?.status !== 'WAITING') return false;
-  const left = Date.parse(reset.availableAt) - now;
+  if (reset?.status !== 'WAITING' && reset?.status !== 'READY') return false;
+  const left = Date.parse(reset.status === 'WAITING' ? reset.availableAt : reset.expiresAt) - now;
   return Math.min(Math.max(left + SECOND, 10 * SECOND), 10 * MINUTE);
 }
 

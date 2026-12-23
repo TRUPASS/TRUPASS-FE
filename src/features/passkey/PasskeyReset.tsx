@@ -210,7 +210,8 @@ export function PasskeyReset(props: PasskeyResetProps) {
 
         {reset && status === 'READY' && reset.available && (
           <Confirm
-            key="complete"
+            // 그사이 다른 요청으로 바뀌었으면 처음부터 다시 확인받는다
+            key={reset.requestedAt}
             text={<Losses />}
             check="패스키와 카드가 모두 지워지고 결제 권한이 폐기되는 것을 확인했습니다"
             button={busy === 'complete' ? '초기화하는 중' : '패스키 초기화'}
