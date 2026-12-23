@@ -1023,6 +1023,11 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     docs: document.querySelectorAll('#docs .doc').length,
     places: document.querySelector('.tl a')?.getAttribute('href'),
     text: document.querySelector('main').textContent,
+    // 메일을 보낸 시각은 몇 시든 될 수 있다. 예시의 체크인 시각은 문서함을 뺀 곳에서만 찾는다
+    checkIn: document
+      .querySelector('main')
+      .textContent.replace(document.querySelector('#docs')?.textContent ?? '', '')
+      .includes('15:00'),
   }));
   ok(
     '상단 메뉴 → 내 여행 (방금 결제한 여행의 날짜별 일정. 문서함이 함께 있고, 서버에 없는 체크인 시각과 예시 값은 두지 않는다)',
@@ -1031,7 +1036,8 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       tr.days === 3 &&
       tr.docs === 3 &&
       tr.text.includes('다가오는 여행 1건') &&
-      !/15:00|TP-20261110|7K2M9Q|user@example\.com|e-티켓/.test(tr.text),
+      !tr.checkIn &&
+      !/TP-20261110|7K2M9Q|user@example\.com|e-티켓/.test(tr.text),
     JSON.stringify(tr),
   );
   ok(
