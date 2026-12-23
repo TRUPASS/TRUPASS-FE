@@ -9,7 +9,7 @@ import type {
   TripSummary,
 } from '@/shared/api/trips';
 import { CancelNotice } from './CancelNotice';
-import type { CancelStage } from './cancelStage';
+import { shownStatus, type CancelStage } from './cancelStage';
 import { LoadFailed, Loading } from './LoadNotice';
 import { TripDay, TripEvent } from './TripDay';
 import { TripFrame } from './TripFrame';
@@ -116,7 +116,7 @@ export function BookedTrip({
   return (
     <TripFrame
       title={summary.title}
-      badge={<TripStatusBadge status={summary.status} />}
+      badge={<TripStatusBadge status={shownStatus(stage, summary.status)} />}
       when={whenText(summary)}
       facts={[
         ['기간', periodText(summary)],

@@ -1,7 +1,7 @@
 import { startAuthentication } from '@simplewebauthn/browser';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { routes } from '@/app/routes';
 import { mockDb } from '@/mocks/db';
 import { failure } from '@/mocks/fixtures/auth';
@@ -125,6 +125,23 @@ describe('예약 취소', () => {
     expect(screen.getByRole('button', { name: /^결제 영수증/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /확정서|모두 PDF/ })).toBeNull();
   }, 15_000);
+
+  it('내 여행을 아직 다시 읽지 못했어도, 취소를 시작했으면 확정이라고 적지 않고 문서를 막는다', async () => {
+    booked();
+    await quoted();
+    expect(screen.getByText('예약 확정')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^결제 영수증/ })).toBeInTheDocument();
+    server.use(
+      http.get('*/trips', () => delay('infinite')),
+      http.get('*/trips/1', () => delay('infinite')),
+    );
+    await confirm();
+    expect(await screen.findByText('예약을 취소하고 있습니다')).toBeInTheDocument();
+    expect(screen.getByText('취소하는 중')).toBeInTheDocument();
+    expect(screen.queryByText('예약 확정')).toBeNull();
+    expect(screen.getByText(/취소하는 중이라 지금은 문서를/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^결제 영수증/ })).toBeNull();
+  });
 
   it('내 여행 목록에서 취소하면 그 여행의 화면으로 가고, 취소한 여행은 목록에 따로 둔다', async () => {
     booked();

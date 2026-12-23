@@ -8,7 +8,7 @@ import type { MyTrips, TripDetail, TripSummary } from '@/shared/api/trips';
 import { Button } from '@/shared/ui/Button';
 import { BookedTrip } from './BookedTrip';
 import { CancelBooking } from './CancelBooking';
-import { useCancelStage } from './cancelStage';
+import { shownStatus, useCancelStage } from './cancelStage';
 import { LoadFailed, Loading } from './LoadNotice';
 import { TripDocBox } from './TripDocBox';
 import { TripPaySummary } from './TripPaySummary';
@@ -79,6 +79,9 @@ function TripOne({
   const summary = useTripSummary(trip.tripId) ?? trip;
   const stage = useCancelStage(summary, detail);
   const booked = stage === null || stage.kind === 'rejected';
+  const status = shownStatus(stage, summary.status);
+  // 취소가 끝난 뒤의 문서와 메일은 여행을 다시 읽고 나서 보여 준다
+  const held = status === 'CANCELLING' || status === 'UNDER_REVIEW';
   return (
     <>
       <BookedTrip
@@ -89,7 +92,7 @@ function TripOne({
         busy={busy}
         retry={retry}
       />
-      <TripDocBox trip={summary} detail={detail} />
+      <TripDocBox trip={held ? { ...summary, status } : summary} detail={detail} />
       <CancelBooking
         trip={summary}
         cancellable={booked && summary.status === 'CONFIRMED' && detail?.cancellable === true}

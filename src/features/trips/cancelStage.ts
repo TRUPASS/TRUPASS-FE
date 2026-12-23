@@ -39,6 +39,23 @@ const causeOf = ({ status, failureCode }: CheckoutProgress) =>
 /** 예약을 취소하지 못해 운영자가 확인하는 주문인가 */
 export const cancelUnderReview = (progress: CheckoutProgress) => causeOf(progress) === 'cancel';
 
+/**
+ * 화면에 적을 여행의 상태. 취소를 시작하거나 끝낸 것은 주문이 먼저 알고 여행은 다시 읽은 뒤에야 안다.
+ * 그사이에 "예약 확정"이라고 적지 않게 주문을 따른다.
+ */
+export function shownStatus(stage: CancelStage | null, status: TripStatus): TripStatus {
+  switch (stage?.kind) {
+    case 'running':
+      return 'CANCELLING';
+    case 'done':
+      return 'CANCELLED';
+    case 'review':
+      return 'UNDER_REVIEW';
+    default:
+      return status;
+  }
+}
+
 /** progress: 주문의 진행 상태. failed: 마지막 조회가 실패해 낡았을 수 있다 */
 export function stageOf(
   trip: TripSummary,
