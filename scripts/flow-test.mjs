@@ -882,7 +882,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   const KEY = '?searchId=1&versionNo=2';
   const mapInfoCalls = () => backend.calls.filter((c) => c.includes('/places/map-info')).length;
   await page.goto(url(`/places${KEY}`));
-  await page.waitForSelector('#place-1 .gm', { timeout: 6000 }).catch(() => {});
+  await page.waitForSelector('#place-1 .g-facts', { timeout: 6000 }).catch(() => {});
   const lines = await page.evaluate(() =>
     [1, 2, 3].map((no) => document.querySelector(`#place-${no} .pc-m`)?.textContent ?? ''),
   );
@@ -896,7 +896,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       notice === 2,
     `${lines.join(' | ')} | 안내 ${notice}`,
   );
-  await page.focus('#place-1 .gm a');
+  await page.focus('#place-1 .g-facts a');
   ok(
     '추천 장소: 평점은 새 탭으로 여는 그 장소의 Google 지도 링크다',
     await page.evaluate(() => {

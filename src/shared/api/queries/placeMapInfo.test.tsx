@@ -81,13 +81,16 @@ describe('추천 장소의 평점과 도보 시간 읽기 (getPlaceMapInfo)', ()
     expect(places.get(2)).toMatchObject({ rating: null, walk: { text: '도보 8분' } });
   });
 
-  it('함께 적을 안내가 없으면 도보 시간을 쓰지 않는다', async () => {
-    answer(info({ walkNotice: null }));
-    expect((await read()).places.get(1)).toMatchObject({ rating: { value: 4.5 }, walk: null });
-  });
+  it.each([null, ' '])(
+    '함께 적을 안내가 없으면(%j) 도보 시간을 쓰지 않는다',
+    async (walkNotice) => {
+      answer(info({ walkNotice }));
+      expect((await read()).places.get(1)).toMatchObject({ rating: { value: 4.5 }, walk: null });
+    },
+  );
 
-  it('출처가 없으면 통째로 쓰지 않는다', async () => {
-    answer(info({ attribution: null }));
+  it.each([null, ' '])('출처가 없으면(%j) 통째로 쓰지 않는다', async (attribution) => {
+    answer(info({ attribution }));
     await expect(read()).rejects.toThrow();
   });
 

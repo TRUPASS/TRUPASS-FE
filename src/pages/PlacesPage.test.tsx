@@ -793,7 +793,7 @@ describe('평점과 실제 도보 시간 (Google Maps)', () => {
     expect(row(3).getByText('Google Maps').parentElement).not.toContainElement(guess);
     // 4: 못 찾은 곳. 출처도 적지 않는다
     expect(row(4).getByText(`${place(4).walk} (${place(4).distance})`)).toBeInTheDocument();
-    expect(document.querySelector('#place-4 .gm')).toBeNull();
+    expect(document.querySelector('#place-4 .g-facts')).toBeNull();
 
     // 도보 시간을 보여 주는 두 패널에 안내를 함께 적는다
     const panelOf = (name: string) =>
@@ -829,6 +829,30 @@ describe('평점과 실제 도보 시간 (Google Maps)', () => {
     expect(got).toEqual([]);
     await list();
     await waitFor(() => expect(got).toHaveLength(1));
+  });
+
+  it('화면을 다시 열어 추천을 다시 읽지 못하면, 캐시에 남은 추천으로 부르지 않는다', async () => {
+    const got = spyMapInfo();
+    const { place } = savedPlaces();
+    const router = renderSearchApp(PATH);
+    await list();
+    await waitFor(() => expect(got).toHaveLength(1));
+    await router.navigate('/pay/mandate');
+    expect(await screen.findByText('결제 권한 화면')).toBeInTheDocument();
+    let asked = 0;
+    server.use(
+      http.get('*/searches/:searchId/versions/:versionNo/places', () => {
+        asked += 1;
+        return new HttpResponse(null, { status: 500 });
+      }),
+    );
+    await router.navigate(PATH);
+    await list();
+    // 한 번 더 시도하고도 실패할 때까지 본다
+    await waitFor(() => expect(asked).toBe(2), { timeout: 4000 });
+    await settle();
+    expect(got).toHaveLength(1);
+    expect(row(1).getByText(`${place(1).walk} (${place(1).distance})`)).toBeInTheDocument();
   });
 
   it('지도 키가 없으면(Google 지도를 그리지 않으면) 부르지 않는다', async () => {

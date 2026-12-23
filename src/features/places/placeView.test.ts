@@ -446,9 +446,9 @@ describe('Google Maps 의 평점과 실제 도보 시간', () => {
     expect(notes).not.toContain('도보 경로 안내');
   });
 
-  it('실제 거리가 없으면 추천 응답의 거리를 쓴다', () => {
+  it('실제 거리가 없으면 거리를 적지 않는다: 추천 응답의 직선거리를 Google 의 값처럼 보이게 하지 않는다', () => {
     const { row, notes } = first(infoOf({ walk: { text: '도보 8분', distance: null } }));
-    expect(row.google).toEqual({ by: 'Google Maps', walk: `도보 8분 (${row.dist})` });
+    expect(row.google).toEqual({ by: 'Google Maps', walk: '도보 8분' });
     expect(notes).toContain('도보 경로 안내');
   });
 
