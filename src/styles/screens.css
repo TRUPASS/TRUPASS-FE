@@ -2348,6 +2348,29 @@ body[data-stage='done'] .dots.live {
   align-items: center;
   gap: 4px;
 }
+/* Google Maps 에서 받은 값(실제 도보 시간 · 평점). 약관에 따라 옅은 면으로 다른 값과 나누고, 출처를 같은 면 안에 적는다 */
+.gm {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: var(--surface-sub);
+}
+.gm a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* 출처 글자의 색 · 굵기 · 크기(12px 이상)와 줄을 나누지 않는 것은 Google 의 표기 규칙이다 */
+.gm-by {
+  color: var(--google-ink);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
 .pc-rv {
   width: 296px;
   flex: none;

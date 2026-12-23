@@ -10,6 +10,7 @@ import { apiErrorText, clockText } from '@/features/search/progressText';
 import { searchPaths } from '@/features/search/searchRef';
 import { ApiError } from '@/shared/api/client';
 import { session, useSession } from '@/shared/auth/session';
+import { usePlaceMapInfo } from '@/shared/api/queries/placeMapInfo';
 import {
   PLACE_MAKING,
   usePlaces,
@@ -24,6 +25,7 @@ import {
   type SearchKey,
 } from '@/shared/api/queries/searches';
 import { useBodyClass } from '@/shared/hooks/useBodyClass';
+import { mapsEnv } from '@/shared/lib/env';
 import { Button } from '@/shared/ui/Button';
 import { Bottom, Dock } from '@/shared/ui/Dock';
 import { PageHead } from '@/shared/ui/PageHead';
@@ -112,6 +114,7 @@ function mapPlacesOf(r: PlaceRecommendation | undefined): Pick<MapLive, 'places'
  * - 지도: 고른 숙소(GET …/combination)의 좌표에 숙소와 추천 장소를 같은 번호로 표시한다 (Google 지도)
  * - 추천 장소 · 활동 · 검색 출처: 가장 최근 추천(GET …/places). 아직 없거나 숙소가 바뀐 뒤의 추천이면 한 번만 새로 만든다(POST, 10~30초)
  *   숙소가 바뀐 뒤의 추천은 그리지 않고 같은 자리에 다시 찾는 중이라고 알린다
+ * - 평점과 실제 도보 시간(Google Maps, GET …/places/map-info): 추천을 띄운 뒤 한 번. 저장하지 않고 화면을 벗어나면 버린다
  * - 같은 추천을 만드는 중(PLACE409_1)이면 POST 를 다시 보내지 않고 GET 으로 결과를 확인한다
  * - 수정 요청 독: 적은 문장을 더해 장소만 다시 찾는다. 항공권과 숙소 선택은 그대로 둔다
  * - [선택한 조합] · 아래 합계 바: 결과 화면과 같은 값. 다음 단계는 결제 권한 화면이다
@@ -200,8 +203,13 @@ export function SearchPlacesScreen({ searchKey }: { searchKey: SearchKey }) {
   // 목록 · 활동 · 출처는 지금 고른 숙소 기준의 추천만 그린다
   const rec = data?.hotel.current ? data : undefined;
   const stale = !!data && !data.hotel.current;
-  const view = useMemo(() => (rec ? placesViewOf(rec) : undefined), [rec]);
-  const acts = useMemo(() => (rec ? actsViewOf(rec) : undefined), [rec]);
+  // 평점과 실제 도보 시간: 추천을 띄운 뒤 한 번만 부른다(유료). Google 지도와만 함께 보여 줄 수 있어 지도 키가 없으면 부르지 않는다
+  // 캐시에 남은 옛 추천으로 먼저 부르지 않게, 이번에 연 뒤에 받은 추천일 때만 부른다. 없거나 실패하면 추천 응답의 어림값 그대로다
+  const mapInfo = usePlaceMapInfo(searchKey, userId, rec?.recommendationNo, {
+    enabled: !!mapsEnv().apiKey && places.isFetchedAfterMount,
+  });
+  const view = useMemo(() => (rec ? placesViewOf(rec, mapInfo) : undefined), [rec, mapInfo]);
+  const acts = useMemo(() => (rec ? actsViewOf(rec, mapInfo) : undefined), [rec, mapInfo]);
   const sources = useMemo(() => (rec ? sourcesViewOf(rec) : undefined), [rec]);
   const picked = c
     ? summaryOf(
@@ -278,7 +286,7 @@ export function SearchPlacesScreen({ searchKey }: { searchKey: SearchKey }) {
     lists = (
       <>
         <PlacesPanel data={view} notice={notice} />
-        <ActsPanel acts={acts} />
+        <ActsPanel acts={acts} walkNotice={mapInfo?.walkNotice} />
       </>
     );
   } else if (places.isPending) {
