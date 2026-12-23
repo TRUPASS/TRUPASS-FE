@@ -22,12 +22,13 @@ const progress = (status: CheckoutStatus): CheckoutProgress => ({
   createdAt: '2026-12-22T00:00:00Z',
   approvedAt: '2026-12-22T00:01:00Z',
   finishedAt: null,
+  cancellation: null,
 });
 
 /** 받아 둔 내 여행과 결제 권한이 있는 앱 */
 function setup() {
   const client = newQueryClient();
-  client.setQueryData(queryKeys.tripList, { upcoming: [], past: [] });
+  client.setQueryData(queryKeys.tripList, { upcoming: [], past: [], cancelled: [] });
   client.setQueryData(queryKeys.myMandate, null);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>

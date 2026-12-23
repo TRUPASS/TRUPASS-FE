@@ -84,7 +84,7 @@ describe('목 내 여행', () => {
     const declined = book(userId, trip(userId, 5), 'payDeclined');
     const running = book(userId, trip(userId, 5), undefined, 0);
     const others = book(userId + 100, trip(userId, 5));
-    expect(await listTrips()).toEqual({ upcoming: [], past: [] });
+    expect(await listTrips()).toEqual({ upcoming: [], past: [], cancelled: [] });
     for (const id of [declined, running, others, 999]) {
       await expect(getTrip(id)).rejects.toMatchObject({ code: 'TRIP404_1', status: 404 });
     }

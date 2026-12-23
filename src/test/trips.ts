@@ -3,7 +3,9 @@ import type { TripDetail } from '@/shared/api/trips';
 
 /** 내 여행 한 건 (7번, 도쿄 3박 4일). 바꿀 칸만 준다 */
 export function tripDetail(
-  changes: { [K in Exclude<keyof TripDetail, 'schedule'>]?: Partial<TripDetail[K]> } = {},
+  changes: {
+    [K in 'summary' | 'flight' | 'stay' | 'places' | 'payment']?: Partial<TripDetail[K]>;
+  } & Partial<Pick<TripDetail, 'cancellable' | 'cancellation'>> = {},
 ): TripDetail {
   return {
     summary: {
@@ -83,6 +85,8 @@ export function tripDetail(
       paidAt: '2026-12-22T01:32:10Z',
       ...changes.payment,
     },
+    cancellable: changes.cancellable ?? false,
+    cancellation: changes.cancellation ?? null,
   };
 }
 

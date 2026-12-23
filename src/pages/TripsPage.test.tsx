@@ -15,16 +15,22 @@ import { tripDetail, tripDocuments } from '@/test/trips';
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
 
 /** 이 여행들이 내 여행에 있는 것으로 한다. detail 을 주면 상세 응답을 바꾼다 */
-function serve(upcoming: TripDetail[], past: TripDetail[] = []) {
+function serve(upcoming: TripDetail[], past: TripDetail[] = [], cancelled: TripDetail[] = []) {
   signInMock();
   server.use(
     http.get('*/trips', () =>
       HttpResponse.json(
-        ok({ upcoming: upcoming.map((t) => t.summary), past: past.map((t) => t.summary) }),
+        ok({
+          upcoming: upcoming.map((t) => t.summary),
+          past: past.map((t) => t.summary),
+          cancelled: cancelled.map((t) => t.summary),
+        }),
       ),
     ),
     http.get('*/trips/:tripId', ({ params }) => {
-      const found = [...upcoming, ...past].find((t) => String(t.summary.tripId) === params.tripId);
+      const found = [...upcoming, ...past, ...cancelled].find(
+        (t) => String(t.summary.tripId) === params.tripId,
+      );
       return found
         ? HttpResponse.json(ok(found))
         : HttpResponse.json(failure('TRIP404_1', '여행을 찾을 수 없습니다.'), { status: 404 });
@@ -220,10 +226,30 @@ describe('내 여행', () => {
 
   it('결제가 취소돼 확인 중이면 예약 확정이라고 적지 않고 그렇게 알린다', async () => {
     serve([tripDetail({ summary: { status: 'UNDER_REVIEW' } })]);
+    server.use(
+      http.get('*/checkouts/7', () =>
+        HttpResponse.json(
+          ok({
+            checkoutId: 7,
+            status: 'NEEDS_MANUAL_REVIEW',
+            totalAmount: 909_000,
+            currency: 'KRW',
+            failureCode: 'CHECKOUT409_6',
+            steps: [],
+            createdAt: '2026-12-22T01:30:00Z',
+            approvedAt: '2026-12-22T01:32:10Z',
+            finishedAt: '2026-12-22T01:32:15Z',
+            cancellation: null,
+          }),
+        ),
+      ),
+    );
     openPay(routes.trips);
     await schedule();
     expect(screen.getByText('확인 중')).toBeInTheDocument();
-    expect(screen.getByText(/결제가 취소되어 운영자가 확인하고 있습니다/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/결제가 취소되어 운영자가 확인하고 있습니다/),
+    ).toBeInTheDocument();
     expect(screen.queryByText('예약 확정')).toBeNull();
   });
 
@@ -395,6 +421,7 @@ describe('여행 한 건 (/trips/:tripId)', () => {
     client.setQueryData(queryKeys.tripList, {
       upcoming: [tripDetail({ summary: { status: 'UNDER_REVIEW' } }).summary],
       past: [],
+      cancelled: [],
     });
     openPay('/trips/7', client);
     expect(await screen.findByRole('alert')).toHaveTextContent('최신 내용을 불러오지 못해');

@@ -43,6 +43,7 @@ const DRAFT_PROGRESS: CheckoutProgress = {
   createdAt: '2026-12-22T00:00:00Z',
   approvedAt: null,
   finishedAt: null,
+  cancellation: null,
 };
 
 /** 보낸 주문 요청 ('POST /checkouts') */
