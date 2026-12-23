@@ -23,6 +23,8 @@ export const queryKeys = {
   travelers: ['travelers'] as const,
   // 내 패스키 목록
   passkeys: ['passkeys'] as const,
+  // 패스키 초기화 요청의 상태. 사람마다 따로 둔다. passkeys 를 낡은 것으로 표시하면 함께 다시 읽는다 (패스키를 쓰면 요청이 취소된다)
+  passkeyReset: (owner: number) => ['passkeys', 'reset', owner] as const,
   // 내 결제수단(카드) 목록과 고객 키
   paymentMethods: ['payment-methods'] as const,
   // 지금 유효한 내 결제 권한

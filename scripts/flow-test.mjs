@@ -78,6 +78,32 @@ const open = async (opts) => {
 };
 const D = { viewport: { width: 1440, height: 900 } };
 const at = (page, path) => new URL(page.url()).pathname + new URL(page.url()).search === path;
+// 오른쪽이 잘려 보이지 않는 글자 · 버튼 · 입력칸. 바탕이 overflow-x: clip 이라 문서의 너비로는 넘침을 알 수 없어 요소마다 잰다.
+// 화면 너비와, 넘친 것을 자르는 상위 칸의 오른쪽 끝까지 본다. 옆으로 밀어 볼 수 있는 칸 안은 뺀다
+const spills = (page) =>
+  page.evaluate(() => {
+    const hasText = (el) =>
+      el.matches('button, a, input, select, textarea') ||
+      [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+    const edgeOf = (el) => {
+      let right = window.innerWidth;
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        const { overflowX } = getComputedStyle(p);
+        if (overflowX === 'auto' || overflowX === 'scroll') return Infinity;
+        if (overflowX !== 'visible') right = Math.min(right, p.getBoundingClientRect().right);
+      }
+      return right;
+    };
+    return [...document.querySelectorAll('body *')]
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0 || !hasText(el)) return false;
+        if (el.closest('[aria-hidden="true"], .vh')) return false;
+        return getComputedStyle(el).visibility !== 'hidden' && r.right > edgeOf(el) + 1;
+      })
+      .map((el) => `${el.tagName}.${el.className} ${el.textContent.trim().slice(0, 20)}`)
+      .slice(0, 5);
+  });
 // 화면을 넘긴다. 주소가 바뀐 뒤 새 화면이 그려지기까지 한 박자가 있으므로, 도착한 화면의 요소(ready)를 주면 그것까지 기다린다
 const go = async (page, pattern, action, ready) => {
   await Promise.all([page.waitForURL(pattern, { timeout: 8000 }), action()]).catch(() => {});
@@ -807,29 +833,25 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     (await page.evaluate(() => document.querySelector('.cta-bar .t-h3.num').textContent)) ===
       '1,010,400원',
   );
-  ok(
-    '모바일: 가로 넘침이 없다',
-    (await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 0,
-  );
+  const wide = await spills(page);
+  ok('모바일: 가로 넘침이 없다', wide.length === 0, wide.join(' | '));
   // 약관 화면: 로그인하지 않은 채 주소로 바로 연다
   const legal = [];
   for (const path of ['/terms', '/privacy', '/terms/payment', '/terms/marketing']) {
     await page.goto(url(path));
     await page.waitForSelector('article .lgl section', { timeout: 4000 }).catch(() => {});
-    legal.push(
-      await page.evaluate(() => ({
-        at: location.pathname,
-        title: document.querySelector('h1')?.textContent,
-        over: document.documentElement.scrollWidth - window.innerWidth,
-      })),
-    );
+    legal.push({
+      at: new URL(page.url()).pathname,
+      title: await page.textContent('h1').catch(() => ''),
+      over: await spills(page),
+    });
   }
   ok(
     '모바일: 약관 네 개가 로그인 없이 열리고 가로 넘침이 없다',
     legal.map((x) => x.at).join() === '/terms,/privacy,/terms/payment,/terms/marketing' &&
       legal.map((x) => x.title).join() ===
         '이용약관,개인정보 처리방침,전자금융거래 이용약관,마케팅 정보 수신' &&
-      legal.every((x) => x.over <= 0),
+      legal.every((x) => x.over.length === 0),
     JSON.stringify(legal),
   );
   await page.goto(url('/results'));
@@ -1276,7 +1298,91 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     () => page.click('section[aria-label="결제 권한"] a:has-text("결제 권한 등록")'),
     '.su-form',
   );
-  ok('폐기한 뒤에는 결제 권한을 다시 등록할 수 있다', at(page, '/pay/mandate'));
+  const PERMIT = 'section[aria-label="결제 권한"]';
+  const permitIs = (text) =>
+    page
+      .waitForSelector(`${PERMIT}:has-text("${text}")`, { timeout: 4000 })
+      .then((el) => el.textContent())
+      .catch(() => '');
+  await page.evaluate(fakePasskey, 0);
+  await page.click('button:has-text("서명할 내용 확인")');
+  await page.click('button:has-text("패스키로 서명하고 등록")');
+  await page.waitForURL((to) => to.pathname !== '/pay/mandate', { timeout: 4000 }).catch(() => {});
+  await page.goto(url('/account/payment-methods'));
+  const renewed = await permitIs('2,000,000원');
+  ok(
+    '폐기한 뒤에는 결제 권한을 다시 등록할 수 있다',
+    renewed !== '' && !renewed.includes('미등록'),
+    renewed,
+  );
+
+  // 패스키를 모두 잃었을 때: 요청 → 72시간 기다림 → 끝내기. 키보드로만 한다
+  await page.goto(url('/account/passkeys'));
+  const panel = page.locator('section[aria-labelledby="pk-reset-h"]');
+  const press = async (name) => {
+    await panel.getByRole('button', { name, exact: true }).focus();
+    await page.keyboard.press('Enter');
+  };
+  const agree = async () => {
+    await panel.getByRole('checkbox').focus();
+    await page.keyboard.press('Space');
+  };
+  const says = (text) =>
+    panel
+      .getByText(text)
+      .waitFor({ timeout: 4000 })
+      .then(() => true)
+      .catch(() => false);
+  await panel.getByRole('button').first().waitFor({ timeout: 4000 });
+  await press('패스키를 모두 잃어버렸나요?');
+  await page.setViewportSize({ width: 360, height: 800 });
+  const tight = await spills(page);
+  ok('패스키 초기화: 360px 폭에서 넘치지 않는다', tight.length === 0, tight.join(' | '));
+  await page.setViewportSize(D.viewport);
+  const warned = await panel.textContent();
+  const mustAgree = await panel.getByRole('button', { name: '초기화 요청' }).isDisabled();
+  await agree();
+  await press('초기화 요청');
+  ok(
+    '패스키 초기화: 72시간과 사라지는 것을 알리고, 확인해야 요청할 수 있다',
+    ['72시간', '패스키와 카드가 모두 지워지고 결제 권한이 폐기'].every((t) => warned.includes(t)) &&
+      mustAgree &&
+      (await says('부터 초기화할 수 있습니다')),
+    warned,
+  );
+  ok(
+    '패스키 초기화: 기다리는 동안에는 끝낼 수 없고 요청을 취소할 수 있다',
+    (await panel.getByRole('button', { name: '패스키 초기화' }).count()) === 0 &&
+      (await panel.getByRole('button', { name: '요청 취소' }).count()) === 1,
+  );
+  await press('요청 취소');
+  const undone = await says('초기화 요청을 취소했습니다.');
+  await press('패스키를 모두 잃어버렸나요?');
+  await agree();
+  await press('초기화 요청');
+  await says('부터 초기화할 수 있습니다');
+  backend.endResetWait();
+  await page.reload();
+  const canEnd = await says('지금 초기화할 수 있습니다');
+  await agree();
+  await press('패스키 초기화');
+  const wiped = await page
+    .waitForSelector('[role="status"]:has-text("패스키를 초기화했습니다")', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  const focused = await page.evaluate(() => document.activeElement?.textContent);
+  ok(
+    '패스키 초기화: 취소하고 다시 요청한 뒤, 때가 되면 끝내고 첫 패스키 등록으로 잇는다',
+    undone && canEnd && wiped !== '' && focused === '패스키 등록' && (await panel.count()) === 0,
+    JSON.stringify({ undone, canEnd, wiped, focused }),
+  );
+  await page.goto(url('/account/payment-methods'));
+  const noPermit = await permitIs('미등록');
+  const noCard = await page
+    .waitForSelector('main:not(:has-text("4821"))', { timeout: 4000 })
+    .then(() => true)
+    .catch(() => false);
+  ok('패스키 초기화: 끝내면 카드와 결제 권한도 없다', noPermit !== '' && noCard, noPermit);
   await ctx.close();
 }
 

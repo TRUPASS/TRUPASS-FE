@@ -58,6 +58,10 @@ import { selectionError, type MockSelection } from './fixtures/offers';
 import {
   CHALLENGE_TTL_S,
   PASSKEY_LIMIT,
+  RESET_CLOSED,
+  RESET_WAIT_MS,
+  RESET_WINDOW_MS,
+  RESETS_PER_DAY,
   STEP_UP_ACTIONS,
   STEP_UP_TOKEN,
   STEP_UP_TTL_S,
@@ -237,6 +241,31 @@ function ownCheckout(user: MockUser, checkoutId: unknown) {
 
 const INVALID_INPUT = (errors?: Record<string, string>) =>
   json(failure('COMMON400_1', '입력값이 올바르지 않습니다.', errors), 400);
+
+/** 패스키 초기화의 상태 (백엔드 PasskeyResetService.view) */
+function resetView(request: Request, { userId }: MockUser): Schemas['PasskeyReset'] {
+  const now = Date.now();
+  const open = mockDb.openPasskeyReset(userId, now);
+  const at = (ms: number | undefined) => (ms === undefined ? null : new Date(ms).toISOString());
+  return {
+    available: new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM) !== RESET_CLOSED,
+    status: !open ? 'NONE' : open.availableAt <= now ? 'READY' : 'WAITING',
+    requestedAt: at(open?.requestedAt),
+    availableAt: at(open?.availableAt),
+    expiresAt: at(open?.expiresAt),
+  };
+}
+
+/** 초기화를 요청했거나 끝냈다는 알림을 적는다 */
+const noteReset = ({ userId }: MockUser, type: Schemas['NotificationType'], now: number) =>
+  mockDb.addNotification({
+    userId,
+    type,
+    subject: '패스키 초기화',
+    checkoutId: null,
+    createdAt: now,
+    key: `${type}.${now}`,
+  });
 
 /** 최근 순 목록의 한 쪽: size 건(기본 20, 1–50)과 다음 쪽을 읽을 때 넣는 값 */
 function pageOf<T>(request: Request, list: T[], idOf: (item: T) => number) {
@@ -636,6 +665,64 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         backedUp: read.backedUp,
       });
       return json(created(passkeyView(added)), 201);
+    }),
+
+    // 패스키 초기화 (백엔드 PasskeyResetService). "최근 로그인" 관문(PASSKEY403_7)과 메일 실패(PASSKEY503_4)는 테스트에서 덮어써서 낸다
+    http.get(api('/passkeys/reset'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      return json(ok(resetView(request, user)));
+    }),
+
+    http.post(api('/passkeys/reset'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      if (!resetView(request, user).available) return passkeyFailure('PASSKEY503_3');
+      if (mockDb.passkeysOf(user.userId).length === 0) return passkeyFailure('PASSKEY403_1');
+      const now = Date.now();
+      if (!mockDb.openPasskeyReset(user.userId, now)) {
+        const today = mockDb
+          .passkeyResetsOf(user.userId)
+          .filter((r) => r.requestedAt > now - 86_400_000);
+        if (today.length >= RESETS_PER_DAY) return passkeyFailure('PASSKEY429_1');
+        const availableAt = now + RESET_WAIT_MS;
+        mockDb.addPasskeyReset({
+          userId: user.userId,
+          requestedAt: now,
+          availableAt,
+          expiresAt: availableAt + RESET_WINDOW_MS,
+        });
+        noteReset(user, 'PASSKEY_RESET_REQUESTED', now);
+      }
+      return json(ok(resetView(request, user)));
+    }),
+
+    http.delete(api('/passkeys/reset'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      mockDb.closePasskeyReset(user.userId);
+      return json(ok(resetView(request, user)));
+    }),
+
+    http.post(api('/passkeys/reset/complete'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      const now = Date.now();
+      const { userId } = user;
+      const reset = mockDb.openPasskeyReset(userId, now);
+      if (!reset) return passkeyFailure('PASSKEY404_2');
+      if (reset.availableAt > now) return passkeyFailure('PASSKEY409_3');
+      const mandate = mockDb.activeMandateOf(userId, now);
+      if (mandate) mockDb.revokeMandate(userId, mandate.mandateId, now);
+      for (const m of mockDb.paymentMethodsOf(userId))
+        mockDb.deletePaymentMethod(m.paymentMethodId);
+      for (const p of mockDb.passkeysOf(userId)) mockDb.deletePasskey(p.passkeyId);
+      mockDb.closePasskeyReset(userId);
+      noteReset(user, 'PASSKEY_RESET_COMPLETED', now);
+      return json(ok());
     }),
 
     http.delete(api('/passkeys/:passkeyId'), ({ request, params }) => {

@@ -418,6 +418,86 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
+  /passkeys/reset:
+    get:
+      tags: [passkeys]
+      operationId: getPasskeyReset
+      summary: 패스키 초기화 상태
+      description: >-
+        패스키를 모두 잃었을 때 쓰는 초기화 요청의 상태다. 취소했거나 기한이 지난 요청은 NONE 이다.
+      responses:
+        '200':
+          description: 지금 상태
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponsePasskeyReset'
+        default:
+          description: '401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+    post:
+      tags: [passkeys]
+      operationId: requestPasskeyReset
+      summary: 패스키 초기화 요청
+      description: >-
+        방금(10분 이내) Google 로 로그인한 세션이어야 한다. 72시간을 기다린 뒤 7일 안에 끝낸다.
+        이미 요청해 두었으면 그것을 돌려준다. 안내 메일을 보내지 못하면 요청은 남지 않는다.
+      responses:
+        '200':
+          description: 지금 상태
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponsePasskeyReset'
+        default:
+          description: 'PASSKEY403_1(등록된 패스키 없음) · PASSKEY403_7(다시 로그인해야 한다) · PASSKEY429_1(하루 3번 초과) · PASSKEY503_3(이 서버에서 닫혀 있음) · PASSKEY503_4(안내 메일을 보내지 못함) · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+    delete:
+      tags: [passkeys]
+      operationId: cancelPasskeyReset
+      summary: 패스키 초기화 취소
+      description: >-
+        로그인만 되어 있으면 된다. 요청이 없어도 성공이다. 기다리는 동안 등록한 패스키로 한 번 인증해도 저절로 취소된다.
+      responses:
+        '200':
+          description: 지금 상태
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponsePasskeyReset'
+        default:
+          description: '401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /passkeys/reset/complete:
+    post:
+      tags: [passkeys]
+      operationId: completePasskeyReset
+      summary: 패스키 초기화 끝내기
+      description: >-
+        상태가 READY 일 때만 된다. 방금(10분 이내) Google 로 로그인한 세션이어야 한다. 결제 권한을 폐기하고 카드와 패스키를 모두 지운다.
+        결제사에서 카드를 지우지 못하면 결제 에러(PAYMENT…)를 주고 패스키는 그대로 남는다. 다시 부르면 된다.
+      responses:
+        '200':
+          description: 패스키와 카드를 지우고 결제 권한을 폐기했다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseVoid'
+        default:
+          description: 'PASSKEY403_7(다시 로그인해야 한다) · PASSKEY404_2(요청이 없거나 기한이 지남) · PASSKEY409_3(아직 기다려야 함) · PASSKEY503_2 · PAYMENT…(카드를 지우지 못함) · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
   /passkeys/{passkeyId}:
     delete:
       tags: [passkeys]
@@ -1799,6 +1879,33 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Passkey'
+    PasskeyResetStatus:
+      type: string
+      description: NONE 요청 없음 · WAITING 기다리는 중(availableAt 부터 가능) · READY 지금 끝낼 수 있음(expiresAt 까지)
+      enum: [NONE, WAITING, READY]
+    PasskeyReset:
+      type: object
+      required: [available, status, requestedAt, availableAt, expiresAt]
+      properties:
+        available:
+          type: boolean
+          description: 이 서버에서 초기화를 요청할 수 있는가. false 면 버튼을 두지 않는다
+        status:
+          $ref: '#/components/schemas/PasskeyResetStatus'
+        requestedAt:
+          type: string
+          format: date-time
+          nullable: true
+        availableAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 이때부터 끝낼 수 있다
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 이때까지 끝내지 않으면 요청이 사라진다
     PasskeyRegistrationOptions:
       type: object
       required: [publicKey, expiresIn]
@@ -1883,6 +1990,17 @@ components:
           type: string
         result:
           $ref: '#/components/schemas/PasskeyList'
+    ApiResponsePasskeyReset:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/PasskeyReset'
     ApiResponsePasskey:
       type: object
       properties:

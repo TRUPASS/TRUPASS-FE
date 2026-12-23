@@ -553,6 +553,9 @@ export function createFakeBackend({ now = Date.now } = {}) {
   const orders = new Map(); // checkoutId → 주문. 여행자는 담지 않는다
   const notices = []; // 적은 알림 { userId, item }. 번호는 적은 순서대로 붙는다
   const readUpTo = new Map(); // userId → 읽은 알림 가운데 가장 큰 번호
+  const resets = new Map(); // userId → 패스키 초기화 요청 { requestedAt, availableAt }. 취소하거나 끝내면 지운다
+  const resetAsks = []; // 초기화를 요청한 기록 { userId, at }. 취소해도 하루 한도에 남는다
+  const wiped = new Set(); // 초기화를 끝내 패스키와 카드가 없는 사람
 
   const addNotice = (userId, item) =>
     notices.push({ userId, item: { notificationId: notices.length + 1, ...item } });
@@ -686,9 +689,13 @@ export function createFakeBackend({ now = Date.now } = {}) {
       case 'GET /mandates/me': {
         const userId = access.get(bearer);
         if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
-        if (path === '/passkeys') return ok({ passkeys: [PASSKEY] });
+        const gone = wiped.has(userId);
+        if (path === '/passkeys') return ok({ passkeys: gone ? [] : [PASSKEY] });
         if (path === '/payment-methods') {
-          return ok({ customerKey: `tp_cus_flow_${userId}`, paymentMethods: [CARD] });
+          return ok({
+            customerKey: `tp_cus_flow_${userId}`,
+            paymentMethods: gone ? [] : [CARD],
+          });
         }
         const { email, name } = [...users.values()].find((u) => u.userId === userId);
         if (path === '/mandates/me') {
@@ -813,6 +820,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
       default:
         if (path === '/searches' || path.startsWith('/searches/')) return searchRoute();
         if (path.startsWith('/step-up/')) return stepUpRoute();
+        if (path.startsWith('/passkeys/reset')) return resetRoute();
         if (path === '/checkouts' || path.startsWith('/checkouts/')) return checkoutRoute();
         if (path === '/trips' || path.startsWith('/trips/')) return tripRoute();
         if (path === '/payments' || path.startsWith('/notifications')) return historyRoute();
@@ -864,7 +872,91 @@ export function createFakeBackend({ now = Date.now } = {}) {
       seq += 1;
       const stepUpToken = `flow${seq}`.padEnd(43, 'x');
       stepUps.set(stepUpToken, { userId, ...asked });
+      resets.delete(userId); // 패스키로 인증하면 초기화 요청은 저절로 취소된다
       return ok({ stepUpToken, expiresIn: 300 });
+    }
+
+    // 패스키를 모두 잃었을 때의 초기화: 요청 → 기다림 → 끝내기. 방금 로그인한 세션인지(PASSKEY403_7)는 보지 않는다
+    function resetRoute() {
+      const userId = access.get(bearer);
+      if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
+      const at = now();
+      /** 살아 있는 요청. 기한(7일)이 지난 것은 없는 것으로 본다 */
+      const open = () => {
+        const r = resets.get(userId);
+        return r && r.availableAt + 7 * DAY_MS > at ? r : undefined;
+      };
+      const view = () => {
+        const r = open();
+        return ok({
+          available: true,
+          status: !r ? 'NONE' : r.availableAt <= at ? 'READY' : 'WAITING',
+          requestedAt: r ? iso(r.requestedAt) : null,
+          availableAt: r ? iso(r.availableAt) : null,
+          expiresAt: r ? iso(r.availableAt + 7 * DAY_MS) : null,
+        });
+      };
+      const note = (type) => {
+        noticesOf(userId, at); // 앞서 정해진 주문의 결과를 먼저 적는다
+        const createdAt = iso(at);
+        addNotice(userId, { type, subject: '패스키 초기화', checkoutId: null, createdAt });
+      };
+      switch (`${req.method()} ${path}`) {
+        case 'GET /passkeys/reset':
+          return view();
+        case 'POST /passkeys/reset':
+          if (wiped.has(userId)) {
+            return fail(
+              403,
+              'PASSKEY403_1',
+              '등록된 패스키가 없습니다. 패스키를 먼저 등록해 주세요.',
+            );
+          }
+          if (!open()) {
+            const today = resetAsks.filter((a) => a.userId === userId && a.at > at - DAY_MS);
+            if (today.length >= 3) {
+              return fail(
+                429,
+                'PASSKEY429_1',
+                '초기화 요청이 많습니다. 하루 뒤에 다시 시도해 주세요.',
+              );
+            }
+            resetAsks.push({ userId, at });
+            resets.set(userId, { requestedAt: at, availableAt: at + 3 * DAY_MS });
+            note('PASSKEY_RESET_REQUESTED');
+          }
+          return view();
+        case 'DELETE /passkeys/reset':
+          resets.delete(userId);
+          return view();
+        case 'POST /passkeys/reset/complete': {
+          const r = open();
+          if (!r) {
+            return fail(
+              404,
+              'PASSKEY404_2',
+              '진행 중인 패스키 초기화 요청이 없습니다. 다시 요청해 주세요.',
+            );
+          }
+          if (r.availableAt > at) {
+            return fail(
+              409,
+              'PASSKEY409_3',
+              '아직 패스키를 초기화할 수 없습니다. 안내한 시각 뒤에 다시 시도해 주세요.',
+            );
+          }
+          const saved = mandates.get(userId);
+          if (saved?.status === 'ACTIVE') {
+            Object.assign(saved, { status: 'REVOKED', revokedAt: iso(at) });
+          }
+          wiped.add(userId);
+          resets.delete(userId);
+          note('PASSKEY_RESET_COMPLETED');
+          return send(200, { isSuccess: true, code: 'COMMON200', message: '성공했습니다.' });
+        }
+        default:
+          return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
+      }
     }
 
     // 주문(결제): 초안 → 승인 → 진행 상태. 남의 주문 · 없는 주문은 CHECKOUT404_1
@@ -1374,6 +1466,10 @@ export function createFakeBackend({ now = Date.now } = {}) {
     /** 지금까지 내준 access token 을 모두 만료시킨다 (30분이 지난 것처럼) */
     expireAccessTokens() {
       access.clear();
+    },
+    /** 패스키 초기화를 기다리는 시간(72시간)이 지난 것처럼 만든다 */
+    endResetWait() {
+      for (const r of resets.values()) r.availableAt = now() - 1000;
     },
     /** 내준 refresh token 을 모두 폐기한다 (다른 기기에서 폐기된 것처럼) */
     revokeAll() {
