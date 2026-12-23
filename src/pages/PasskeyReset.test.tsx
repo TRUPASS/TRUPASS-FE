@@ -8,6 +8,7 @@ import { RequireSession } from '@/features/auth/RequireSession';
 import { mockDb } from '@/mocks/db';
 import { failure, ok } from '@/mocks/fixtures/auth';
 import { passkeyError, RESETS_PER_DAY, type PasskeyErrorCode } from '@/mocks/fixtures/passkey';
+import { queryKeys } from '@/shared/api/queries/keys';
 import { nextAsk } from '@/shared/api/queries/passkeyReset';
 import { session } from '@/shared/auth/session';
 import { installFakePasskey } from '@/test/fakePasskey';
@@ -139,6 +140,27 @@ describe('패스키 초기화', () => {
     expect(screen.queryByRole('region', { name: '패스키 초기화' })).toBeNull();
     expect(mockDb.passkeysOf(user.userId)).toHaveLength(0);
     expect(mockDb.paymentMethodsOf(user.userId)).toHaveLength(0);
+  });
+
+  it('확인한 뒤 다른 요청으로 바뀌었으면 다시 확인받는다', async () => {
+    const { userId } = signIn({ waited: HOUR });
+    const { client } = openPasskeys();
+    await agree();
+    expect(screen.getByRole('button', { name: '패스키 초기화' })).toBeEnabled();
+    const availableAt = Date.now() - 1000;
+    mockDb.addPasskeyReset({
+      userId,
+      requestedAt: availableAt - 3 * DAY,
+      availableAt,
+      expiresAt: availableAt + 7 * DAY,
+    });
+    await client.invalidateQueries({ queryKey: queryKeys.passkeyReset(userId) });
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('region', { name: '패스키 초기화' })).getByRole('checkbox'),
+      ).not.toBeChecked(),
+    );
+    expect(screen.getByRole('button', { name: '패스키 초기화' })).toBeDisabled();
   });
 
   it('끝낸 뒤 목록을 다시 읽지 못해도 지워진 패스키를 보여 주지 않는다', async () => {
@@ -379,13 +401,16 @@ describe('초기화 상태를 다시 묻는 때', () => {
     availableAt: new Date(left).toISOString(),
     expiresAt: new Date(left + DAY).toISOString(),
   });
-  it('기다리는 중에만, 끝낼 수 있게 되는 때에 맞춰 묻는다', () => {
+  it('끝낼 수 있게 되는 때와 기한이 지나는 때에 맞춰 묻는다', () => {
     expect(nextAsk(undefined, 0)).toBe(false);
     expect(nextAsk({ available: true, status: 'NONE' }, 0)).toBe(false);
-    expect(nextAsk({ ...waiting(0), status: 'READY' }, 0)).toBe(false);
     expect(nextAsk(waiting(60_000), 0)).toBe(61_000);
     // 멀었으면 10분마다, 기기의 시계가 빨라 이미 지난 것처럼 보여도 10초에 한 번만
     expect(nextAsk(waiting(3 * DAY), 0)).toBe(600_000);
     expect(nextAsk(waiting(0), HOUR)).toBe(10_000);
+    const ready = { ...waiting(0), status: 'READY' as const };
+    const end = Date.parse(ready.expiresAt);
+    expect(nextAsk(ready, end - 60_000)).toBe(61_000);
+    expect(nextAsk(ready, 0)).toBe(600_000);
   });
 });

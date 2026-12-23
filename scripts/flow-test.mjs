@@ -1298,7 +1298,23 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     () => page.click('section[aria-label="결제 권한"] a:has-text("결제 권한 등록")'),
     '.su-form',
   );
-  ok('폐기한 뒤에는 결제 권한을 다시 등록할 수 있다', at(page, '/pay/mandate'));
+  const PERMIT = 'section[aria-label="결제 권한"]';
+  const permitIs = (text) =>
+    page
+      .waitForSelector(`${PERMIT}:has-text("${text}")`, { timeout: 4000 })
+      .then((el) => el.textContent())
+      .catch(() => '');
+  await page.evaluate(fakePasskey, 0);
+  await page.click('button:has-text("서명할 내용 확인")');
+  await page.click('button:has-text("패스키로 서명하고 등록")');
+  await page.waitForURL((to) => to.pathname !== '/pay/mandate', { timeout: 4000 }).catch(() => {});
+  await page.goto(url('/account/payment-methods'));
+  const renewed = await permitIs('2,000,000원');
+  ok(
+    '폐기한 뒤에는 결제 권한을 다시 등록할 수 있다',
+    renewed !== '' && !renewed.includes('미등록'),
+    renewed,
+  );
 
   // 패스키를 모두 잃었을 때: 요청 → 72시간 기다림 → 끝내기. 키보드로만 한다
   await page.goto(url('/account/passkeys'));
@@ -1361,11 +1377,12 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     JSON.stringify({ undone, canEnd, wiped, focused }),
   );
   await page.goto(url('/account/payment-methods'));
+  const noPermit = await permitIs('미등록');
   const noCard = await page
-    .waitForSelector('main:has-text("미등록"):not(:has-text("4821"))', { timeout: 4000 })
+    .waitForSelector('main:not(:has-text("4821"))', { timeout: 4000 })
     .then(() => true)
     .catch(() => false);
-  ok('패스키 초기화: 끝내면 카드와 결제 권한도 없다', noCard);
+  ok('패스키 초기화: 끝내면 카드와 결제 권한도 없다', noPermit !== '' && noCard, noPermit);
   await ctx.close();
 }
 

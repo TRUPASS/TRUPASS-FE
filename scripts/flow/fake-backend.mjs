@@ -554,6 +554,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
   const notices = []; // 적은 알림 { userId, item }. 번호는 적은 순서대로 붙는다
   const readUpTo = new Map(); // userId → 읽은 알림 가운데 가장 큰 번호
   const resets = new Map(); // userId → 패스키 초기화 요청 { requestedAt, availableAt }. 취소하거나 끝내면 지운다
+  const resetAsks = []; // 초기화를 요청한 기록 { userId, at }. 취소해도 하루 한도에 남는다
   const wiped = new Set(); // 초기화를 끝내 패스키와 카드가 없는 사람
 
   const addNotice = (userId, item) =>
@@ -880,8 +881,13 @@ export function createFakeBackend({ now = Date.now } = {}) {
       const userId = access.get(bearer);
       if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
       const at = now();
-      const view = () => {
+      /** 살아 있는 요청. 기한(7일)이 지난 것은 없는 것으로 본다 */
+      const open = () => {
         const r = resets.get(userId);
+        return r && r.availableAt + 7 * DAY_MS > at ? r : undefined;
+      };
+      const view = () => {
+        const r = open();
         return ok({
           available: true,
           status: !r ? 'NONE' : r.availableAt <= at ? 'READY' : 'WAITING',
@@ -906,7 +912,16 @@ export function createFakeBackend({ now = Date.now } = {}) {
               '등록된 패스키가 없습니다. 패스키를 먼저 등록해 주세요.',
             );
           }
-          if (!resets.has(userId)) {
+          if (!open()) {
+            const today = resetAsks.filter((a) => a.userId === userId && a.at > at - DAY_MS);
+            if (today.length >= 3) {
+              return fail(
+                429,
+                'PASSKEY429_1',
+                '초기화 요청이 많습니다. 하루 뒤에 다시 시도해 주세요.',
+              );
+            }
+            resetAsks.push({ userId, at });
             resets.set(userId, { requestedAt: at, availableAt: at + 3 * DAY_MS });
             note('PASSKEY_RESET_REQUESTED');
           }
@@ -915,7 +930,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
           resets.delete(userId);
           return view();
         case 'POST /passkeys/reset/complete': {
-          const r = resets.get(userId);
+          const r = open();
           if (!r) {
             return fail(
               404,
