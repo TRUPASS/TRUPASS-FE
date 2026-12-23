@@ -930,6 +930,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/searches/{searchId}/versions/{versionNo}/places/map-info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 추천 장소의 평점과 실제 도보 시간 (Google Maps)
+         * @description 가장 최근 추천의 장소마다 Google Maps 평점과 실제 길로 걸어가는 시간을 준다. 유료이고 저장할 수 없는 값이라 추천 응답과 나눴다. 추천을 화면에 띄운 뒤 한 번 부르고, 화면을 벗어나면 버린다(브라우저 저장소에도 두지 않는다). 값을 보여 주는 곳에는 attribution 을, 도보 시간을 보여 주면 walkNotice 도 함께 보여야 하고, Google 지도가 아닌 지도와 같이 쓰지 않는다. 지도 서비스가 실패하거나 한도가 차도 200 이고 못 찾은 값은 없다. 그때는 추천 응답의 어림값을 그대로 쓴다.
+         */
+        get: operations["getPlaceMapInfo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3003,6 +3023,61 @@ export interface components {
              */
             revisionRequest?: string | null;
         };
+        /** @description 추천 장소의 평점과 실제 도보 시간(Google Maps). 화면에 보여 줄 때마다 받고 저장하지 않는다 */
+        PlaceMapInfo: {
+            /**
+             * Format: int32
+             * @description 어느 추천의 장소인지. 지금 보고 있는 추천의 recommendationNo 와 다르면 버린다
+             */
+            recommendationNo: number;
+            /**
+             * @description 평점 · 도보 시간 옆에 그대로 보여야 하는 출처
+             * @example Google Maps
+             */
+            attribution: string;
+            /** @description 도보 시간을 하나라도 보여 주면 함께 보여야 하는 안내. 도보 시간이 없으면 null */
+            walkNotice: string | null;
+            places: components["schemas"]["PlaceMapInfoItem"][];
+        };
+        /** @description 장소 한 곳의 평점과 도보 시간. 못 찾은 값은 null 이고, 그때는 추천 응답의 어림값을 쓴다 */
+        PlaceMapInfoItem: {
+            /**
+             * Format: int32
+             * @description 추천 응답의 places[].no
+             */
+            no: number;
+            /**
+             * Format: double
+             * @description 평점(1.0 ~ 5.0)
+             * @example 4.5
+             */
+            rating: number | null;
+            /**
+             * Format: int32
+             * @description 평점을 준 사람 수
+             */
+            ratingCount: number | null;
+            /** @description Google Maps 의 그 장소 주소 */
+            ratingUrl: string | null;
+            /**
+             * Format: int32
+             * @description 실제 길로 걸어가는 시간(분, 올림)
+             */
+            walkMinutes: number | null;
+            /** @example 도보 8분 */
+            walk: string | null;
+            /**
+             * @description 실제 길의 거리
+             * @example 652m
+             */
+            distance: string | null;
+        };
+        ApiResponsePlaceMapInfo: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["PlaceMapInfo"];
+        };
         /** @description 숙소 위치와 추천 장소 화면 한 장 */
         PlaceRecommendation: {
             /** Format: int64 */
@@ -3111,7 +3186,10 @@ export interface components {
             distance: string;
             /** Format: int32 */
             walkMinutes: number;
-            /** @example 도보 6분 */
+            /**
+             * @description 직선거리로 어림한 시간. 실제 길로 잰 시간은 map-info 가 준다
+             * @example 도보 약 6분
+             */
             walk: string;
             website: string | null;
             /** @description 구글 지도 검색 링크 */
@@ -5014,6 +5092,38 @@ export interface operations {
                 };
             };
             /** @description SEARCH404_1 · SEARCH404_2 · COMBINATION404_1(조합 없음) · PLACE422_2(숙소 좌표 없음) · PLACE422_1(지원하지 않는 도시) · PLACE404_1(장소 데이터 없음) · PLACE409_1(추천을 만드는 중) · PLACE429_1(하루 횟수 초과) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getPlaceMapInfo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                searchId: components["parameters"]["SearchId"];
+                versionNo: components["parameters"]["VersionNo"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 값을 하나라도 찾은 장소만 들어 있다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePlaceMapInfo"];
+                };
+            };
+            /** @description PLACE404_2(추천이 없다) · 401 등 */
             default: {
                 headers: {
                     [name: string]: unknown;

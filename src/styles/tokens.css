@@ -103,6 +103,7 @@
   --bx-naver: #03c75a;
   --bx-duffel: #24153e; /* Simple Icons 에 없는 두 곳은 각 회사 로고에서 잰 색 */
   --bx-liteapi: #6b47c4;
+  --google-ink: #5e5e5e; /* "Google Maps" 출처 글자. Google 이 정한 색 (옅은 면 6.0 : 1) */
   --bx-ink: #000000; /* 옅은 회사 색 바탕 위에 올리는 마크의 색 */
   /* 로고의 두 색 (scripts/logo 의 원본 그림에서 잰 값). 화면의 인디고 · 하늘색과 거의 같지만 로고는 이 값으로 그린다 */
   --logo-navy: #1a1a5c;

@@ -3,6 +3,7 @@ import { cx } from '@/shared/lib/cx';
 import { BrandMark } from '@/shared/ui/BrandMark';
 import { Icon } from '@/shared/ui/Icon';
 import { Tag } from '@/shared/ui/Status';
+import { GoogleFacts } from './GoogleFacts';
 import { OutLink } from './OutLink';
 import {
   placeRowId,
@@ -74,10 +75,13 @@ function PlaceRow({ place: p }: { place: PlaceRowView }) {
         {p.kind && <span className="t-sm c2">{p.kind}</span>}
         {p.why && <span className="t-sm c2">{p.why}</span>}
         <div className="pc-m">
-          <span className="i c2">
-            <Icon name="pedestrian" size={14} />
-            <span>{`${p.walk} (${p.dist})`}</span>
-          </span>
+          {!p.google?.walk && (
+            <span className="i c2">
+              <Icon name="pedestrian" size={14} />
+              <span>{`${p.walk} (${p.dist})`}</span>
+            </span>
+          )}
+          {p.google && <GoogleFacts facts={p.google} />}
           {p.rate && (
             <span className="i">
               <Icon name="star--filled" size={14} className="star" />

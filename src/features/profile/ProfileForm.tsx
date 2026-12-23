@@ -162,7 +162,7 @@ export function ProfileForm({
             </Note>
           </div>
         )}
-        <Field label="이메일" htmlFor="su-mail" hint="영수증과 예약 확정서가 이 주소로 발송됩니다.">
+        <Field label="이메일" htmlFor="su-mail" hint="영수증과 예약 확정서를 받을 주소입니다.">
           <Input
             id="su-mail"
             type="email"

@@ -82,7 +82,7 @@ const SPOTS: HotelMapProps['places'] = [
 const row = (no: number, name: string): PlaceRowView => ({
   no,
   name,
-  walk: '도보 6분',
+  walk: '도보 약 6분',
   dist: '450m',
   photo: [],
   links: [],

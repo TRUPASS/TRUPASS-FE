@@ -20,6 +20,8 @@ const FLOW_ENV = {
   VITE_USE_MOCK: 'false',
   VITE_API_BASE_URL: 'http://localhost:8080',
   VITE_GOOGLE_CLIENT_ID: '000000000000-flowtest.apps.googleusercontent.com',
+  // Google 지도 스크립트는 받지 않는다(아래 open). 지도 자리에는 숙소 이름과 링크가 남고, 키가 있어야 부르는 것들은 부른다
+  VITE_GOOGLE_MAPS_API_KEY: 'flow-test',
 };
 const OUT_DIR = 'dist-flow';
 
@@ -63,6 +65,7 @@ const open = async (opts) => {
     route.fulfill({ status: 200, contentType: 'text/javascript', body: FAKE_GSI }),
   );
   await ctx.route(`${FLOW_ENV.VITE_API_BASE_URL}/**`, (route) => backend.handle(route));
+  await ctx.route('https://maps.googleapis.com/**', (route) => route.abort());
   // Vercel 분석 스크립트(/_vercel/…)는 Vercel 에서만 있다. 미리보기 서버는 그 주소에 index.html 을 돌려주므로 빈 스크립트로 대신한다
   await ctx.route('**/_vercel/**', (route) =>
     route.fulfill({ status: 200, contentType: 'text/javascript', body: '' }),
@@ -877,7 +880,49 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   await go(page, '**/search', () => page.click('.auth-gsi .fake-gsi'), '.ask');
   // 1) 에서 끝낸 검색의 2버전을 이어서 결제한다
   const KEY = '?searchId=1&versionNo=2';
+  const mapInfoCalls = () => backend.calls.filter((c) => c.includes('/places/map-info')).length;
   await page.goto(url(`/places${KEY}`));
+  await page.waitForSelector('#place-1 .g-facts', { timeout: 6000 }).catch(() => {});
+  const lines = await page.evaluate(() =>
+    [1, 2, 3].map((no) => document.querySelector(`#place-${no} .pc-m`)?.textContent ?? ''),
+  );
+  const notice = await page.locator('.pn-n:has-text("도보 경로는 베타 버전")').count();
+  ok(
+    '추천 장소: 평점과 실제 도보 시간을 출처와 함께 적고, 찾지 못한 곳은 어림값으로 둔다',
+    /도보 13분 \(920m\).*4\.5.*9,214.*Google Maps/.test(lines[0]) &&
+      /도보 24분 \(1\.7km\)Google Maps/.test(lines[1]) &&
+      lines[2].startsWith('도보 약 5분 (300m)') &&
+      !lines[2].includes('Google Maps') &&
+      notice === 2,
+    `${lines.join(' | ')} | 안내 ${notice}`,
+  );
+  await page.focus('#place-1 .g-facts a');
+  ok(
+    '추천 장소: 평점은 새 탭으로 여는 그 장소의 Google 지도 링크다',
+    await page.evaluate(() => {
+      const a = document.activeElement;
+      return a.href === 'https://maps.google.com/?cid=1' && a.target === '_blank';
+    }),
+  );
+  await page.setViewportSize({ width: 360, height: 800 });
+  const placeWide = await spills(page);
+  ok('추천 장소: 360px 폭에서 넘치지 않는다', placeWide.length === 0, placeWide.join(' | '));
+  await page.setViewportSize(D.viewport);
+  // 다른 탭에 갔다가 돌아온 것처럼 한다. 유료 호출이라 다시 부르지 않아야 한다
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('online'));
+  });
+  await page.waitForTimeout(300);
+  const stored = await page.evaluate(() =>
+    JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
+  );
+  ok(
+    '추천 장소: 평점과 도보 시간은 한 번만 부르고 브라우저 저장소에 남기지 않는다',
+    mapInfoCalls() === 1 && !stored.includes('9214') && !stored.includes('920m'),
+    `${mapInfoCalls()}번`,
+  );
   await go(page, '**/pay/mandate?**', () => page.click('.sum .btn.pri'), '.su-form');
   ok('장소 → 결제 권한 등록 (검색 번호를 이어 준다)', at(page, `/pay/mandate${KEY}`));
   await page.click('button:has-text("서명할 내용 확인")');
