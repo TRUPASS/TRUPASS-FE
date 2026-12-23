@@ -74,6 +74,12 @@ function recordCancels() {
   return calls;
 }
 
+/** 오래 걸리던(cancelSlow) 취소를 끝낸다. 취소하는 중의 화면을 보는 동안 저절로 끝나지 않게, 끝나는 때를 테스트가 정한다 */
+function endCancel() {
+  const cancellation = mockDb.findCheckout(1)!.cancellation!;
+  mockDb.updateCheckout(1, { cancellation: { ...cancellation, requestedAt: Date.now() - DAY } });
+}
+
 const OPEN = '예약 취소';
 const CONFIRM = '패스키로 예약 취소';
 const dialog = () => screen.findByRole('dialog', { name: '예약 취소' });
@@ -89,7 +95,7 @@ const status = () => screen.findByRole('status', { name: '예약 취소 상태' 
 
 describe('예약 취소', () => {
   it('항목마다 결제 금액 · 수수료 · 돌려받을 금액을 보여 주고, 확인한 금액으로 취소한 뒤 결과를 보여 준다', async () => {
-    booked();
+    booked({ scenario: 'cancelSlow' });
     const calls = recordCancels();
     await quoted();
     const rows = within(await dialog()).getAllByRole('row');
@@ -114,6 +120,7 @@ describe('예약 취소', () => {
     expect(calls[0]!.token).toMatch(/^[\w-]{43}$/);
     expect(passkey.asserted).toBe(1);
 
+    endCancel();
     expect(await screen.findByText('예약을 취소했습니다.', {}, WAIT)).toBeInTheDocument();
     const done = await status();
     await waitFor(() => expect(done).toHaveTextContent(/취소 수수료.*80,000/));
@@ -127,7 +134,7 @@ describe('예약 취소', () => {
   }, 15_000);
 
   it('내 여행을 아직 다시 읽지 못했어도, 취소를 시작했으면 확정이라고 적지 않고 문서를 막는다', async () => {
-    booked();
+    booked({ scenario: 'cancelSlow' });
     await quoted();
     expect(screen.getByText('예약 확정')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /^결제 영수증/ })).toBeInTheDocument();
