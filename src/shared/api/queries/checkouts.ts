@@ -45,8 +45,10 @@ export function checkoutPollInterval(
   return error || !progress || checkoutRunning(progress.status) ? CHECKOUT_POLL_MS : false;
 }
 
-/** 주문이 끝나거나 취소되면 함께 바뀌는 것: 이번 달에 쓴 금액, 내 여행과 문서함 */
-const FOLLOWS = [queryKeys.myMandate, queryKeys.trips];
+/** 예약을 취소하기 시작하면 함께 바뀌는 것: 내 여행과 문서함, 결제 내역 */
+const BOOKING = [queryKeys.trips, queryKeys.payments];
+/** 주문이 끝나거나 취소되면 함께 바뀌는 것: 여기에 이번 달에 쓴 금액과 알림을 더한다 */
+const FOLLOWS = [...BOOKING, queryKeys.myMandate, queryKeys.notifications];
 
 /**
  * 주문이 끝난 것(완료 · 되돌림 · 취소 · 운영자 확인)이나 취소가 시작된 것을 보면 그에 따라 바뀌는 것들을 다시 읽게 한다.
@@ -115,15 +117,15 @@ export function useBookingUpdate(checkoutId: number) {
         await client.cancelQueries({ queryKey });
         if (!mine()) return false;
         client.setQueryData(queryKey, progress);
-        void client.invalidateQueries({ queryKey: queryKeys.trips });
+        for (const key of BOOKING) void client.invalidateQueries({ queryKey: key });
         return true;
       },
       [client, checkoutId],
     ),
-    /** 취소가 시작됐는지 모르거나 이미 취소됐다고 한다. 주문과 내 여행을 다시 읽어 화면을 맞춘다 */
+    /** 취소가 시작됐는지 모르거나 이미 취소됐다고 한다. 주문 · 내 여행 · 결제 내역을 다시 읽어 화면을 맞춘다 */
     reload: useCallback(() => {
-      void client.invalidateQueries({ queryKey: queryKeys.checkout(checkoutId) });
-      void client.invalidateQueries({ queryKey: queryKeys.trips });
+      for (const queryKey of [queryKeys.checkout(checkoutId), ...BOOKING])
+        void client.invalidateQueries({ queryKey });
     }, [client, checkoutId]),
   };
 }

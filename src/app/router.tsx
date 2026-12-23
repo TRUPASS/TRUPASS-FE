@@ -9,11 +9,13 @@ import { LegalPage } from '@/pages/LegalPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { MandatePage } from '@/pages/MandatePage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+import { NotificationsPage } from '@/pages/NotificationsPage';
 import { PasskeysPage } from '@/pages/PasskeysPage';
 import { PayingPage } from '@/pages/PayingPage';
 import { PaymentFailPage } from '@/pages/PaymentFailPage';
 import { PaymentMethodsPage } from '@/pages/PaymentMethodsPage';
 import { PaymentSuccessPage } from '@/pages/PaymentSuccessPage';
+import { PaymentsPage } from '@/pages/PaymentsPage';
 import { PlacesPage } from '@/pages/PlacesPage';
 import { ResultsPage } from '@/pages/ResultsPage';
 import { SearchingPage } from '@/pages/SearchingPage';
@@ -92,6 +94,22 @@ export const router = createBrowserRouter([
         element: (
           <RequireSession>
             <TripPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.payments,
+        element: (
+          <RequireSession>
+            <PaymentsPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.notifications,
+        element: (
+          <RequireSession>
+            <NotificationsPage />
           </RequireSession>
         ),
       },

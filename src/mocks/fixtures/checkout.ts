@@ -271,13 +271,14 @@ const FAILS: Partial<Record<CheckoutScenario, { at: number; code: string }>> = {
 };
 
 /** payCanceledLater 에서 결제가 취소되는 때 (승인한 뒤 단계 몇 번만큼의 시간) */
-const CANCELED_AT = 20;
+export const CANCELED_AT = 20;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** 취소하는 데 걸리는 시간 */
 export const CANCEL_MS = 3 * STEP_MS;
-const cancelMs = (c: MockCancellation) => (c.scenario === 'cancelSlow' ? 60 * STEP_MS : CANCEL_MS);
+export const cancelMs = (c: MockCancellation) =>
+  c.scenario === 'cancelSlow' ? 60 * STEP_MS : CANCEL_MS;
 
 /** 지금의 진행 상태. 끝난 예약을 취소했으면 취소한 뒤 흐른 시간으로 정한다 (백엔드 CheckoutRunner) */
 export function checkoutProgressOf(order: MockCheckout, now: number): Progress {

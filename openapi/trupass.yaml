@@ -18,6 +18,8 @@ tags:
   - name: payment-methods
   - name: mandates
   - name: checkouts
+  - name: payments
+  - name: notifications
 paths:
   # 로그인 · 사용자: 백엔드(core)에 구현된 그대로 옮겼다 (AuthController, UserController).
   # 응답은 모두 공통 형식 {isSuccess, code, message, result} 이다. 백엔드처럼 응답 필드는 필수로 표시하지 않는다.
@@ -899,6 +901,100 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
+  # 결제 내역: 백엔드 checkout/controller/PaymentHistoryController · dto/PaymentHistoryResDTO 를 옮겨 적었다.
+  /payments:
+    get:
+      tags: [payments]
+      operationId: listPayments
+      summary: 결제 내역
+      description: >-
+        내가 결제한 주문을 최근 순으로 size 건 준다. 예약에 실패해 돌려준 결제와 취소한 예약도 나온다(내 여행에는 없을 수 있다).
+        결제하기 전에 끝난 주문은 나오지 않는다. 다음 쪽은 nextBefore 를 before 에 넣어 읽는다.
+      parameters:
+        - $ref: '#/components/parameters/PageBefore'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 결제 내역
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponsePaymentPage'
+        default:
+          description: 'COMMON400_1(size · before 가 범위를 벗어남) · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  # 알림: 백엔드 notification/controller · dto · entity/enums 를 옮겨 적었다. 실시간 알림은 없다.
+  /notifications:
+    get:
+      tags: [notifications]
+      operationId: listNotifications
+      summary: 내 알림
+      description: >-
+        최근 순으로 size 건 준다. 다음 쪽은 nextBefore 를 before 에 넣어 읽는다. 읽어도 읽음으로 바뀌지 않으므로,
+        목록을 보여 준 뒤 POST /notifications/read 를 부른다.
+      parameters:
+        - $ref: '#/components/parameters/PageBefore'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 알림 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseNotificationPage'
+        default:
+          description: 'COMMON400_1 · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /notifications/unread-count:
+    get:
+      tags: [notifications]
+      operationId: getUnreadCount
+      summary: 읽지 않은 알림 수
+      description: 화면 위 종에 표시한다. 화면을 옮길 때마다 읽는다.
+      responses:
+        '200':
+          description: 읽지 않은 알림 수
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseUnreadCount'
+        default:
+          description: 401
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /notifications/read:
+    post:
+      tags: [notifications]
+      operationId: readNotifications
+      summary: 알림 읽음
+      description: upTo 와 그 전 알림을 모두 읽은 것으로 하고 남은 수를 준다. 목록을 보는 동안 새로 온 알림은 읽음이 되지 않는다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReadNotifications'
+      responses:
+        '200':
+          description: 남은 읽지 않은 알림 수
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseUnreadCount'
+        default:
+          description: 'COMMON400_1 · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
   # 여행 문서함 · 확정 메일: 백엔드 document/controller · dto · exception (TRUPASS-BE PR #90) 을 옮겨 적었다.
   /trips/{tripId}/documents:
     get:
@@ -1316,6 +1412,22 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    PageBefore:
+      name: before
+      in: query
+      description: 이 번호보다 앞선 것만. 첫 쪽이면 넣지 않는다
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    PageSize:
+      name: size
+      in: query
+      description: 한 쪽에 받을 수 (기본 20)
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
     SearchId:
       name: searchId
       in: path
@@ -2765,6 +2877,183 @@ components:
           type: string
         result:
           $ref: '#/components/schemas/CheckoutProgress'
+    PaymentHistoryStatus:
+      type: string
+      description: >-
+        결제가 지금 어떤 상태인가. PROCESSING 결제했고 예약하는 중 · PAID 결제 완료 · REFUNDING 돌려주는 중 · REFUNDED 모두 돌려줌 ·
+        PARTIALLY_REFUNDED 취소 수수료를 떼고 돌려줌(수수료가 전액이면 refundedAmount 가 0) · UNDER_REVIEW 운영자가 확인 중
+      enum: [PROCESSING, PAID, REFUNDING, REFUNDED, PARTIALLY_REFUNDED, UNDER_REVIEW]
+    PaymentPage:
+      type: object
+      description: 결제 내역
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: 최근 주문 순
+          items:
+            $ref: '#/components/schemas/PaymentRow'
+        nextBefore:
+          type: integer
+          format: int64
+          nullable: true
+          description: 다음 쪽을 읽을 때 before 에 넣는 값. 더 없으면 null
+    PaymentRow:
+      type: object
+      description: 결제 한 건(주문 한 건)
+      required: [checkoutId, orderNo, orderName, status, amount, refundedAmount, currency]
+      properties:
+        checkoutId:
+          type: integer
+          format: int64
+        orderNo:
+          type: string
+          example: TP-20261110-0417
+        orderName:
+          type: string
+          description: 주문 이름
+          example: 도쿄 3박 4일
+        status:
+          $ref: '#/components/schemas/PaymentHistoryStatus'
+        amount:
+          type: integer
+          format: int64
+          description: 결제 금액
+        refundedAmount:
+          type: integer
+          format: int64
+          description: 돌려준 금액. 없으면 0
+        currency:
+          type: string
+          example: KRW
+        cardCompany:
+          type: string
+          nullable: true
+        cardLast4:
+          type: string
+          nullable: true
+        paidAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 결제 시각. 결제됐는지 확인 중이면 null
+        refundedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 마지막으로 돌려준 시각
+        tripId:
+          type: integer
+          format: int64
+          nullable: true
+          description: 내 여행 ID. 예약이 끝난 적 없는 주문이면 null. 있으면 여행 상세와 영수증을 볼 수 있다
+    ApiResponsePaymentPage:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/PaymentPage'
+    NotificationType:
+      type: string
+      description: >-
+        알림 종류. BOOKING_CONFIRMED 예약 확정 · BOOKING_FAILED 예약하지 못함(결제했으면 모두 돌려줬다) · BOOKING_UNDER_REVIEW 운영자가 확인 중 ·
+        BOOKING_CANCELLED 취소와 환불이 끝남 · CANCELLATION_REJECTED 판매자가 취소를 거절해 예약이 그대로 ·
+        PASSKEY_RESET_REQUESTED 패스키 초기화를 요청함 · PASSKEY_RESET_COMPLETED 패스키를 초기화함
+      enum:
+        - BOOKING_CONFIRMED
+        - BOOKING_FAILED
+        - BOOKING_UNDER_REVIEW
+        - BOOKING_CANCELLED
+        - CANCELLATION_REJECTED
+        - PASSKEY_RESET_REQUESTED
+        - PASSKEY_RESET_COMPLETED
+    NotificationPage:
+      type: object
+      description: 알림 목록
+      required: [items, unreadCount]
+      properties:
+        items:
+          type: array
+          description: 최근 순
+          items:
+            $ref: '#/components/schemas/NotificationItem'
+        unreadCount:
+          type: integer
+          format: int64
+          description: 읽지 않은 알림 수(이 쪽에 없는 것도 센다)
+        nextBefore:
+          type: integer
+          format: int64
+          nullable: true
+          description: 다음 쪽을 읽을 때 before 에 넣는 값. 더 없으면 null
+    NotificationItem:
+      type: object
+      description: 알림 한 건. 문장은 화면이 type 으로 만든다
+      required: [notificationId, type, subject, createdAt, read]
+      properties:
+        notificationId:
+          type: integer
+          format: int64
+        type:
+          $ref: '#/components/schemas/NotificationType'
+        subject:
+          type: string
+          description: 무엇에 대한 알림인지(주문 이름, 패스키 알림이면 "패스키 초기화")
+          example: 도쿄 3박 4일
+        checkoutId:
+          type: integer
+          format: int64
+          nullable: true
+          description: 주문 ID. 내 여행의 tripId 와 같다. PASSKEY_RESET_ 으로 시작하는 알림은 null
+        createdAt:
+          type: string
+          format: date-time
+        read:
+          type: boolean
+    ReadNotifications:
+      type: object
+      required: [upTo]
+      properties:
+        upTo:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 화면에 보인 가장 최근 알림의 notificationId. 이 알림과 그 전 알림을 모두 읽은 것으로 한다
+    UnreadCount:
+      type: object
+      description: 읽지 않은 알림 수
+      required: [unreadCount]
+      properties:
+        unreadCount:
+          type: integer
+          format: int64
+    ApiResponseNotificationPage:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/NotificationPage'
+    ApiResponseUnreadCount:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/UnreadCount'
     TripPhase:
       type: string
       description: 여행이 언제인가 (한국 날짜 기준)

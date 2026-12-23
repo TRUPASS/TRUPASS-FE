@@ -34,7 +34,14 @@ const BEFORE_CONSENT: string[] = [routes.login, routes.signup, ...LEGAL_SCREENS]
 /** 로그인해야 내용이 나오는 화면. 주소에 검색 번호가 있을 때만 그렇다 (없으면 예시 화면이다) */
 const SIGNED_IN_SCREENS: string[] = [routes.searching, routes.results, routes.places];
 /** 늘 로그인해야 하고, 로그인한 뒤 보던 주소로 돌아와야 하는 화면. 진행 중인 결제를 이어서 봐야 한다 */
-const PAY_SCREENS: string[] = [routes.checkout, routes.paying, routes.complete, routes.trips];
+const PAY_SCREENS: string[] = [
+  routes.checkout,
+  routes.paying,
+  routes.complete,
+  routes.trips,
+  routes.payments,
+  routes.notifications,
+];
 
 const trimSlash = (pathname: string) => pathname.replace(/\/+$/, '') || '/';
 

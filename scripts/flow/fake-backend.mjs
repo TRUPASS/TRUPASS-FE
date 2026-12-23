@@ -17,6 +17,8 @@
 //   예약 취소    — GET · POST /checkouts/{id}/cancellation. 판매자마다 수수료 10%를 떼고 3초 뒤에 끝난다 (CheckoutCancellationService)
 //   내 여행 · 문서함 — GET /trips · GET /trips/{id} · GET …/documents · GET …/documents/pdf · POST …/documents/mail (TripService · DocumentService)
 //                       확정 메일은 요청한 지 3초가 지나면 보낸 것(SENT)이 된다. PDF 는 여는 데 문제없는 빈 문서다
+//   결제 내역 · 알림 — GET /payments · GET /notifications · GET …/unread-count · POST …/read (PaymentHistoryService · NotificationService)
+//                       주문이 끝나거나 취소가 끝난 때를 알림 한 건으로 본다. 한 쪽에 다 담겨 다음 쪽은 없다
 //   장소 추천    — GET · POST …/places 는 이 도시를 지원하지 않는다고 답한다 (PLACE422_1)
 //   최근 검색 (새 검색 화면) — GET /searches?limit=. 검색마다 한 줄, 다시 열 버전은 COMPLETED · IN_PROGRESS 중 가장 최신
 // 응답은 모두 {isSuccess, code, message, result} 형식이고, 다른 출처(origin)에서 부르므로 CORS 머리글을 붙인다.
@@ -498,6 +500,44 @@ function tripDetail(order, now) {
   };
 }
 
+/** 결제 내역 한 줄. 카드로 결제한 뒤의 주문만 나온다 */
+function paymentRow(order, now) {
+  const { status, cancellation } = checkoutProgress(order, now);
+  const { orderNo, title } = tripDetail(order, now).summary;
+  const booked = tripStatus({ status }) !== undefined;
+  return {
+    checkoutId: order.checkoutId,
+    orderNo,
+    orderName: title,
+    status: {
+      IN_PROGRESS: 'PROCESSING',
+      COMPLETED: 'PAID',
+      CANCELLING: 'REFUNDING',
+      CANCELLED: 'PARTIALLY_REFUNDED',
+    }[status],
+    amount: order.totalAmount,
+    refundedAmount: cancellation?.refundedAmount ?? 0,
+    currency: 'KRW',
+    cardCompany: CARD.cardCompany,
+    cardLast4: CARD.cardLast4,
+    paidAt: iso(order.approvedAt),
+    refundedAt: cancellation?.cancelledAt ?? null,
+    tripId: booked ? order.checkoutId : null,
+  };
+}
+
+/** 지금까지 정해진 이 주문의 결과마다 알림 한 건 */
+function outcomesOf(order, now) {
+  const { finishedAt, cancellation } = checkoutProgress(order, now);
+  const { title } = order.approvedAt ? tripDetail(order, now).summary : {};
+  const notice = (type, createdAt) =>
+    createdAt && { type, subject: title, checkoutId: order.checkoutId, createdAt };
+  return [
+    notice('BOOKING_CONFIRMED', finishedAt),
+    notice('BOOKING_CANCELLED', cancellation?.cancelledAt),
+  ].filter(Boolean);
+}
+
 /** now: 지금 시각(ms)을 주는 함수. 결제 권한의 유효기간과 만료를 이 시계로 정한다 */
 export function createFakeBackend({ now = Date.now } = {}) {
   const users = new Map(); // 계정 이름 → 사용자
@@ -511,6 +551,26 @@ export function createFakeBackend({ now = Date.now } = {}) {
   const stepUps = new Map(); // 재확인 토큰 → { userId, action, targetId }. 확인하면 지운다
   const asking = new Map(); // userId → 진행 중인 재확인 { action, targetId }
   const orders = new Map(); // checkoutId → 주문. 여행자는 담지 않는다
+  const notices = []; // 적은 알림 { userId, item }. 번호는 적은 순서대로 붙는다
+  const readUpTo = new Map(); // userId → 읽은 알림 가운데 가장 큰 번호
+
+  const addNotice = (userId, item) =>
+    notices.push({ userId, item: { notificationId: notices.length + 1, ...item } });
+  /** 그사이 정해진 주문의 결과를 알림으로 적고, 이 사람의 알림을 최근 순으로 준다 */
+  const noticesOf = (userId, at) => {
+    const known = ({ type, checkoutId }) =>
+      notices.some(({ item }) => item.type === type && item.checkoutId === checkoutId);
+    [...orders.values()]
+      .filter((o) => o.userId === userId)
+      .flatMap((o) => outcomesOf(o, at))
+      .filter((n) => !known(n))
+      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+      .forEach((n) => addNotice(userId, n));
+    return notices
+      .filter((n) => n.userId === userId)
+      .map(({ item }) => ({ ...item, read: item.notificationId <= (readUpTo.get(userId) ?? 0) }))
+      .reverse();
+  };
 
   const issue = (userId) => {
     seq += 1;
@@ -755,6 +815,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
         if (path.startsWith('/step-up/')) return stepUpRoute();
         if (path === '/checkouts' || path.startsWith('/checkouts/')) return checkoutRoute();
         if (path === '/trips' || path.startsWith('/trips/')) return tripRoute();
+        if (path === '/payments' || path.startsWith('/notifications')) return historyRoute();
         // 권한 증명서(등록한 권한에 서명한 원문을 더해 준다)와 폐기. 없거나 남의 권한이면 MANDATE404_1
         if (['GET', 'DELETE'].includes(req.method()) && /^\/mandates\/\d+$/.test(path)) {
           const userId = access.get(bearer);
@@ -955,6 +1016,36 @@ export function createFakeBackend({ now = Date.now } = {}) {
         return ok(checkoutProgress(order, at));
       }
       return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
+    }
+
+    // 결제 내역 · 알림. 목록을 읽어도 읽음으로 바뀌지 않고, POST /notifications/read 가 그 번호까지 읽은 것으로 한다
+    function historyRoute() {
+      const userId = access.get(bearer);
+      if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
+      const at = now();
+      const mine = [...orders.values()].filter((o) => o.userId === userId).reverse();
+      const unreadCount = () => noticesOf(userId, at).filter((n) => !n.read).length;
+      switch (`${req.method()} ${path}`) {
+        case 'GET /payments': {
+          const paid = mine.filter(
+            (o) =>
+              checkoutProgress(o, at).steps.find((s) => s.type === 'COLLECT').status !== 'PENDING',
+          );
+          return ok({ items: paid.map((o) => paymentRow(o, at)), nextBefore: null });
+        }
+        case 'GET /notifications':
+          return ok({ items: noticesOf(userId, at), unreadCount: unreadCount(), nextBefore: null });
+        case 'GET /notifications/unread-count':
+          return ok({ unreadCount: unreadCount() });
+        case 'POST /notifications/read':
+          if (!Number.isInteger(body?.upTo) || body.upTo <= 0) {
+            return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+          }
+          readUpTo.set(userId, Math.max(readUpTo.get(userId) ?? 0, body.upTo));
+          return ok({ unreadCount: unreadCount() });
+        default:
+          return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
+      }
     }
 
     // 내 여행: 예약이 끝난 주문만 나온다. 여행 번호는 주문 번호와 같다. 없는 여행 · 남의 여행은 TRIP404_1

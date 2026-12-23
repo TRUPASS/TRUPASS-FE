@@ -110,7 +110,7 @@ export const departed = (order: MockCheckout, now: number) =>
   !order.trip || seoulDate(now) >= order.trip.flight.outbound.departingAt.slice(0, 10);
 
 /** 주문번호: TP-승인한 한국 날짜-주문 번호(네 자리 이상) */
-const orderNoOf = (order: MockCheckout) =>
+export const orderNoOf = (order: MockCheckout) =>
   `TP-${seoulDate(order.approvedAt ?? order.createdAt).replaceAll('-', '')}-${String(order.checkoutId).padStart(4, '0')}`;
 
 /** 여행 한 건 요약. 예약이 끝나지 않은 주문이면 null */

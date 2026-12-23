@@ -1,0 +1,74 @@
+// 알림 한 건을 화면의 글과 갈 곳으로 옮긴다. 서버는 종류와 무엇에 대한 알림인지만 준다.
+import { routes } from '@/app/routes';
+import { payPaths } from '@/features/pay/checkoutRef';
+import { tripPath } from '@/features/trips/tripRef';
+import type { NotificationItem, NotificationType } from '@/shared/api/notifications';
+import type { IconName } from '@/shared/ui/icons';
+
+interface Look {
+  icon: IconName;
+  title: string;
+  text?: string;
+  /** 누르면 갈 곳: 여행 상세 · 주문 진행 · 패스키 관리 */
+  to?: 'trip' | 'order' | 'passkeys';
+  /** 바로 확인해야 하는 알림 */
+  urgent?: boolean;
+}
+
+const LOOK: Record<NotificationType, Look> = {
+  BOOKING_CONFIRMED: {
+    icon: 'checkmark--outline',
+    title: '예약이 확정됐습니다',
+    text: '일정과 예약 확정서를 여행 화면에서 볼 수 있습니다.',
+    to: 'trip',
+  },
+  BOOKING_FAILED: {
+    icon: 'error',
+    title: '예약하지 못했습니다',
+    text: '결제한 금액이 있으면 모두 돌려드렸습니다. 카드사에 따라 며칠 걸릴 수 있습니다.',
+    to: 'order',
+  },
+  BOOKING_UNDER_REVIEW: {
+    icon: 'warning--alt',
+    title: '운영자가 확인하고 있습니다',
+    text: '예약이나 취소를 자동으로 끝내지 못했습니다. 확인이 끝날 때까지 결과가 정해지지 않습니다.',
+    to: 'order',
+  },
+  BOOKING_CANCELLED: {
+    icon: 'checkmark--outline',
+    title: '예약을 취소했습니다',
+    text: '환불 금액은 여행 화면에서 볼 수 있습니다.',
+    to: 'trip',
+  },
+  CANCELLATION_REJECTED: {
+    icon: 'warning--alt',
+    title: '예약을 취소하지 못했습니다',
+    text: '판매자가 취소를 받지 않았습니다. 예약은 그대로입니다.',
+    to: 'trip',
+  },
+  PASSKEY_RESET_REQUESTED: {
+    icon: 'warning--alt',
+    title: '패스키 초기화 요청을 받았습니다',
+    text: '본인이 요청하지 않았다면 패스키 관리에서 바로 요청을 취소해 주세요.',
+    to: 'passkeys',
+    urgent: true,
+  },
+  PASSKEY_RESET_COMPLETED: {
+    icon: 'fingerprint-recognition',
+    title: '패스키를 초기화했습니다',
+    text: '등록한 패스키와 카드를 지우고 결제 권한을 폐기했습니다. 새 패스키를 등록해 주세요.',
+    to: 'passkeys',
+  },
+  UNKNOWN: { icon: 'notification', title: '새 알림이 있습니다' },
+};
+
+function pathOf(to: Look['to'], checkoutId: number | null): string | null {
+  if (to === 'passkeys') return routes.passkeys;
+  if (to === undefined || checkoutId === null) return null;
+  return to === 'trip' ? tripPath(checkoutId) : payPaths.paying(checkoutId);
+}
+
+export function noticeView({ type, checkoutId }: Pick<NotificationItem, 'type' | 'checkoutId'>) {
+  const { to, ...look } = LOOK[type];
+  return { ...look, path: pathOf(to, checkoutId) };
+}

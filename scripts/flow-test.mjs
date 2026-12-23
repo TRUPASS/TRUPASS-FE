@@ -1176,6 +1176,61 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     past.includes('오사카 2박 3일') && past.includes('취소됨'),
     past,
   );
+  // 결제 내역: 취소한 예약도 남고, 여행과 영수증으로 이어진다
+  await go(
+    page,
+    '**/payments',
+    () => page.click('.hdr .nav a[href="/payments"]'),
+    'main:has-text("주문번호")',
+  );
+  const history = await page.textContent('section[aria-label="결제 목록"]');
+  const [proof] = await Promise.all([
+    page.waitForEvent('download', { timeout: 6000 }).catch(() => null),
+    page.click('main button:has-text("영수증 받기")'),
+  ]);
+  ok(
+    '결제 내역: 결제한 금액 · 돌려받은 금액 · 카드를 보여 주고 영수증을 받는다',
+    ['594,400원', '환불 534,960원', '수수료를 뺀 환불', '4821'].every((t) => history.includes(t)) &&
+      (await page.getAttribute('main .pay-row a', 'href')) === '/trips/1' &&
+      /^trupass-TP-\d{8}-0001-receipt\.pdf$/.test(proof?.suggestedFilename() ?? ''),
+    `${proof?.suggestedFilename()} ${history}`,
+  );
+  // 알림: 종에 읽지 않은 수가 있고, 목록을 보면 읽은 것이 된다
+  const BELL = '.hdr a[href="/notifications"]';
+  const rung = await page
+    .waitForSelector(`${BELL}[aria-label="알림, 읽지 않은 알림 2건"]`, { timeout: 4000 })
+    .then(() => page.textContent('.bell-n'))
+    .catch(() => '');
+  await go(
+    page,
+    '**/notifications',
+    () => page.click(BELL),
+    'main:has-text("예약을 취소했습니다")',
+  );
+  const notices = await page.locator('section[aria-label="알림 목록"] li').allTextContents();
+  const quiet = await page
+    .waitForSelector(`${BELL}[aria-label="알림"]`, { timeout: 4000 })
+    .then(() => true)
+    .catch(() => false);
+  const reads = backend.calls.filter((c) => c === 'POST /notifications/read (토큰)');
+  ok(
+    '알림: 종에 읽지 않은 수를 보여 주고, 목록을 보여 준 뒤 한 번만 읽음으로 바꾼다',
+    rung === '2' &&
+      notices.length === 2 &&
+      notices[0].includes('예약을 취소했습니다') &&
+      notices[1].includes('예약이 확정됐습니다') &&
+      notices.every((t) => t.includes('새 알림')) &&
+      quiet &&
+      reads.length === 1,
+    `${rung} ${quiet} ${reads.length}번 ${notices.join(' | ')}`,
+  );
+  await go(
+    page,
+    '**/trips/1',
+    () => page.click('section[aria-label="알림 목록"] a >> nth=0'),
+    'main:has-text("예약을 취소했습니다")',
+  );
+  ok('알림 → 그 여행', at(page, '/trips/1'));
   await go(page, '**/search', () => page.click('main a.btn:has-text("새 검색")'), '.ask');
   ok('내 여행 → 새 검색', at(page, '/search'));
   const box = await page
@@ -1287,12 +1342,13 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   backend.expireAccessTokens();
   const mark = backend.calls.length;
   await page.reload();
-  // 새 검색 화면은 회원 정보 · 내 결제 권한 · 최근 검색을 함께 묻는다. 모두 401 을 받아도 재발급은 한 번이고, 세 요청을 다시 보낸다
-  const seq = await settle(mark, 7);
+  // 새 검색 화면은 회원 정보 · 내 결제 권한 · 최근 검색 · 읽지 않은 알림 수를 함께 묻는다. 모두 401 을 받아도 재발급은 한 번이고, 네 요청을 다시 보낸다
+  const seq = await settle(mark, 9);
   const after = await stored();
   const cut = seq.indexOf('POST /auth/refresh');
   const asked = (list) => [...list].sort().join(', ');
-  const all = 'GET /mandates/me (토큰), GET /searches (토큰), GET /users/me (토큰)';
+  const all =
+    'GET /mandates/me (토큰), GET /notifications/unread-count (토큰), GET /searches (토큰), GET /users/me (토큰)';
   ok(
     'access token 이 만료되면 refresh token 으로 새 쌍을 받아 같은 요청을 다시 보낸다',
     seq.filter((c) => c === 'POST /auth/refresh').length === 1 &&
