@@ -55,7 +55,7 @@ function CheckoutForm({ searchKey }: { searchKey: SearchKey }) {
     <div className="two">
       <div className="two-m">
         <OrderItems combination={combination} draft={draft} searchKey={searchKey} />
-        <PayTravelers selection={selection} locked={locked} />
+        <PayTravelers selection={selection} locked={locked} draft={draft} />
         <MandateCheck
           total={draft?.totalAmount ?? null}
           items={draft ? draft.items.map((i) => i.category) : ORDER_ITEMS}

@@ -1571,6 +1571,8 @@ export interface components {
             familyName: string;
             givenName: string;
             passportNumberMasked?: string | null;
+            /** @description 해외 여행인데 입국일부터 6개월 안에 여권이 만료되는지. true 면 목적지의 입국 조건을 확인하라고 알린다. 결제는 막지 않는다 */
+            passportExpiresSoon?: boolean;
         };
         /** @description 승인 화면. 판매자별 금액 · 항목을 보여 주고 한 번 승인받는다 */
         CheckoutDraft: {
@@ -3673,7 +3675,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponseCheckoutDraft"];
                 };
             };
-            /** @description COMMON400_1(칸이 틀리거나 동의하지 않음) · CHECKOUT400_2(여행자 수가 검색 인원과 다름) · CHECKOUT400_3(여권 없는 여행자) · TRAVELER404_1(내 여행자가 아님) · SEARCH404_1 · SEARCH404_2 · COMBINATION404_1(고른 조합 없음) · MANDATE404_2(유효한 결제 권한 없음) · MANDATE422_1(허용하지 않은 항목) · MANDATE422_2(1회 한도 초과) · MANDATE422_3(월 한도 초과) · MERCHANT404_1(상품 없음) · MERCHANT409_1(품절) · MERCHANT502_1(판매자 오류) · MERCHANT504_1(판매자 시간 초과) · CHECKOUT503_1(지금 결제를 시작할 수 없음) · 401 */
+            /** @description COMMON400_1(칸이 틀리거나 동의하지 않음) · CHECKOUT400_2(여행자 수가 검색 인원과 다름) · CHECKOUT400_3(여권 없는 여행자) · CHECKOUT400_4(해외 여행이 끝나기 전에 만료되는 여권) · TRAVELER404_1(내 여행자가 아님) · SEARCH404_1 · SEARCH404_2 · COMBINATION404_1(고른 조합 없음) · MANDATE404_2(유효한 결제 권한 없음) · MANDATE422_1(허용하지 않은 항목) · MANDATE422_2(1회 한도 초과) · MANDATE422_3(월 한도 초과) · MERCHANT404_1(요금 만료 · 상품 없음) · MERCHANT409_1(품절) · MERCHANT422_2(앱에서 바로 예약할 수 없는 상품) · MERCHANT502_1(판매자 오류) · MERCHANT504_1(판매자 시간 초과) · CHECKOUT503_1(지금 결제를 시작할 수 없음) · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;

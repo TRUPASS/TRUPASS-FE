@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { searchPaths } from '@/features/search/searchRef';
 import { passportLine, travelerFacts, travelerName } from '@/features/travelers/form';
 import { TravelerManager } from '@/features/travelers/TravelerManager';
+import type { CheckoutDraft } from '@/shared/api/checkout';
 import { cx } from '@/shared/lib/cx';
 import { Button } from '@/shared/ui/Button';
 import { Modal } from '@/shared/ui/Modal';
@@ -48,14 +49,19 @@ export const PAY_TRAVELERS_ID = 'pay-pax-h';
 export function PayTravelers({
   selection,
   locked = false,
+  draft = null,
 }: {
   selection: TravelerSelection;
   /** 금액을 확인하거나 승인하는 중이라 고칠 수 없다 */
   locked?: boolean;
+  /** 지금 승인을 기다리는 초안. 여권 만료일이 가까운지는 서버가 입국일로 정해 초안에 적어 준다 */
+  draft?: CheckoutDraft | null;
 }) {
   const { searchKey, version, query, need, needUnknown, ids, picked, missing, noPassport } =
     selection;
   const [open, setOpen] = useState(false);
+  const expiresSoon = (travelerId: number) =>
+    draft?.travelers.some((t) => t.travelerId === travelerId && t.passportExpiresSoon) ?? false;
 
   return (
     <section className="pnl" aria-labelledby={PAY_TRAVELERS_ID}>
@@ -126,13 +132,27 @@ export function PayTravelers({
           <span className="t-sm c2 num grow">
             {t.passport ? `${travelerFacts(t)} · ${passportLine(t.passport)}` : travelerFacts(t)}
           </span>
-          {t.passport ? (
-            <Status tone="ok">여권 정보 입력됨</Status>
-          ) : (
+          {!t.passport ? (
             <Status tone="warn">여권 정보 없음</Status>
+          ) : expiresSoon(t.travelerId) ? (
+            <Status tone="warn">여권 만료일 가까움</Status>
+          ) : (
+            <Status tone="ok">여권 정보 입력됨</Status>
           )}
         </div>
       ))}
+      {picked.some((t) => expiresSoon(t.travelerId)) && (
+        <div className="pnl-b" role="status">
+          <Note tone="y" icon="warning--alt">
+            {`${picked
+              .filter((t) => expiresSoon(t.travelerId))
+              .map(travelerName)
+              .join(
+                ' · ',
+              )} 님의 여권 만료일이 가깝습니다. 입국일부터 6개월 넘게 남은 여권을 요구하는 나라가 있으니 목적지의 입국 조건을 확인해 주세요. 결제는 그대로 할 수 있습니다.`}
+          </Note>
+        </div>
+      )}
       {query.data && (missing > 0 || noPassport > 0) && (
         <div className="pnl-b" role="status">
           <Note tone="y" icon="warning--alt">

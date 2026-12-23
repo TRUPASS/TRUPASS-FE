@@ -19,6 +19,8 @@ export interface CheckoutDraftTraveler {
   givenName: string;
   /** 끝 4자리만 남기고 가린 여권번호 */
   passportNumberMasked: string | null;
+  /** 입국일부터 6개월 안에 여권이 만료된다. 알리기만 하고 결제는 막지 않는다 */
+  passportExpiresSoon: boolean;
 }
 
 /** 승인 화면이 보여 주는 주문 초안. 판매자 견적으로 금액이 정해졌고 돈은 아직 움직이지 않았다 */
@@ -99,10 +101,19 @@ function parseDraftTraveler(v: unknown): CheckoutDraftTraveler | null {
   if (!isRecord(v)) return null;
   // 값이 없으면 null 로 온다. 키가 빠져 와도 없는 것으로 본다
   const { travelerId, nameKo = null, familyName, givenName, passportNumberMasked = null } = v;
+  // 알림일 뿐이라 키가 없거나 읽지 못해도 초안을 버리지 않는다
+  const passportExpiresSoon = v.passportExpiresSoon === true;
   if (!isId(travelerId) || !isText(familyName) || !isText(givenName)) return null;
   if (nameKo !== null && typeof nameKo !== 'string') return null;
   if (passportNumberMasked !== null && !isText(passportNumberMasked)) return null;
-  return { travelerId, nameKo, familyName, givenName, passportNumberMasked };
+  return {
+    travelerId,
+    nameKo,
+    familyName,
+    givenName,
+    passportNumberMasked,
+    passportExpiresSoon,
+  };
 }
 
 function parseDraft(v: unknown): CheckoutDraft | null {
