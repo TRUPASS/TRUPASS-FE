@@ -71,7 +71,7 @@ export const PAYMENT_TEXT: readonly LegalSection[] = [
     title: '7. 거래 기록',
     blocks: [
       {
-        p: '결제와 환불 기록은 결제 내역에서, 영수증은 내 여행의 문서함에서 볼 수 있습니다.',
+        p: '결제한 금액과 환불한 금액은 내 여행의 문서함에 있는 영수증에서 볼 수 있습니다.',
       },
     ],
   },
