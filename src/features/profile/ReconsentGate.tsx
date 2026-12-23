@@ -1,8 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useLocation } from 'react-router';
-import { routes } from '@/app/routes';
+import { needsConsentFirst } from '@/features/auth/next';
 import { useLogout } from '@/features/auth/useLogout';
+import { DOCUMENT_OF } from '@/features/terms/documents';
+import { LegalViewButton } from '@/features/terms/LegalViewButton';
+import { TermsTextOutdated } from '@/features/terms/TermsTextOutdated';
 import type { Me, TermsType } from '@/shared/api/profile';
 import { queryKeys } from '@/shared/api/queries/keys';
 import { useMe, useSaveProfile, useTerms } from '@/shared/api/queries/me';
@@ -10,12 +13,9 @@ import { Button } from '@/shared/ui/Button';
 import { Checkbox } from '@/shared/ui/Check';
 import { Modal } from '@/shared/ui/Modal';
 import { Note } from '@/shared/ui/Status';
-import { REQUIRED_TERMS, TERMS_LABEL, bodyFromMe, saveFailure } from './form';
+import { REQUIRED_TERMS, TERMS_LABEL, bodyFromMe, saveFailure, termsName } from './form';
 import { TermsLoadError } from './TermsLoadError';
-import { TermsChangedError, checkShownTerms, termsState, versionIn } from './terms';
-
-/** 재동의 창을 띄우지 않는 화면: 로그인 · 회원 정보 입력(입력 전이면 재동의할 것이 없다) */
-const SKIP: string[] = [routes.login, routes.signup];
+import { TermsChangedError, checkShownTerms, termsState, textMatches, versionIn } from './terms';
 
 /** 재동의 창. 지난 판에 동의한 필수 약관을 다시 받는다. 마케팅(선택)도 지난 판이면 함께 묻는다(체크하지 않은 채) */
 function ReconsentDialog({ me }: { me: Me }) {
@@ -35,9 +35,15 @@ function ReconsentDialog({ me }: { me: Me }) {
   const state = termsState(terms);
   const termsReady = state === 'ready';
   const ready = outdatedRequired.every(checked);
+  // 이 앱에 들어 있는 글의 판이 지금 판과 다른 약관: 새 글을 보여 줄 수 없으므로 동의를 받지 않는다
+  const asked: TermsType[] = marketingOutdated
+    ? [...outdatedRequired, 'MARKETING']
+    : outdatedRequired;
+  const unread = termsReady ? asked.filter((t) => !textMatches(terms.data, t)) : [];
+  const blocked = outdatedRequired.some((t) => unread.includes(t));
 
   const agree = async () => {
-    if (!termsReady) return;
+    if (!termsReady || blocked) return;
     if (!ready) {
       setError('필수 약관에 다시 동의해 주세요.');
       return;
@@ -53,7 +59,7 @@ function ReconsentDialog({ me }: { me: Me }) {
         if (REQUIRED_TERMS.some((t) => outdated.includes(t) && !checked(t))) {
           throw new TermsChangedError();
         }
-        await checkShownTerms(shown); // 화면에 보인 판이 그사이 또 올라갔으면 보내지 않는다
+        await checkShownTerms(shown, asked.filter(checked)); // 화면에 보인 판이 그사이 또 올라갔으면 보내지 않는다
         return bodyFromMe(latest, {
           TERMS_OF_SERVICE: true,
           PRIVACY_COLLECTION: true,
@@ -80,7 +86,7 @@ function ReconsentDialog({ me }: { me: Me }) {
       <Checkbox
         checked={checked(type)}
         required={required}
-        disabled={!termsReady || save.isPending}
+        disabled={!termsReady || save.isPending || unread.includes(type)}
         onChange={(e) => {
           const shown = e.target.checked ? version(type) : undefined;
           setAgreed((a) => ({ ...a, [type]: shown }));
@@ -89,11 +95,14 @@ function ReconsentDialog({ me }: { me: Me }) {
       >
         {TERMS_LABEL[type]}
       </Checkbox>
-      {version(type) && (
-        <span className="t-xs c3 num" title="약관 판">
-          {`${version(type)} (새 판)`}
-        </span>
-      )}
+      <div className="row g10">
+        {version(type) && (
+          <span className="t-xs c3 num" title="약관 판">
+            {`${version(type)} (새 판)`}
+          </span>
+        )}
+        <LegalViewButton name={DOCUMENT_OF[type]} label={termsName(type)} />
+      </div>
     </div>
   );
 
@@ -106,7 +115,11 @@ function ReconsentDialog({ me }: { me: Me }) {
           <Button kind="txt n" disabled={save.isPending} onClick={() => void logout()}>
             로그아웃
           </Button>
-          <Button kind="pri" disabled={save.isPending || !termsReady} onClick={() => void agree()}>
+          <Button
+            kind="pri"
+            disabled={save.isPending || !termsReady || blocked}
+            onClick={() => void agree()}
+          >
             {save.isPending ? '저장하는 중' : '동의하고 계속'}
           </Button>
         </>
@@ -125,6 +138,7 @@ function ReconsentDialog({ me }: { me: Me }) {
           </>
         )}
         {state === 'error' && <TermsLoadError onRetry={() => void terms.refetch()} />}
+        {unread.length > 0 && <TermsTextOutdated names={unread.map(termsName)} />}
         {error && (
           <div role="alert">
             <Note tone="y" icon="warning--alt">
@@ -140,12 +154,12 @@ function ReconsentDialog({ me }: { me: Me }) {
 /**
  * 약관 재동의. 회원 정보 입력을 마친 회원의 필수 약관 중 하나라도 지난 판이면(agreements.reconsentRequired) 앱에 들어올 때 창을 띄운다.
  * 동의하면 PUT /users/me/profile 로 지금 내 정보를 그대로 보내고 약관을 true 로 보낸다. 응답의 reconsentRequired 가 false 가 되면 창이 닫힌다.
- * 창은 닫을 수 없다: 동의하거나 로그아웃한다. 선택 약관(마케팅)만 지난 판이면 띄우지 않는다(설정의 마케팅 수신 옆에만 알린다).
+ * 창은 닫을 수 없다: 동의하거나 로그아웃한다. 약관마다 [보기]로 글을 읽을 수 있고, 약관 화면에서는 창을 띄우지 않는다. 선택 약관(마케팅)만 지난 판이면 띄우지 않는다(설정의 마케팅 수신 옆에만 알린다).
  */
 export function ReconsentGate() {
   const { pathname } = useLocation();
   const { data } = useMe();
   if (!data?.profileCompleted || !data.agreements.reconsentRequired) return null;
-  if (SKIP.includes(pathname.replace(/\/+$/, '') || '/')) return null;
+  if (!needsConsentFirst(pathname)) return null;
   return <ReconsentDialog key={data.user.userId} me={data} />;
 }

@@ -1,5 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
+import { DOCUMENT_OF } from '@/features/terms/documents';
+import { LegalViewButton } from '@/features/terms/LegalViewButton';
+import { TermsTextOutdated } from '@/features/terms/TermsTextOutdated';
 import type { TermsType } from '@/shared/api/profile';
 import { Button } from '@/shared/ui/Button';
 import { Checkbox, OptionTile, Radio } from '@/shared/ui/Check';
@@ -20,6 +23,7 @@ import {
   birthYears,
   checkDraft,
   firstField,
+  termsName,
   type ProfileDraft,
   type ProfileErrors,
 } from './form';
@@ -47,6 +51,8 @@ interface ProfileFormProps {
   termsVersion?: Partial<Record<TermsType, string>>;
   /** 약관 판을 보여 줄 수 있는가. ready 가 아니면 약관을 체크할 수 없다 */
   termsState?: TermsState;
+  /** 이 화면에 있는 글의 판이 서버의 지금 판과 달라 동의를 받지 않는 약관 */
+  termsOutdated?: readonly TermsType[];
   /** 약관 판을 다시 받는다 (termsState 가 error 일 때) */
   onRetryTerms?: () => void;
   /** 확인을 통과한 값으로 저장한다. 거절됐으면 그 이유를 돌려준다 */
@@ -74,6 +80,7 @@ export function ProfileForm({
   withTerms,
   termsVersion = {},
   termsState = 'ready',
+  termsOutdated = [],
   onRetryTerms,
   onSave,
   submitLabel,
@@ -273,7 +280,7 @@ export function ProfileForm({
             <Checkbox
               textClassName="w6"
               checked={TERMS_ORDER.every((t) => draft.terms[t])}
-              disabled={busy || termsState !== 'ready'}
+              disabled={busy || termsState !== 'ready' || termsOutdated.length > 0}
               onChange={(e) =>
                 setTerms({
                   TERMS_OF_SERVICE: e.target.checked,
@@ -291,7 +298,7 @@ export function ProfileForm({
                   id={`su-terms-${type}`}
                   checked={draft.terms[type]}
                   required={REQUIRED_TERMS.includes(type)}
-                  disabled={busy || termsState !== 'ready'}
+                  disabled={busy || termsState !== 'ready' || termsOutdated.includes(type)}
                   onChange={(e) => setTerms({ [type]: e.target.checked })}
                 >
                   {TERMS_LABEL[type]}
@@ -302,17 +309,14 @@ export function ProfileForm({
                       {termsVersion[type]}
                     </span>
                   )}
-                  <button
-                    type="button"
-                    className="tbtn n t-sm fn"
-                    aria-label={`${TERMS_LABEL[type].replace(/^\([^)]*\)\s*/, '')} 보기`}
-                  >
-                    보기
-                  </button>
+                  <LegalViewButton name={DOCUMENT_OF[type]} label={termsName(type)} />
                 </div>
               </div>
             ))}
             {termsState === 'error' && onRetryTerms && <TermsLoadError onRetry={onRetryTerms} />}
+            {termsOutdated.length > 0 && (
+              <TermsTextOutdated names={termsOutdated.map(termsName)} losesInput />
+            )}
             {termsError && (
               <span className="hint bad" role="alert">
                 {termsError}

@@ -14,8 +14,23 @@ export const RETURN_PARAM = 'returnTo';
 const APP_ORIGIN = 'https://trupass.invalid';
 /** 돌아갈 곳으로 삼지 않는 화면: 로그인을 마치면 볼 일이 없다 */
 const NO_RETURN: string[] = [routes.login, routes.signup];
-/** 회원 정보 입력을 마치지 않았어도 열어 두는 화면: 랜딩 · 로그인 · 회원 정보 입력 · 디자인 기준 */
-const BEFORE_PROFILE: string[] = [routes.landing, routes.login, routes.signup, routes.styleguide];
+/** 약관 · 개인정보 처리방침. 동의하기 전에 읽을 수 있어야 한다 */
+const LEGAL_SCREENS: string[] = [
+  routes.terms,
+  routes.privacy,
+  routes.paymentTerms,
+  routes.marketingTerms,
+];
+/** 회원 정보 입력을 마치지 않았어도 열어 두는 화면: 랜딩 · 로그인 · 회원 정보 입력 · 약관 · 디자인 기준 */
+const BEFORE_PROFILE: string[] = [
+  routes.landing,
+  routes.login,
+  routes.signup,
+  routes.styleguide,
+  ...LEGAL_SCREENS,
+];
+/** 재동의 창을 띄우지 않는 화면: 로그인 · 회원 정보 입력(입력 전이면 재동의할 것이 없다) · 약관 */
+const BEFORE_CONSENT: string[] = [routes.login, routes.signup, ...LEGAL_SCREENS];
 /** 로그인해야 내용이 나오는 화면. 주소에 검색 번호가 있을 때만 그렇다 (없으면 예시 화면이다) */
 const SIGNED_IN_SCREENS: string[] = [routes.searching, routes.results, routes.places];
 /** 늘 로그인해야 하고, 로그인한 뒤 보던 주소로 돌아와야 하는 화면. 진행 중인 결제를 이어서 봐야 한다 */
@@ -87,10 +102,15 @@ export function needsLogin(pathname: string, search: string): boolean {
 
 /**
  * 회원 정보 입력을 마치지 않은 사람을 이 화면에서 회원 정보 입력으로 보내야 하는가.
- * 검색 · 결제 · 내 여행 · 계정 화면은 보낸다. 랜딩 · 로그인 · 회원 정보 입력 · 디자인 기준은 그대로 둔다.
+ * 검색 · 결제 · 내 여행 · 계정 화면은 보낸다. 랜딩 · 로그인 · 회원 정보 입력 · 약관 · 디자인 기준은 그대로 둔다.
  */
 export function needsProfileFirst(pathname: string): boolean {
   return !BEFORE_PROFILE.includes(screenPath(pathname));
+}
+
+/** 필수 약관이 지난 판인 사람에게 이 화면에서 재동의 창을 띄워야 하는가 */
+export function needsConsentFirst(pathname: string): boolean {
+  return !BEFORE_CONSENT.includes(screenPath(pathname));
 }
 
 /** 질문 작성을 마치고 들어온 경로에만 검색을 이어 간다. 저장된 문장만으로 판단하지 않는다. */
