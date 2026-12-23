@@ -1,3 +1,4 @@
+import type { TripDocuments, TripMail } from '@/shared/api/tripDocuments';
 import type { TripDetail } from '@/shared/api/trips';
 
 /** 내 여행 한 건 (7번, 도쿄 3박 4일). 바꿀 칸만 준다 */
@@ -82,5 +83,27 @@ export function tripDetail(
       paidAt: '2026-12-22T01:32:10Z',
       ...changes.payment,
     },
+  };
+}
+
+/** 발송 서비스가 받은 메일. 한국 시간으로 2026.12.22 10:32 에 보냈다 */
+export const SENT_MAIL: TripMail = {
+  status: 'SENT',
+  requestedAt: '2026-12-22T01:32:15Z',
+  sentAt: '2026-12-22T01:32:20Z',
+};
+
+/** 여행의 문서함 (문서 세 건) */
+export function tripDocuments(
+  mail: TripMail | null = SENT_MAIL,
+  orderNo = 'TP-20261222-0007',
+): Omit<TripDocuments, 'held'> {
+  return {
+    documents: [
+      { type: 'RECEIPT', title: '결제 영수증', fileName: `trupass-${orderNo}-receipt.pdf` },
+      { type: 'FLIGHT', title: '항공 예약 확정서', fileName: `trupass-${orderNo}-flight.pdf` },
+      { type: 'STAY', title: '숙소 예약 확정서', fileName: `trupass-${orderNo}-stay.pdf` },
+    ],
+    mail,
   };
 }

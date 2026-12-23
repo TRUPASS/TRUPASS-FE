@@ -10,6 +10,7 @@ import { useTrip, useTripSummary } from '@/shared/api/queries/trips';
 import { Button } from '@/shared/ui/Button';
 import { Icon } from '@/shared/ui/Icon';
 import { payPaths } from './checkoutRef';
+import { CompleteMail } from './CompleteMail';
 import { OrderApproval } from './OrderApproval';
 import { NO_CHECKOUT, OrderLookup, OrderNotice } from './OrderLookup';
 import { PayShell } from './PayShell';
@@ -18,7 +19,7 @@ const TAB = '결제 완료';
 
 /**
  * 결제가 끝난 주문. 예약번호 · 항공 · 숙소는 내 여행(GET /trips/{id}, 여행 번호 = 주문 번호)에서 읽는다.
- * 내 여행을 읽지 못해도 결제는 끝난 것이므로 완료는 그대로 알리고, 예약 내역 칸에서만 다시 시도하게 한다.
+ * 내 여행을 읽지 못해도 결제는 끝난 것이므로 완료는 그대로 알리고, 예약 내역 칸에서만 다시 시도하게 한다. 확정 메일도 같다.
  */
 function Paid({ progress }: { progress: CheckoutProgress }) {
   const { data: trip, isError, isFetching, refetch } = useTrip(progress.checkoutId);
@@ -56,7 +57,10 @@ function Paid({ progress }: { progress: CheckoutProgress }) {
             />
           )}
           {trip ? (
-            <TripBookings trip={trip} />
+            <>
+              <CompleteMail trip={trip.summary} />
+              <TripBookings trip={trip} />
+            </>
           ) : (
             <section className="pnl">
               <div className="pnl-h">

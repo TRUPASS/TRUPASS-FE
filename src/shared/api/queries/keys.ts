@@ -37,4 +37,6 @@ export const queryKeys = {
   trips: ['trips'] as const,
   tripList: ['trips', 'list'] as const,
   trip: (tripId: number) => ['trips', 'detail', tripId] as const,
+  // 여행 문서함(문서 목록 · 메일 상태). PDF 는 담지 않는다
+  tripDocuments: (tripId: number) => ['trips', 'documents', tripId] as const,
 };

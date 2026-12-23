@@ -14,6 +14,8 @@
 //   재확인       — POST /step-up/options · POST /step-up/verify. 받은 토큰은 그 동작 · 대상에 한 번만 쓴다 (StepUpService)
 //   주문(결제)   — POST /checkouts · POST /checkouts/{id}/approve · GET /checkouts/{id} (CheckoutDraftService · CheckoutService)
 //                       진행 상태는 승인한 뒤 흐른 시간으로 정한다 (단계마다 0.6초)
+//   내 여행 · 문서함 — GET /trips · GET /trips/{id} · GET …/documents · GET …/documents/pdf · POST …/documents/mail (TripService · DocumentService)
+//                       확정 메일은 요청한 지 3초가 지나면 보낸 것(SENT)이 된다. PDF 는 여는 데 문제없는 빈 문서다
 //   장소 추천    — GET · POST …/places 는 이 도시를 지원하지 않는다고 답한다 (PLACE422_1)
 //   최근 검색 (새 검색 화면) — GET /searches?limit=. 검색마다 한 줄, 다시 열 버전은 COMPLETED · IN_PROGRESS 중 가장 최신
 // 응답은 모두 {isSuccess, code, message, result} 형식이고, 다른 출처(origin)에서 부르므로 CORS 머리글을 붙인다.
@@ -338,6 +340,44 @@ function tripOf(c) {
     ],
   };
 }
+
+/** 확정 메일을 보내는 데 걸리는 시간 */
+const MAIL_MS = 3_000;
+const DOCS = [
+  ['RECEIPT', '결제 영수증', 'receipt'],
+  ['FLIGHT', '항공 예약 확정서', 'flight'],
+  ['STAY', '숙소 예약 확정서', 'stay'],
+];
+
+/** 마지막으로 요청한 확정 메일. 예약이 끝나면 한 통, 그 뒤로는 다시 보낸 것 */
+function mailOf(order, now) {
+  const requestedAt =
+    order.mailResentAt?.at(-1) ?? order.approvedAt + CHECKOUT_STEPS.length * CHECKOUT_STEP_MS;
+  const sent = now - requestedAt >= MAIL_MS;
+  return {
+    status: sent ? 'SENT' : 'PENDING',
+    requestedAt: iso(requestedAt),
+    sentAt: sent ? iso(requestedAt + MAIL_MS) : null,
+  };
+}
+
+/** 한 쪽짜리 빈 PDF */
+const EMPTY_PDF = (() => {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>',
+  ];
+  let file = '%PDF-1.4\n';
+  const rows = objects.map((body, i) => {
+    const at = String(file.length).padStart(10, '0');
+    file += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return `${at} 00000 n \n`;
+  });
+  const xref = file.length;
+  file += `xref\n0 4\n0000000000 65535 f \n${rows.join('')}trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(file, 'latin1');
+})();
 
 /** 예약이 끝난 주문의 여행 상세 */
 function tripDetail(order, now) {
@@ -819,19 +859,54 @@ export function createFakeBackend({ now = Date.now } = {}) {
     function tripRoute() {
       const userId = access.get(bearer);
       if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
-      if (req.method() !== 'GET') {
-        return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
-      }
       const at = now();
       const booked = [...orders.values()].filter(
         (o) => o.userId === userId && checkoutProgress(o, at).status === 'COMPLETED',
       );
       // 검색 결과의 출발일(2027-01-09)은 늘 앞날이라 지난 여행은 없다
-      if (path === '/trips') {
+      if (req.method() === 'GET' && path === '/trips') {
         return ok({ upcoming: booked.map((o) => tripDetail(o, at).summary), past: [] });
       }
-      const order = booked.find((o) => `/trips/${o.checkoutId}` === path);
-      return order ? ok(tripDetail(order, at)) : fail(404, 'TRIP404_1', '여행을 찾을 수 없습니다.');
+      const [, id, rest = ''] = /^\/trips\/(\d+)(\/.*)?$/.exec(path) ?? [];
+      const order = booked.find((o) => String(o.checkoutId) === id);
+      const none = () => fail(404, 'TRIP404_1', '여행을 찾을 수 없습니다.');
+      switch (`${req.method()} ${rest}`) {
+        case 'GET ':
+          return order ? ok(tripDetail(order, at)) : none();
+        case 'GET /documents': {
+          if (!order) return none();
+          const { orderNo } = tripDetail(order, at).summary;
+          return ok({
+            documents: DOCS.map(([type, title, suffix]) => ({
+              type,
+              title,
+              fileName: `trupass-${orderNo}-${suffix}.pdf`,
+            })),
+            mail: mailOf(order, at),
+          });
+        }
+        case 'GET /documents/pdf':
+          if (!order) return none();
+          return route.fulfill({
+            status: 200,
+            headers: { ...cors, 'cache-control': 'no-store' },
+            contentType: 'application/pdf',
+            body: EMPTY_PDF,
+          });
+        // 보내는 중이면 그 메일을 돌려주고, 아니면 24시간에 5번까지 새로 보낸다
+        case 'POST /documents/mail': {
+          if (!order) return none();
+          if (mailOf(order, at).status === 'PENDING') return ok(mailOf(order, at));
+          const resent = (order.mailResentAt ??= []);
+          if (resent.filter((t) => t > at - 86_400_000).length >= 5) {
+            return fail(429, 'DOCUMENT429_1', '메일은 하루에 5번까지 다시 보낼 수 있습니다.');
+          }
+          resent.push(at);
+          return ok(mailOf(order, at));
+        }
+        default:
+          return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
+      }
     }
 
     // 검색: 로그인이 필요하다. 남의 검색 · 없는 버전은 404

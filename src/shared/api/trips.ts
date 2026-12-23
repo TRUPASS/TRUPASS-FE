@@ -1,7 +1,22 @@
 // 내 여행 (백엔드 TripController). 로그인이 필요하다. 예약이 끝난 주문만 나오고, 여행 ID 는 주문 ID(checkoutId)와 같다.
 // 값은 주문할 때의 것이라 검색에서 조합을 바꿔도 달라지지 않는다. 금액은 서버 값을 그대로 쓰고 더하거나 빼지 않는다.
 import { isCalendarDate } from '@/shared/lib/seoulDate';
-import { ApiError, apiClient, unwrapResult, type Schemas } from './client';
+import { apiClient, type Schemas } from './client';
+import {
+  all,
+  isCount,
+  isId,
+  isNumber,
+  isOneOf,
+  isText,
+  isTime,
+  Malformed,
+  need,
+  orNull,
+  readResult,
+  record,
+  type Check,
+} from './read';
 
 export type TripStatus = Schemas['TripStatus'];
 export type TripPhase = Schemas['TripPhase'];
@@ -50,18 +65,6 @@ export interface TripDetail {
   payment: TripPayment;
 }
 
-type Check<T> = (v: unknown) => v is T;
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
-const isText: Check<string> = (v): v is string => typeof v === 'string' && v.length > 0;
-const isId: Check<number> = (v): v is number => Number.isSafeInteger(v) && (v as number) > 0;
-const isCount: Check<number> = (v): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
-const isNumber: Check<number> = (v): v is number => Number.isFinite(v);
-const isTime: Check<string> = (v): v is string => isText(v) && !Number.isNaN(Date.parse(v));
-const isOneOf =
-  <T extends string>(...values: T[]): Check<T> =>
-  (v): v is T =>
-    (values as unknown[]).includes(v);
 /** 공항 현지 시각 "2026-11-10T09:05:00". 시간대가 붙어 있지 않다 */
 const isLocalTime: Check<string> = (v): v is string =>
   isText(v) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) && isCalendarDate(v.slice(0, 10));
@@ -76,20 +79,6 @@ const SCHEDULE: readonly unknown[] = [
   'CHECK_OUT',
   'INBOUND_FLIGHT',
 ] satisfies TripScheduleType[];
-
-/** 있어야 하는 칸이 약속한 값이 아닐 때. 밖으로는 ApiError 로 바꿔 던진다 */
-class Malformed extends Error {}
-
-function need<T>(v: unknown, check: Check<T>): T {
-  if (!check(v)) throw new Malformed();
-  return v;
-}
-/** 값이 없으면 null 로 온다. 키가 빠져 와도 없는 것으로 본다 */
-const orNull = <T>(v: unknown, check: Check<T>): T | null => (v == null ? null : need(v, check));
-const record = (v: unknown) => need(v, isRecord);
-/** 모든 줄을 읽는다. 하나라도 읽지 못하면 실패한다 (여행이나 금액을 조용히 빠뜨리지 않는다) */
-const all = <T>(v: unknown, read: (item: unknown) => T): T[] =>
-  need(v, (a): a is unknown[] => Array.isArray(a)).map(read);
 
 function readSummary(raw: unknown): TripSummary {
   const v = record(raw);
@@ -200,20 +189,6 @@ function readDetail(raw: unknown): TripDetail {
     },
     payment: readPayment(v.payment),
   };
-}
-
-/** 응답을 읽는다. 약속한 모양이 아니면 ApiError */
-function readResult<T>(
-  res: { data?: { isSuccess?: boolean; result?: unknown }; error?: unknown; response: Response },
-  read: (raw: unknown) => T,
-): T {
-  const result = unwrapResult(res);
-  try {
-    return read(result);
-  } catch (error) {
-    if (error instanceof Malformed) throw new ApiError(res.response.status, res.data);
-    throw error;
-  }
 }
 
 /** 내 여행 목록. 없으면 빈 배열이다 */

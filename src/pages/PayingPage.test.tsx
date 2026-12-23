@@ -13,7 +13,7 @@ import { signInMock } from '@/test/mockSession';
 import { openPay } from '@/test/payApp';
 import { newQueryClient } from '@/test/render';
 import { server } from '@/test/server';
-import { tripDetail } from '@/test/trips';
+import { tripDetail, tripDocuments } from '@/test/trips';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
 
@@ -246,7 +246,12 @@ describe('결제 진행', () => {
 
 describe('결제 완료', () => {
   const serveTrip = (answerTrip: () => HttpResponse<string | object | null>) =>
-    server.use(http.get('*/trips/1', answerTrip));
+    server.use(
+      http.get('*/trips/1', answerTrip),
+      http.get('*/trips/1/documents', () =>
+        HttpResponse.json(ok(tripDocuments(undefined, 'TP-20261222-0001'))),
+      ),
+    );
   const trip = tripDetail({
     summary: { tripId: 1, orderNo: 'TP-20261222-0001', totalAmount: 812_000 },
     payment: { totalAmount: 812_000 },
@@ -273,7 +278,11 @@ describe('결제 완료', () => {
       'href',
       '/trips/1',
     );
-    expect(document.body).not.toHaveTextContent(/PDF|이메일|메일|영수증|일시불/);
+    // 메일은 서버가 준 상태로 적는다. 예시의 이메일 · 예약번호 · 문서별 발송 시각은 없다
+    expect(await screen.findByText(/traveler@example\.com 주소로/)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(
+      /이메일 발송|발송 완료|14:09|user@example\.com|7K2M9Q|2093115512|e-티켓|일시불/,
+    );
     noSample();
   });
 

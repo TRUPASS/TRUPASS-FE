@@ -534,11 +534,71 @@ export interface paths {
         };
         /**
          * 내 여행 상세(일정 · 결제 요약)
-         * @description tripId 는 주문 ID(checkoutId)다. 내용은 주문할 때의 값이라 검색에서 조합을 바꿔도 달라지지 않는다. schedule 은 날짜별 일정의 종류만 주고 자세한 값은 flight · stay · places 에서 읽는다. 항공 시각은 공항 현지 시각이다. 체크인 · 체크아웃은 날짜만 준다(시각은 없다). 영수증 · 확정서 문서는 아직 없다.
+         * @description tripId 는 주문 ID(checkoutId)다. 내용은 주문할 때의 값이라 검색에서 조합을 바꿔도 달라지지 않는다. schedule 은 날짜별 일정의 종류만 주고 자세한 값은 flight · stay · places 에서 읽는다. 항공 시각은 공항 현지 시각이다. 체크인 · 체크아웃은 날짜만 준다(시각은 없다). 영수증 · 확정서는 GET /trips/{tripId}/documents 로 받는다.
          */
         get: operations["getTrip"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{tripId}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 여행 문서함(문서 목록 · 메일 상태)
+         * @description 결제 영수증(RECEIPT) · 항공 예약 확정서(FLIGHT) · 숙소 예약 확정서(STAY). 예약이 확정되면 세 문서를 붙인 메일 한 통을 가입 이메일로 보낸다. mail 은 가장 최근에 요청한 메일이고 보낸 적이 없으면 null 이다. 확인 중인 예약(UNDER_REVIEW)이면 documents 가 빈 목록이다.
+         */
+        get: operations["listTripDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{tripId}/documents/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 여행 문서 PDF 내려받기
+         * @description type 이 없으면 모든 문서를 한 파일에 담는다. 성공하면 ApiResponse 로 감싸지 않은 PDF 이고, 실패하면 다른 API 처럼 JSON 이다. Authorization 헤더가 필요해 링크로 바로 열 수 없다(받아서 blob 으로 저장한다). 파일 이름은 문서함의 fileName 을 쓴다 (Content-Disposition 은 CORS 로 열려 있지 않아 읽을 수 없다).
+         */
+        get: operations["downloadTripDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{tripId}/documents/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 예약 확정 메일 다시 보내기
+         * @description 가입 이메일로 다시 보낸다. 요청 본문은 없다. 대기열에 넣고 바로 답하므로 status 는 PENDING 이고, 결과는 문서함을 다시 읽어 본다. 이미 보내는 중이면 새로 넣지 않고 그 메일을 돌려준다. 여행마다 24시간에 5번까지다.
+         */
+        post: operations["resendTripMail"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1787,6 +1847,57 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["TripDetail"];
+        };
+        /**
+         * @description 여행 문서. RECEIPT(결제 영수증) · FLIGHT(항공 예약 확정서) · STAY(숙소 예약 확정서)
+         * @enum {string}
+         */
+        DocumentType: "RECEIPT" | "FLIGHT" | "STAY";
+        /**
+         * @description 메일 발송 상태. PENDING(보내는 중 · 다시 시도 중) · SENT(발송 서비스가 받음. 받은편지함에 닿았다는 뜻은 아니다) · SIMULATED(서버의 메일 연동이 mock 이라 실제로 보내지 않음. 보냈다고 쓰지 않는다) · FAILED(못 보내고 포기함)
+         * @enum {string}
+         */
+        MailStatus: "PENDING" | "SENT" | "SIMULATED" | "FAILED";
+        /** @description 받을 수 있는 문서 한 건 */
+        TripDocument: {
+            type: components["schemas"]["DocumentType"];
+            /** @example 결제 영수증 */
+            title: string;
+            /** @example trupass-TP-20261130-0417-receipt.pdf */
+            fileName: string;
+        };
+        /** @description 예약 확정 메일의 상태 */
+        TripMail: {
+            status: components["schemas"]["MailStatus"];
+            /**
+             * Format: date-time
+             * @description 보내 달라고 한 시각
+             */
+            requestedAt: string;
+            /**
+             * Format: date-time
+             * @description 실제로 보낸 시각. SENT 가 아니면 null
+             */
+            sentAt?: string | null;
+        };
+        /** @description 여행 문서함 */
+        TripDocuments: {
+            /** @description 받을 수 있는 문서. 확인 중인 예약이면 빈 목록 */
+            documents: components["schemas"]["TripDocument"][];
+            /** @description 가장 최근에 요청한 메일. 보낸 적이 없으면 null */
+            mail?: components["schemas"]["TripMail"] | null;
+        };
+        ApiResponseTripDocuments: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["TripDocuments"];
+        };
+        ApiResponseTripMail: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["TripMail"];
         };
         CreateSearchBody: {
             /**
@@ -3688,6 +3799,101 @@ export interface operations {
                 };
             };
             /** @description TRIP404_1(없거나 남의 여행이거나 예약이 끝나지 않은 주문) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listTripDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 문서함 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTripDocuments"];
+                };
+            };
+            /** @description TRIP404_1(없거나 남의 여행이거나 예약이 끝나지 않은 주문) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadTripDocuments: {
+        parameters: {
+            query?: {
+                type?: components["schemas"]["DocumentType"];
+            };
+            header?: never;
+            path: {
+                tripId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PDF 파일 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description TRIP404_1 · DOCUMENT409_1(확인 중인 예약) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    resendTripMail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 다시 보내는 메일의 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTripMail"];
+                };
+            };
+            /** @description TRIP404_1 · DOCUMENT409_1(확인 중인 예약) · DOCUMENT429_1(24시간에 5번) · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;

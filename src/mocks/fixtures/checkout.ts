@@ -56,6 +56,8 @@ export interface MockCheckout {
   createdAt: number;
   expiresAt: number;
   approvedAt?: number;
+  /** 확정 메일을 다시 보낸 시각들 (epoch ms) */
+  mailResentAt?: number[];
 }
 
 export const CHECKOUT_ERRORS = {
