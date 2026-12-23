@@ -1,0 +1,114 @@
+import { useRef, useState } from 'react';
+import { ApiError } from '@/shared/api/client';
+import { useEditTripDocuments } from '@/shared/api/queries/tripDocuments';
+import {
+  getTripPdf,
+  resendTripMail,
+  type DocumentType,
+  type TripMail,
+} from '@/shared/api/tripDocuments';
+import { AccountChangedError } from '@/shared/auth/accountChanged';
+import { useSignedInUser } from '@/shared/auth/member';
+import { session } from '@/shared/auth/session';
+import { saveFile } from '@/shared/lib/saveFile';
+
+/** 확인 중인 예약이라 문서를 받을 수 없다 */
+const UNDER_REVIEW = 'DOCUMENT409_1';
+/** 메일을 하루에 보낼 수 있는 만큼 다시 보냈다 */
+const MAIL_LIMIT = 'DOCUMENT429_1';
+
+const codeOf = (error: unknown) => (error instanceof ApiError ? error.code : undefined);
+
+/** 실패한 이유. 서버가 업무 오류로 준 문장은 그대로 쓰고, 그 밖(연결 문제 · 5xx · 없는 API)은 fallback */
+function reasonOf(error: unknown, fallback: string): string {
+  if (error instanceof AccountChangedError) return error.message;
+  const own = codeOf(error)?.startsWith('COMMON') === false;
+  if (error instanceof ApiError && error.status < 500 && own) {
+    return error.serverMessage ?? fallback;
+  }
+  return fallback;
+}
+
+/** 모든 문서를 담은 한 파일의 이름 (서버가 붙이는 이름과 같다) */
+export const allDocsName = (orderNo: string) => `trupass-${orderNo}.pdf`;
+
+export interface PdfAction {
+  busy: boolean;
+  /** 받지 못한 이유 */
+  problem: string | null;
+  start: () => Promise<void>;
+}
+
+/**
+ * PDF 를 받아 fileName 으로 저장한다. type 이 null 이면 모든 문서를 담은 한 파일이다.
+ * 버튼마다 하나씩 써서 받는 동안 그 버튼만 막는다. 파일에는 여행자 이름이 있어 저장하고 나면 어디에도 두지 않는다.
+ */
+export function usePdf(tripId: number, type: DocumentType | null, fileName: string): PdfAction {
+  const owner = useSignedInUser()?.userId;
+  const { reloadTrips } = useEditTripDocuments(tripId);
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const start = async () => {
+    if (running.current || owner === undefined) return;
+    running.current = true;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const file = await getTripPdf(tripId, type, owner);
+      // 받는 사이 로그아웃했거나 다른 계정으로 바뀌었으면 앞 사람의 문서를 저장하지 않는다
+      if (session.reload()?.user.userId !== owner) throw new AccountChangedError();
+      saveFile(file, fileName);
+    } catch (error) {
+      setProblem(reasonOf(error, 'PDF를 받지 못했습니다. 잠시 뒤 다시 시도해 주세요.'));
+      if (codeOf(error) === UNDER_REVIEW) void reloadTrips();
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  };
+  return { busy, problem, start };
+}
+
+export interface MailAction {
+  busy: boolean;
+  /** 보내지 못한 이유 */
+  problem: string | null;
+  send: () => Promise<void>;
+}
+
+/** 예약 확정 메일을 다시 보낸다. 두 번 눌러도 한 번만 보낸다 */
+export function useResendMail(tripId: number, mail: TripMail | null): MailAction {
+  const owner = useSignedInUser()?.userId;
+  const { putMail, reload, reloadTrips } = useEditTripDocuments(tripId);
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
+  /** 보내지 못한 이유와 그때 보이던 메일. 그 뒤 메일 상태가 바뀌었으면 지난 이유라 보이지 않는다 */
+  const [failure, setFailure] = useState<{ text: string; at: string | null } | null>(null);
+  const at = mail?.requestedAt ?? null;
+
+  const send = async () => {
+    if (running.current || owner === undefined) return;
+    running.current = true;
+    setBusy(true);
+    setFailure(null);
+    try {
+      await putMail(owner, await resendTripMail(tripId, owner));
+    } catch (error) {
+      const text = reasonOf(error, '메일을 다시 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+      const code = codeOf(error);
+      setFailure({
+        text: code === MAIL_LIMIT ? `${text} 문서는 PDF로 받을 수 있습니다.` : text,
+        at,
+      });
+      if (code === UNDER_REVIEW) void reloadTrips();
+      // 답을 받지 못했을 뿐 서버에는 들어갔을 수 있다. 문서함을 다시 읽어 확인한다
+      else if (!(error instanceof ApiError && error.status < 500)) void reload();
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  };
+  return { busy, problem: failure?.at === at ? failure.text : null, send };
+}

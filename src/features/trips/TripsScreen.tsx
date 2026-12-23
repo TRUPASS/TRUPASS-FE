@@ -8,6 +8,7 @@ import type { MyTrips, TripDetail, TripSummary } from '@/shared/api/trips';
 import { Button } from '@/shared/ui/Button';
 import { BookedTrip } from './BookedTrip';
 import { LoadFailed, Loading } from './LoadNotice';
+import { TripDocBox } from './TripDocBox';
 import { TripPaySummary } from './TripPaySummary';
 import { TripRows } from './TripRows';
 
@@ -26,7 +27,7 @@ function TripsShell({ note, children }: { note?: ReactNode; children: ReactNode 
               <h1 className="t-h1">내 여행</h1>
               {note}
             </div>
-            <p className="t-md c2 mw720">예약한 여행의 일정을 한곳에서 확인합니다.</p>
+            <p className="t-md c2 mw720">예약한 여행의 일정과 문서를 한곳에서 확인합니다.</p>
           </div>
           {children}
         </div>
@@ -58,20 +59,23 @@ function Columns({ trip, children }: { trip: TripDetail | undefined; children: R
   );
 }
 
-/** 여행이 있을 때: 첫 번째 다가오는 여행은 일정까지, 나머지는 한 줄씩 */
+/** 여행이 있을 때: 첫 번째 다가오는 여행은 일정과 문서함까지, 나머지는 한 줄씩 */
 function Trips({ upcoming, past }: MyTrips) {
   const [first, ...rest] = upcoming;
   const query = useTrip(first?.tripId ?? null);
   return (
     <Columns trip={query.data}>
       {first ? (
-        <BookedTrip
-          trip={first}
-          detail={query.data}
-          failed={query.isError}
-          busy={query.isFetching}
-          retry={() => void query.refetch()}
-        />
+        <>
+          <BookedTrip
+            trip={first}
+            detail={query.data}
+            failed={query.isError}
+            busy={query.isFetching}
+            retry={() => void query.refetch()}
+          />
+          <TripDocBox key={first.tripId} trip={first} detail={query.data} />
+        </>
       ) : (
         <Box>
           <p className="t-md c2">다가오는 여행이 없습니다.</p>
@@ -166,6 +170,7 @@ export function TripScreen({ tripId }: { tripId: number | null }) {
       )}
       <Columns trip={data}>
         <BookedTrip trip={data.summary} detail={data} failed={false} busy={false} retry={retry} />
+        <TripDocBox key={data.summary.tripId} trip={data.summary} detail={data} />
       </Columns>
     </TripsShell>
   );
