@@ -257,6 +257,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/passkeys/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 패스키 초기화 상태
+         * @description 패스키를 모두 잃었을 때 쓰는 초기화 요청의 상태다. 취소했거나 기한이 지난 요청은 NONE 이다.
+         */
+        get: operations["getPasskeyReset"];
+        put?: never;
+        /**
+         * 패스키 초기화 요청
+         * @description 방금(10분 이내) Google 로 로그인한 세션이어야 한다. 72시간을 기다린 뒤 7일 안에 끝낸다. 이미 요청해 두었으면 그것을 돌려준다. 안내 메일을 보내지 못하면 요청은 남지 않는다.
+         */
+        post: operations["requestPasskeyReset"];
+        /**
+         * 패스키 초기화 취소
+         * @description 로그인만 되어 있으면 된다. 요청이 없어도 성공이다. 기다리는 동안 등록한 패스키로 한 번 인증해도 저절로 취소된다.
+         */
+        delete: operations["cancelPasskeyReset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/passkeys/reset/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 패스키 초기화 끝내기
+         * @description 상태가 READY 일 때만 된다. 방금(10분 이내) Google 로 로그인한 세션이어야 한다. 결제 권한을 폐기하고 카드와 패스키를 모두 지운다. 결제사에서 카드를 지우지 못하면 결제 에러(PAYMENT…)를 주고 패스키는 그대로 남는다. 다시 부르면 된다.
+         */
+        post: operations["completePasskeyReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/passkeys/{passkeyId}": {
         parameters: {
             query?: never;
@@ -1088,6 +1136,28 @@ export interface components {
         PasskeyList: {
             passkeys: components["schemas"]["Passkey"][];
         };
+        /**
+         * @description NONE 요청 없음 · WAITING 기다리는 중(availableAt 부터 가능) · READY 지금 끝낼 수 있음(expiresAt 까지)
+         * @enum {string}
+         */
+        PasskeyResetStatus: "NONE" | "WAITING" | "READY";
+        PasskeyReset: {
+            /** @description 이 서버에서 초기화를 요청할 수 있는가. false 면 버튼을 두지 않는다 */
+            available: boolean;
+            status: components["schemas"]["PasskeyResetStatus"];
+            /** Format: date-time */
+            requestedAt: string | null;
+            /**
+             * Format: date-time
+             * @description 이때부터 끝낼 수 있다
+             */
+            availableAt: string | null;
+            /**
+             * Format: date-time
+             * @description 이때까지 끝내지 않으면 요청이 사라진다
+             */
+            expiresAt: string | null;
+        };
         PasskeyRegistrationOptions: {
             /** @description PublicKeyCredentialCreationOptionsJSON. 값이 없는 선택 필드는 키가 빠진다(null 을 내지 않는다). FE 는 고치지 않고 브라우저에 넘긴다 */
             publicKey: {
@@ -1146,6 +1216,12 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["PasskeyList"];
+        };
+        ApiResponsePasskeyReset: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["PasskeyReset"];
         };
         ApiResponsePasskey: {
             isSuccess?: boolean;
@@ -3619,6 +3695,122 @@ export interface operations {
                 };
             };
             /** @description PASSKEY400_1(challenge 없음 · 만료 · 이미 씀) · PASSKEY400_2(패스키 검증 실패 · 필드 누락) · PASSKEY409_1(이미 등록된 패스키) · PASSKEY409_2(한도 10개) · PASSKEY503_1 · PASSKEY503_2 · COMMON400_1(credential 없음) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getPasskeyReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePasskeyReset"];
+                };
+            };
+            /** @description 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    requestPasskeyReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePasskeyReset"];
+                };
+            };
+            /** @description PASSKEY403_1(등록된 패스키 없음) · PASSKEY403_7(다시 로그인해야 한다) · PASSKEY429_1(하루 3번 초과) · PASSKEY503_3(이 서버에서 닫혀 있음) · PASSKEY503_4(안내 메일을 보내지 못함) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelPasskeyReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePasskeyReset"];
+                };
+            };
+            /** @description 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    completePasskeyReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 패스키와 카드를 지우고 결제 권한을 폐기했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+            /** @description PASSKEY403_7(다시 로그인해야 한다) · PASSKEY404_2(요청이 없거나 기한이 지남) · PASSKEY409_3(아직 기다려야 함) · PASSKEY503_2 · PAYMENT…(카드를 지우지 못함) · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;
