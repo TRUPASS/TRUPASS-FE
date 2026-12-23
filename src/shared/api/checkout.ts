@@ -1,13 +1,28 @@
 // 주문(결제) (백엔드 CheckoutController). 로그인이 필요하다.
 // 초안(createCheckout) → 승인(approveCheckout) → 진행 상태(getCheckout) 순서다. 돈은 승인한 뒤에만 움직인다.
+// 끝난 예약은 환불 견적(getCancellationQuote)을 본 뒤 취소(cancelCheckout)하고, 진행 상태로 결과를 본다.
 // 금액은 모두 서버가 정한 값이고 여기서 더하거나 빼지 않는다. 여행자 · 재확인 토큰은 저장소 · console · 에러 리포트에 넣지 않는다.
 import { authFetchAs } from '@/shared/auth/authFetch';
 import { ApiError, apiClient, unwrapResult, type Schemas } from './client';
 import { STEP_UP_HEADER } from './passkey';
+import {
+  all,
+  isCount,
+  isId,
+  isOneOf,
+  isRecord,
+  isText,
+  isTime,
+  Malformed,
+  need,
+  readResult,
+  record,
+} from './read';
 
 export type CreateCheckoutBody = Schemas['CreateCheckoutBody'];
 export type OfferCategory = Schemas['OfferCategory'];
-export type CheckoutStatus = Schemas['CheckoutStatus'];
+/** UNKNOWN: 나중에 생긴 상태라 모른다. 끝났다고도 실패했다고도 하지 않는다 */
+export type CheckoutStatus = Schemas['CheckoutStatus'] | 'UNKNOWN';
 export type CheckoutStepType = Schemas['CheckoutStepType'];
 export type CheckoutStepStatus = Schemas['CheckoutStepStatus'];
 export type CheckoutDraftItem = Schemas['CheckoutDraftItem'];
@@ -36,6 +51,29 @@ export interface CheckoutStep {
   errorCode: string | null;
 }
 
+/** 예약 취소 요청의 진행과 결과 */
+export interface CheckoutCancellation {
+  requestedAt: string;
+  /** 요청할 때 확인한 환불 금액 */
+  agreedRefundAmount: number;
+  /** 실제로 돌려준 금액. 아직이면 null */
+  refundedAmount: number | null;
+  /** 취소가 끝난 시각. CANCELLED 가 아니면 null */
+  cancelledAt: string | null;
+  /** 취소하지 못한 까닭. 주문이 COMPLETED 면 판매자가 거절해 예약이 그대로다 */
+  errorCode: string | null;
+}
+
+/** 지금 취소하면 돌려받을 금액. 물을 때마다 판매자가 다시 정한다 */
+export interface CancellationQuote {
+  checkoutId: number;
+  totalAmount: number;
+  refundAmount: number;
+  feeAmount: number;
+  currency: string;
+  items: { title: string; amount: number; refundAmount: number; feeAmount: number }[];
+}
+
 /** 주문 진행 상태. 상품 · 판매자 이름과 단계별 시각은 오지 않는다 */
 export interface CheckoutProgress {
   checkoutId: number;
@@ -47,35 +85,29 @@ export interface CheckoutProgress {
   createdAt: string;
   approvedAt: string | null;
   finishedAt: string | null;
+  /** 마지막 예약 취소 요청. 취소를 요청한 적이 없으면 null */
+  cancellation: CheckoutCancellation | null;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
-const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
-const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
-const isAmount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
-const isTime = (v: unknown): v is string => isText(v) && !Number.isNaN(Date.parse(v));
-const isOneOf =
-  <T extends string>(values: readonly T[]) =>
-  (v: unknown): v is T =>
-    (values as readonly unknown[]).includes(v);
-
-const isCategory = isOneOf<OfferCategory>(['FLIGHT', 'STAY', 'EXPERIENCE']);
-const isStatus = isOneOf<CheckoutStatus>([
+const isCategory = isOneOf<OfferCategory>('FLIGHT', 'STAY', 'EXPERIENCE');
+const isStatus = isOneOf<CheckoutStatus>(
   'DRAFT',
   'IN_PROGRESS',
   'COMPENSATING',
+  'CANCELLING',
   'COMPLETED',
   'COMPENSATED',
+  'CANCELLED',
   'NEEDS_MANUAL_REVIEW',
-]);
-const isStepType = isOneOf<CheckoutStepType>(['HOLD', 'COLLECT', 'PAY', 'CONFIRM']);
-const isStepStatus = isOneOf<CheckoutStepStatus>([
+);
+const isStepType = isOneOf<CheckoutStepType>('HOLD', 'COLLECT', 'PAY', 'CONFIRM');
+const isStepStatus = isOneOf<CheckoutStepStatus>(
   'PENDING',
   'SUCCEEDED',
   'FAILED',
   'COMPENSATED',
   'COMPENSATION_FAILED',
-]);
+);
 
 /** 모든 줄을 읽는다. 하나라도 읽지 못하면 null (금액 화면에서 줄을 조용히 빠뜨리지 않는다) */
 function parseAll<T>(v: unknown, parse: (item: unknown) => T | null): T[] | null {
@@ -93,7 +125,7 @@ function parseDraftItem(v: unknown): CheckoutDraftItem | null {
   if (!isRecord(v)) return null;
   const { merchantId, category, title, amount, searchedAmount } = v;
   if (!isText(merchantId) || !isCategory(category) || !isText(title)) return null;
-  if (!isAmount(amount) || !isAmount(searchedAmount)) return null;
+  if (!isCount(amount) || !isCount(searchedAmount)) return null;
   return { merchantId, category, title, amount, searchedAmount };
 }
 
@@ -150,19 +182,32 @@ function parseStep(v: unknown): CheckoutStep | null {
   return { type, merchantId, status, errorCode };
 }
 
+function parseCancellation(v: unknown): CheckoutCancellation | null {
+  if (!isRecord(v)) return null;
+  const { requestedAt, agreedRefundAmount } = v;
+  const { refundedAmount = null, cancelledAt = null, errorCode = null } = v;
+  if (!isTime(requestedAt) || !isCount(agreedRefundAmount)) return null;
+  if (refundedAmount !== null && !isCount(refundedAmount)) return null;
+  if (cancelledAt !== null && !isTime(cancelledAt)) return null;
+  if (errorCode !== null && !isText(errorCode)) return null;
+  return { requestedAt, agreedRefundAmount, refundedAmount, cancelledAt, errorCode };
+}
+
 function parseProgress(v: unknown): CheckoutProgress | null {
   if (!isRecord(v)) return null;
   const { checkoutId, status, totalAmount, currency, createdAt } = v;
   const { failureCode = null, approvedAt = null, finishedAt = null } = v;
   const steps = parseAll(v.steps, parseStep);
-  if (!isId(checkoutId) || !isStatus(status) || !steps) return null;
-  if (!isAmount(totalAmount) || !isText(currency) || !isTime(createdAt)) return null;
+  const cancellation = v.cancellation == null ? null : parseCancellation(v.cancellation);
+  if (v.cancellation != null && !cancellation) return null;
+  if (!isId(checkoutId) || !isText(status) || !steps) return null;
+  if (!isCount(totalAmount) || !isText(currency) || !isTime(createdAt)) return null;
   if (failureCode !== null && !isText(failureCode)) return null;
   if (approvedAt !== null && !isTime(approvedAt)) return null;
   if (finishedAt !== null && !isTime(finishedAt)) return null;
   return {
     checkoutId,
-    status,
+    status: isStatus(status) ? status : 'UNKNOWN',
     totalAmount,
     currency,
     failureCode,
@@ -170,6 +215,7 @@ function parseProgress(v: unknown): CheckoutProgress | null {
     createdAt,
     approvedAt,
     finishedAt,
+    cancellation,
   };
 }
 
@@ -211,6 +257,61 @@ export async function approveCheckout(
 /** 주문의 진행 상태 */
 export async function getCheckout(checkoutId: number): Promise<CheckoutProgress> {
   const res = await apiClient.GET('/checkouts/{checkoutId}', { params: { path: { checkoutId } } });
+  const progress = parseProgress(unwrapResult(res));
+  if (progress?.checkoutId !== checkoutId) throw new ApiError(res.response.status, res.data);
+  return progress;
+}
+
+/**
+ * 지금 취소하면 돌려받을 금액. 판매자에게 물어 오고 아무것도 바뀌지 않는다. owner(버튼을 누른 사람)의 토큰으로만 묻는다.
+ * 완료된 예약이 아니면 CHECKOUT409_1, 출발일이 됐으면 CHECKOUT409_7
+ */
+export async function getCancellationQuote(
+  checkoutId: number,
+  owner: number,
+): Promise<CancellationQuote> {
+  const res = await apiClient.GET('/checkouts/{checkoutId}/cancellation', {
+    params: { path: { checkoutId } },
+    fetch: authFetchAs(owner),
+  });
+  return readResult(res, (raw) => {
+    const v = record(raw);
+    const items = all(v.items, (item) => {
+      const { title, amount, refundAmount, feeAmount } = record(item);
+      return {
+        title: need(title, isText),
+        amount: need(amount, isCount),
+        refundAmount: need(refundAmount, isCount),
+        feeAmount: need(feeAmount, isCount),
+      };
+    });
+    if (v.checkoutId !== checkoutId || items.length === 0) throw new Malformed();
+    return {
+      checkoutId,
+      totalAmount: need(v.totalAmount, isCount),
+      refundAmount: need(v.refundAmount, isCount),
+      feeAmount: need(v.feeAmount, isCount),
+      currency: need(v.currency, isText),
+      items,
+    };
+  });
+}
+
+/**
+ * 예약을 취소하고 환불을 시작한다. refundAmount 는 화면에서 확인받은 견적의 값 그대로다. 지금 돌려받을 금액이 그보다 줄었으면
+ * 취소하지 않고 CHECKOUT409_8 이다. 응답을 받지 못했으면 다시 보내지 말고 getCheckout 으로 시작됐는지부터 본다.
+ */
+export async function cancelCheckout(
+  checkoutId: number,
+  refundAmount: number,
+  owner: number,
+  stepUpToken: string,
+): Promise<CheckoutProgress> {
+  const res = await apiClient.POST('/checkouts/{checkoutId}/cancellation', {
+    params: { path: { checkoutId }, header: { [STEP_UP_HEADER]: stepUpToken } },
+    body: { refundAmount },
+    fetch: authFetchAs(owner),
+  });
   const progress = parseProgress(unwrapResult(res));
   if (progress?.checkoutId !== checkoutId) throw new ApiError(res.response.status, res.data);
   return progress;

@@ -18,17 +18,22 @@ import {
   type Check,
 } from './read';
 
-export type TripStatus = Schemas['TripStatus'];
+/** UNKNOWN: 나중에 생긴 상태라 모른다. 확정됐다고도 취소됐다고도 하지 않는다 */
+export type TripStatus = Schemas['TripStatus'] | 'UNKNOWN';
 export type TripPhase = Schemas['TripPhase'];
 export type TripScheduleType = Schemas['TripScheduleType'];
 export type TripDay = Schemas['TripDay'];
 export type TripPlaces = Schemas['TripPlaces'];
-export type TripPaymentItem = Schemas['TripPaymentItem'];
+/** category: 나중에 생긴 종류면 null */
+export type TripPaymentItem = Filled<Schemas['TripPaymentItem'], 'category'>;
+export type TripCancellation = Schemas['TripCancellation'];
 
 /** 값이 없으면 null 인 칸. 키가 빠져 와도 null 로 읽는다 */
 type Filled<T, K extends keyof T> = Omit<T, K> & { [P in K]-?: NonNullable<T[P]> | null };
 
-export type TripSummary = Filled<Schemas['TripSummary'], 'destinationName'>;
+export type TripSummary = Omit<Filled<Schemas['TripSummary'], 'destinationName'>, 'status'> & {
+  status: TripStatus;
+};
 export type TripLeg = Filled<
   Schemas['TripFlightLeg'],
   'flightNo' | 'originName' | 'destinationName' | 'durationMinutes'
@@ -37,7 +42,9 @@ export type TripStay = Filled<
   Schemas['TripStay'],
   'roomType' | 'address' | 'latitude' | 'longitude' | 'bookingNo'
 >;
-export type TripPayment = Filled<Schemas['TripPayment'], 'paidAt'>;
+export type TripPayment = Omit<Filled<Schemas['TripPayment'], 'paidAt'>, 'items'> & {
+  items: TripPaymentItem[];
+};
 
 export interface TripFlight {
   airlineName: string;
@@ -53,6 +60,8 @@ export interface MyTrips {
   upcoming: TripSummary[];
   /** 지난 여행. 최근에 다녀온 순 */
   past: TripSummary[];
+  /** 취소한 여행. 날짜와 관계없이 최근에 취소한 순 */
+  cancelled: TripSummary[];
 }
 
 export interface TripDetail {
@@ -63,15 +72,19 @@ export interface TripDetail {
   schedule: TripDay[];
   places: TripPlaces;
   payment: TripPayment;
+  /** 지금 예약을 취소할 수 있다 */
+  cancellable: boolean;
+  /** 취소와 환불의 결과. 취소가 끝난 여행에만 있다 */
+  cancellation: TripCancellation | null;
 }
 
 /** 공항 현지 시각 "2026-11-10T09:05:00". 시간대가 붙어 있지 않다 */
 const isLocalTime: Check<string> = (v): v is string =>
   isText(v) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) && isCalendarDate(v.slice(0, 10));
 
-const isStatus = isOneOf<TripStatus>('CONFIRMED', 'UNDER_REVIEW');
+const isStatus = isOneOf<TripStatus>('CONFIRMED', 'UNDER_REVIEW', 'CANCELLING', 'CANCELLED');
 const isPhase = isOneOf<TripPhase>('UPCOMING', 'ONGOING', 'PAST');
-const isCategory = isOneOf<TripPaymentItem['category']>('FLIGHT', 'STAY', 'EXPERIENCE');
+const isCategory = isOneOf<Schemas['OfferCategory']>('FLIGHT', 'STAY', 'EXPERIENCE');
 const SCHEDULE: readonly unknown[] = [
   'OUTBOUND_FLIGHT',
   'CHECK_IN',
@@ -86,7 +99,7 @@ function readSummary(raw: unknown): TripSummary {
     tripId: need(v.tripId, isId),
     orderNo: need(v.orderNo, isText),
     title: need(v.title, isText),
-    status: need(v.status, isStatus),
+    status: isStatus(need(v.status, isText)) ? (v.status as TripStatus) : 'UNKNOWN',
     phase: need(v.phase, isPhase),
     daysUntilDeparture: need(v.daysUntilDeparture, isCount),
     destinationName: orNull(v.destinationName, isText),
@@ -163,7 +176,7 @@ function readPayment(raw: unknown): TripPayment {
     items: all(v.items, (item) => {
       const { category, title, amount } = record(item);
       return {
-        category: need(category, isCategory),
+        category: isCategory(category) ? category : null,
         title: need(title, isText),
         amount: need(amount, isCount),
       };
@@ -171,6 +184,15 @@ function readPayment(raw: unknown): TripPayment {
     cardCompany: need(v.cardCompany, isText),
     cardLast4: need(v.cardLast4, isText),
     paidAt: orNull(v.paidAt, isTime),
+  };
+}
+
+function readCancellation(raw: unknown): TripCancellation {
+  const v = record(raw);
+  return {
+    cancelledAt: need(v.cancelledAt, isTime),
+    refundedAmount: need(v.refundedAmount, isCount),
+    feeAmount: need(v.feeAmount, isCount),
   };
 }
 
@@ -188,6 +210,9 @@ function readDetail(raw: unknown): TripDetail {
       count: need(places.count, isCount),
     },
     payment: readPayment(v.payment),
+    // 취소할 수 있다고 분명히 답했을 때만 취소 버튼을 둔다
+    cancellable: v.cancellable === true,
+    cancellation: v.cancellation == null ? null : readCancellation(v.cancellation),
   };
 }
 
@@ -196,7 +221,11 @@ export async function listTrips(): Promise<MyTrips> {
   const res = await apiClient.GET('/trips');
   return readResult(res, (raw) => {
     const v = record(raw);
-    return { upcoming: all(v.upcoming, readSummary), past: all(v.past, readSummary) };
+    return {
+      upcoming: all(v.upcoming, readSummary),
+      past: all(v.past, readSummary),
+      cancelled: all(v.cancelled, readSummary),
+    };
   });
 }
 

@@ -3,6 +3,7 @@ import { skipToken, useQuery, useQueryClient, type QueryClient } from '@tanstack
 import { useCallback } from 'react';
 import { session } from '@/shared/auth/session';
 import {
+  getCancellationQuote,
   getCheckout,
   type CheckoutDraft,
   type CheckoutProgress,
@@ -13,13 +14,16 @@ import { queryKeys } from './keys';
 
 /** 결제 진행 화면이 상태를 다시 읽는 간격 */
 export const CHECKOUT_POLL_MS = 1500;
+/** 취소는 판매자가 답하지 않으면 몇 분 걸린다. 처음 몇 번만 자주 읽고 그 뒤로는 천천히 읽는다 */
+export const CANCEL_POLL_MS = 10_000;
+const CANCEL_QUICK_READS = 20;
 
 /** 받아 둔 초안을 버리지 않는 시간. 결제 진행 화면이 상품 이름을 여기서 읽는다 */
 const DRAFT_KEEP_MS = 30 * 60 * 1000;
 
 /** 아직 끝나지 않아 다시 읽어야 하는 상태인가 */
 export const checkoutRunning = (status: CheckoutStatus) =>
-  status === 'IN_PROGRESS' || status === 'COMPENSATING';
+  status === 'IN_PROGRESS' || status === 'COMPENSATING' || status === 'CANCELLING';
 
 /** 다시 물어도 같은 답이 오는 실패인가 (없거나 남의 주문 등). 연결 문제 · 5xx · 요청이 많은 경우는 다시 읽는다 */
 export const checkoutGone = (error: unknown) =>
@@ -29,26 +33,32 @@ export const checkoutGone = (error: unknown) =>
   error.status !== 408 &&
   error.status !== 429;
 
-/** 다음에 다시 읽을 간격. 끝난 주문을 확인했거나 다시 물어도 같은 실패면 멈춘다 */
+/** 다음에 다시 읽을 간격. 끝난 주문을 확인했거나 다시 물어도 같은 실패면 멈춘다. reads: 지금까지 읽은 횟수 */
 export function checkoutPollInterval(
   progress: CheckoutProgress | undefined,
   error: unknown,
+  reads = 0,
 ): number | false {
   if (checkoutGone(error)) return false;
+  if (progress?.status === 'CANCELLING' && reads > CANCEL_QUICK_READS) return CANCEL_POLL_MS;
   // 마지막 조회가 실패했으면 읽을 때까지 묻는다. 앞서 받아 둔 상태가 끝난 주문이어도 그사이 운영자 확인으로 바뀌었을 수 있다
   return error || !progress || checkoutRunning(progress.status) ? CHECKOUT_POLL_MS : false;
 }
 
+/** 주문이 끝나거나 취소되면 함께 바뀌는 것: 이번 달에 쓴 금액, 내 여행과 문서함 */
+const FOLLOWS = [queryKeys.myMandate, queryKeys.trips];
+
 /**
- * 주문이 끝난 것(완료 · 되돌림 · 운영자 확인)을 처음 보면 이번 달에 쓴 금액과 내 여행을 다시 읽게 한다.
- * 받아 둔 상태와 견주므로 새 상태를 캐시에 넣기 전에 부른다.
+ * 주문이 끝난 것(완료 · 되돌림 · 취소 · 운영자 확인)이나 취소가 시작된 것을 보면 그에 따라 바뀌는 것들을 다시 읽게 한다.
+ * 받아 둔 상태와 견주므로 새 상태를 캐시에 넣기 전에 부른다. 처음 읽은 상태면 바뀐 것인지 알 수 없어 낡았다고만 적어 둔다
+ * (화면들은 열릴 때 스스로 새로 읽는다).
  */
-function refreshWhenEnded(client: QueryClient, progress: CheckoutProgress) {
-  if (checkoutRunning(progress.status) || progress.status === 'DRAFT') return;
-  const known = client.getQueryData<CheckoutProgress>(queryKeys.checkout(progress.checkoutId));
-  if (known?.status === progress.status) return;
-  void client.invalidateQueries({ queryKey: queryKeys.myMandate });
-  void client.invalidateQueries({ queryKey: queryKeys.trips });
+function refreshOnChange(client: QueryClient, { checkoutId, status }: CheckoutProgress) {
+  if (status === 'DRAFT' || status === 'IN_PROGRESS' || status === 'COMPENSATING') return;
+  const known = client.getQueryData<CheckoutProgress>(queryKeys.checkout(checkoutId));
+  if (known?.status === status) return;
+  const refetchType = known ? 'active' : 'none';
+  for (const queryKey of FOLLOWS) void client.invalidateQueries({ queryKey, refetchType });
 }
 
 /**
@@ -61,7 +71,7 @@ export function useCheckout(checkoutId: number | null) {
     queryKey: queryKeys.checkout(checkoutId ?? 0),
     queryFn: async () => {
       const progress = await getCheckout(checkoutId!);
-      refreshWhenEnded(queryClient, progress);
+      refreshOnChange(queryClient, progress);
       return progress;
     },
     enabled: checkoutId !== null,
@@ -69,8 +79,52 @@ export function useCheckout(checkoutId: number | null) {
     staleTime: 0,
     // 다시 읽기가 재시도를 대신한다
     retry: false,
-    refetchInterval: (query) => checkoutPollInterval(query.state.data, query.state.error),
+    refetchInterval: ({ state }) =>
+      checkoutPollInterval(state.data, state.error, state.dataUpdateCount),
   });
+}
+
+/**
+ * 예약 취소 환불 견적. 창을 열어 둔 동안만 들고 있고 저절로 다시 묻지 않는다: 확인받던 금액이 바뀌면 다시 확인받아야 한다.
+ */
+export function useCancellationQuote(checkoutId: number, owner: number) {
+  return useQuery({
+    queryKey: queryKeys.cancellationQuote(owner, checkoutId),
+    queryFn: () => getCancellationQuote(checkoutId, owner),
+    staleTime: Infinity,
+    gcTime: 0,
+    // 판매자의 답을 기다리는 요청이라 오래 걸린다. 다시 묻는 것은 사용자가 정한다
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+/** 예약 취소를 요청한 뒤 받아 둔 값을 맞춘다 */
+export function useBookingUpdate(checkoutId: number) {
+  const client = useQueryClient();
+  return {
+    /** 취소가 시작됐다(CANCELLING). 받은 상태부터 이어서 읽는다. 그사이 다른 사람으로 바뀌었으면 넣지 않는다 */
+    started: useCallback(
+      async (owner: number, progress: CheckoutProgress) => {
+        const queryKey = queryKeys.checkout(checkoutId);
+        const mine = () => session.get()?.user.userId === owner;
+        if (!mine()) return false;
+        // 취소하기 전에 읽기 시작한 옛 상태(완료)가 나중에 돌아와 덮으면 다시 읽기가 멈춘다
+        await client.cancelQueries({ queryKey });
+        if (!mine()) return false;
+        client.setQueryData(queryKey, progress);
+        void client.invalidateQueries({ queryKey: queryKeys.trips });
+        return true;
+      },
+      [client, checkoutId],
+    ),
+    /** 취소가 시작됐는지 모르거나 이미 취소됐다고 한다. 주문과 내 여행을 다시 읽어 화면을 맞춘다 */
+    reload: useCallback(() => {
+      void client.invalidateQueries({ queryKey: queryKeys.checkout(checkoutId) });
+      void client.invalidateQueries({ queryKey: queryKeys.trips });
+    }, [client, checkoutId]),
+  };
 }
 
 /** 이 탭에서 만든 초안. 없으면(새로고침 등) null */
@@ -101,7 +155,7 @@ export function useKeepCheckout() {
     progress: useCallback(
       (owner: number | undefined, progress: CheckoutProgress) => {
         if (!mine(owner)) return false;
-        refreshWhenEnded(queryClient, progress);
+        refreshOnChange(queryClient, progress);
         queryClient.setQueryData(queryKeys.checkout(progress.checkoutId), progress);
         return true;
       },

@@ -494,11 +494,35 @@ export interface paths {
         };
         /**
          * 주문 진행 상태
-         * @description 결제 진행 화면이 승인 뒤 1~2초 간격으로 다시 읽는다. IN_PROGRESS · COMPENSATING 이면 진행 중, COMPLETED 면 예약 완료, COMPENSATED 면 실패해 모두 되돌렸고(failureCode 에 원인), NEEDS_MANUAL_REVIEW 면 자동으로 마무리하지 못해 운영자가 확인한다. COMPLETED 뒤에도 결제가 결제사에서 취소되면 NEEDS_MANUAL_REVIEW(failureCode CHECKOUT409_6)로 바뀔 수 있다. 상품 이름과 판매자 이름은 오지 않는다(초안의 items 에만 있다).
+         * @description 결제 진행 화면이 승인 뒤 1~2초 간격으로 다시 읽는다. IN_PROGRESS · COMPENSATING · CANCELLING 이면 진행 중, COMPLETED 면 예약 완료, COMPENSATED 면 실패해 모두 되돌렸고(failureCode 에 원인), NEEDS_MANUAL_REVIEW 면 자동으로 마무리하지 못해 운영자가 확인한다. COMPLETED 뒤에도 결제가 결제사에서 취소되면 NEEDS_MANUAL_REVIEW(failureCode CHECKOUT409_6)로 바뀔 수 있다. 예약을 취소하면 CANCELLING 을 거쳐 CANCELLED 가 된다. 판매자가 거절하면 COMPLETED 로 돌아오고 cancellation.errorCode 에 까닭이 있다. 취소를 끝내지 못하면 NEEDS_MANUAL_REVIEW(failureCode CHECKOUT500_3)다. 상품 이름과 판매자 이름은 오지 않는다(초안의 items 에만 있다).
          */
         get: operations["getCheckout"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/checkouts/{checkoutId}/cancellation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 예약 취소 환불 견적
+         * @description 지금 취소하면 돌려받을 금액을 판매자에게 물어 준다. 아무것도 바뀌지 않는다. 항공과 숙소를 함께 취소하며, 출발 전날(한국 날짜)까지 할 수 있다.
+         */
+        get: operations["getCheckoutCancellation"];
+        put?: never;
+        /**
+         * 예약 취소 · 환불 시작
+         * @description 재확인 토큰(action BOOKING_CANCEL, targetId = checkoutId)이 언제나 필요하다. 응답은 CANCELLING 상태의 주문이고 취소는 서버 뒤에서 이어진다. 지금 돌려받을 금액이 refundAmount 보다 적으면 취소하지 않고 CHECKOUT409_8 이다(재확인 토큰은 쓰지 않은 상태다).
+         */
+        post: operations["cancelCheckout"];
         delete?: never;
         options?: never;
         head?: never;
@@ -514,7 +538,7 @@ export interface paths {
         };
         /**
          * 내 여행 목록
-         * @description 예약이 끝난(주문이 COMPLETED 인) 여행을 다가오는 여행(여행 중 포함, 출발이 빠른 순)과 지난 여행(최근 순)으로 나눠 준다. 없으면 빈 배열이다. 완료된 뒤 결제가 결제사에서 취소된 주문은 status = UNDER_REVIEW 로 남는다. phase 와 daysUntilDeparture 는 한국 날짜로 센다.
+         * @description 예약이 끝난 여행을 다가오는 여행(여행 중 포함, 출발이 빠른 순)과 지난 여행(최근 순)으로 나눠 준다. 취소한 여행은 날짜와 관계없이 cancelled 에 최근에 취소한 순으로 준다. 취소하는 중(CANCELLING)인 여행은 아직 upcoming 에 있다. 없으면 빈 배열이다. 완료된 뒤 결제가 결제사에서 취소된 주문은 status = UNDER_REVIEW 로 남는다. phase 와 daysUntilDeparture 는 한국 날짜로 센다.
          */
         get: operations["listTrips"];
         put?: never;
@@ -554,7 +578,7 @@ export interface paths {
         };
         /**
          * 여행 문서함(문서 목록 · 메일 상태)
-         * @description 결제 영수증(RECEIPT) · 항공 예약 확정서(FLIGHT) · 숙소 예약 확정서(STAY). 예약이 확정되면 세 문서를 붙인 메일 한 통을 가입 이메일로 보낸다. mail 은 가장 최근에 요청한 메일이고 보낸 적이 없으면 null 이다. 확인 중인 예약(UNDER_REVIEW)이면 documents 가 빈 목록이다.
+         * @description 결제 영수증(RECEIPT) · 항공 예약 확정서(FLIGHT) · 숙소 예약 확정서(STAY). 예약이 확정되면 세 문서를 붙인 메일 한 통을 가입 이메일로 보낸다. mail 은 가장 최근에 요청한 메일이고 보낸 적이 없으면 null 이다. 확인 중(UNDER_REVIEW)이거나 취소하는 중(CANCELLING)이면 documents 가 빈 목록이다. 취소한 여행(CANCELLED)이면 환불 내역이 적힌 영수증만 있고, 취소 메일 한 통을 보낸다.
          */
         get: operations["listTripDocuments"];
         put?: never;
@@ -1003,10 +1027,10 @@ export interface components {
             };
         };
         /**
-         * @description 재확인이 보호하는 동작. USER_WITHDRAW(회원 탈퇴) · PAYMENT_METHOD_REGISTER(결제수단 등록) · PAYMENT_METHOD_DELETE(결제수단 삭제) · PASSKEY_REGISTER(패스키 추가) · PASSKEY_DELETE(패스키 삭제) · CHECKOUT_APPROVE(주문 승인)
+         * @description 재확인이 보호하는 동작. USER_WITHDRAW(회원 탈퇴) · PAYMENT_METHOD_REGISTER(결제수단 등록) · PAYMENT_METHOD_DELETE(결제수단 삭제) · PASSKEY_REGISTER(패스키 추가) · PASSKEY_DELETE(패스키 삭제) · CHECKOUT_APPROVE(주문 승인) · BOOKING_CANCEL(예약 취소)
          * @enum {string}
          */
-        StepUpAction: "USER_WITHDRAW" | "PAYMENT_METHOD_REGISTER" | "PAYMENT_METHOD_DELETE" | "PASSKEY_REGISTER" | "PASSKEY_DELETE" | "CHECKOUT_APPROVE";
+        StepUpAction: "USER_WITHDRAW" | "PAYMENT_METHOD_REGISTER" | "PAYMENT_METHOD_DELETE" | "PASSKEY_REGISTER" | "PASSKEY_DELETE" | "CHECKOUT_APPROVE" | "BOOKING_CANCEL";
         StepUpOptionsBody: {
             action: components["schemas"]["StepUpAction"];
             /**
@@ -1603,10 +1627,10 @@ export interface components {
             travelers: components["schemas"]["CheckoutDraftTraveler"][];
         };
         /**
-         * @description IN_PROGRESS · COMPENSATING 이면 진행 중이라 다시 읽는다
+         * @description IN_PROGRESS · COMPENSATING · CANCELLING 이면 진행 중이라 다시 읽는다
          * @enum {string}
          */
-        CheckoutStatus: "DRAFT" | "IN_PROGRESS" | "COMPENSATING" | "COMPLETED" | "COMPENSATED" | "NEEDS_MANUAL_REVIEW";
+        CheckoutStatus: "DRAFT" | "IN_PROGRESS" | "COMPENSATING" | "CANCELLING" | "COMPLETED" | "COMPENSATED" | "CANCELLED" | "NEEDS_MANUAL_REVIEW";
         /**
          * @description HOLD(자리 · 객실 확보) · COLLECT(내 카드 결제) · PAY(판매자에게 결제) · CONFIRM(예약 확정)
          * @enum {string}
@@ -1642,6 +1666,83 @@ export interface components {
             approvedAt?: string | null;
             /** Format: date-time */
             finishedAt?: string | null;
+            /** @description 마지막 예약 취소 요청. 취소를 요청한 적이 없으면 null */
+            cancellation?: components["schemas"]["CheckoutCancellation"] | null;
+        };
+        /** @description 예약 취소 요청의 진행과 결과 */
+        CheckoutCancellation: {
+            /** Format: date-time */
+            requestedAt: string;
+            /**
+             * Format: int64
+             * @description 요청할 때 확인한 환불 금액
+             */
+            agreedRefundAmount: number;
+            /**
+             * Format: int64
+             * @description 실제로 돌려준 금액. 아직이면 null
+             */
+            refundedAmount?: number | null;
+            /**
+             * Format: date-time
+             * @description 취소가 끝난 시각. CANCELLED 가 아니면 null
+             */
+            cancelledAt?: string | null;
+            /** @description 취소하지 못한 까닭. status 가 COMPLETED 면 판매자가 거절해 예약이 그대로 남은 것이고, NEEDS_MANUAL_REVIEW 면 운영자가 확인한다 */
+            errorCode?: string | null;
+        };
+        /** @description 지금 취소하면 돌려받을 금액 */
+        CheckoutCancellationQuote: {
+            /** Format: int64 */
+            checkoutId: number;
+            /**
+             * Format: int64
+             * @description 결제한 금액
+             */
+            totalAmount: number;
+            /**
+             * Format: int64
+             * @description 돌려받을 금액. 취소를 요청할 때 그대로 보낸다
+             */
+            refundAmount: number;
+            /**
+             * Format: int64
+             * @description 판매자 취소 수수료 합계
+             */
+            feeAmount: number;
+            /** @example KRW */
+            currency: string;
+            items: components["schemas"]["CheckoutCancellationItem"][];
+        };
+        /** @description 항목별 환불 예상 */
+        CheckoutCancellationItem: {
+            category: components["schemas"]["OfferCategory"];
+            title: string;
+            /**
+             * Format: int64
+             * @description 결제한 금액
+             */
+            amount: number;
+            /** Format: int64 */
+            refundAmount: number;
+            /**
+             * Format: int64
+             * @description 판매자 취소 수수료
+             */
+            feeAmount: number;
+        };
+        CancelCheckoutBody: {
+            /**
+             * Format: int64
+             * @description 견적에서 본 환불 금액 그대로
+             */
+            refundAmount: number;
+        };
+        ApiResponseCheckoutCancellationQuote: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["CheckoutCancellationQuote"];
         };
         ApiResponseCheckoutDraft: {
             isSuccess?: boolean;
@@ -1661,10 +1762,10 @@ export interface components {
          */
         TripPhase: "UPCOMING" | "ONGOING" | "PAST";
         /**
-         * @description 예약 상태. UNDER_REVIEW 는 예약은 남아 있지만 결제가 결제사에서 취소돼 운영자가 확인 중
+         * @description 예약 상태. UNDER_REVIEW 는 결제가 결제사에서 취소됐거나 예약 취소를 끝내지 못해 운영자가 확인 중 · CANCELLING 은 취소하는 중 · CANCELLED 는 취소와 환불이 끝났다
          * @enum {string}
          */
-        TripStatus: "CONFIRMED" | "UNDER_REVIEW";
+        TripStatus: "CONFIRMED" | "UNDER_REVIEW" | "CANCELLING" | "CANCELLED";
         /**
          * @description 일정 한 줄의 종류
          * @enum {string}
@@ -1674,6 +1775,8 @@ export interface components {
         MyTrips: {
             upcoming: components["schemas"]["TripSummary"][];
             past: components["schemas"]["TripSummary"][];
+            /** @description 취소한 여행. 날짜와 관계없이 최근에 취소한 순 */
+            cancelled: components["schemas"]["TripSummary"][];
         };
         /** @description 여행 한 건 요약 */
         TripSummary: {
@@ -1837,6 +1940,25 @@ export interface components {
             schedule: components["schemas"]["TripDay"][];
             places: components["schemas"]["TripPlaces"];
             payment: components["schemas"]["TripPayment"];
+            /** @description 지금 예약을 취소할 수 있는가. 확정된 예약이고 출발 전날(한국 날짜)까지다 */
+            cancellable: boolean;
+            /** @description 취소와 환불의 결과. 취소가 끝난 여행에만 있다 */
+            cancellation?: components["schemas"]["TripCancellation"] | null;
+        };
+        /** @description 끝난 취소 */
+        TripCancellation: {
+            /** Format: date-time */
+            cancelledAt: string;
+            /**
+             * Format: int64
+             * @description 돌려준 금액. 0원일 수 있다
+             */
+            refundedAmount: number;
+            /**
+             * Format: int64
+             * @description 판매자 취소 수수료
+             */
+            feeAmount: number;
         };
         ApiResponseMyTrips: {
             isSuccess?: boolean;
@@ -1884,7 +2006,7 @@ export interface components {
         };
         /** @description 여행 문서함 */
         TripDocuments: {
-            /** @description 받을 수 있는 문서. 확인 중인 예약이면 빈 목록 */
+            /** @description 받을 수 있는 문서. 확인 중이거나 취소하는 중이면 빈 목록이고, 취소한 여행이면 영수증만 */
             documents: components["schemas"]["TripDocument"][];
             /** @description 가장 최근에 요청한 메일. 보낸 적이 없으면 null */
             mail?: components["schemas"]["TripMail"] | null;
@@ -3751,6 +3873,75 @@ export interface operations {
             };
         };
     };
+    getCheckoutCancellation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                checkoutId: components["parameters"]["CheckoutId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 환불 견적 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCheckoutCancellationQuote"];
+                };
+            };
+            /** @description CHECKOUT404_1(없거나 남의 주문) · CHECKOUT409_1(완료된 주문이 아니다. 이미 취소하는 중이거나 취소됐다) · CHECKOUT409_7(출발일이 됐다) · CHECKOUT503_2(지금 결제사 설정으로 환불할 수 없다) · MERCHANT422_1 · MERCHANT502_1 · MERCHANT504_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelCheckout: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId} · POST /checkouts/{checkoutId}/approve)도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
+                "X-Step-Up-Token": components["parameters"]["StepUpToken"];
+            };
+            path: {
+                checkoutId: components["parameters"]["CheckoutId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelCheckoutBody"];
+            };
+        };
+        responses: {
+            /** @description 취소를 시작했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCheckoutProgress"];
+                };
+            };
+            /** @description 견적과 같은 코드 · CHECKOUT409_8(돌려받을 금액이 견적보다 줄었다) · PASSKEY403_1(등록된 패스키가 없다) · PASSKEY403_2 · PASSKEY403_3 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     listTrips: {
         parameters: {
             query?: never;
@@ -3864,7 +4055,7 @@ export interface operations {
                     "application/pdf": string;
                 };
             };
-            /** @description TRIP404_1 · DOCUMENT409_1(확인 중인 예약) · 401 */
+            /** @description TRIP404_1 · DOCUMENT409_1(확인 중인 예약) · DOCUMENT409_2(취소하는 중) · DOCUMENT409_3(취소한 여행의 확정서) · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3895,7 +4086,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponseTripMail"];
                 };
             };
-            /** @description TRIP404_1 · DOCUMENT409_1(확인 중인 예약) · DOCUMENT429_1(24시간에 5번) · 401 */
+            /** @description TRIP404_1 · DOCUMENT409_1(확인 중인 예약) · DOCUMENT409_2(취소하는 중) · DOCUMENT429_1(24시간에 5번) · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;
