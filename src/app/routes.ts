@@ -19,6 +19,11 @@ export const routes = {
   passkeys: '/account/passkeys',
   // 탑승객 · 투숙객(여행자) 관리 (로그인해야 볼 수 있다)
   travelers: '/account/travelers',
+  // 약관 · 개인정보 처리방침 (로그인 없이 열린다)
+  terms: '/terms',
+  privacy: '/privacy',
+  paymentTerms: '/terms/payment',
+  marketingTerms: '/terms/marketing',
   styleguide: '/styleguide',
   // 토스 결제창이 돌아오는 주소 (toss.ts 의 successUrl · failUrl)
   paymentSuccess: '/payments/success',
