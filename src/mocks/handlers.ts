@@ -41,6 +41,15 @@ import {
   validityOf,
   type MandateErrorCode,
 } from './fixtures/mandate';
+import {
+  canResend,
+  DOCUMENT_ERRORS,
+  documentsOf,
+  fileNameOf,
+  isDocumentType,
+  mailOf,
+  pdfOf,
+} from './fixtures/documents';
 import { selectionError, type MockSelection } from './fixtures/offers';
 import {
   CHALLENGE_TTL_S,
@@ -79,7 +88,7 @@ import {
   travelerView,
   type TravelerErrorCode,
 } from './fixtures/travelers';
-import { myTripsOf, tripDetailOf, tripOf } from './fixtures/trips';
+import { myTripsOf, tripDetailOf, tripOf, tripSummaryOf } from './fixtures/trips';
 import {
   combinationOf,
   offersOf,
@@ -314,6 +323,22 @@ const PLACE_REQUEST_MAX = 300;
 
 /** 장소 추천을 새로 만드는 데 걸리는 시간. 실제로는 10~30초, 목은 화면에서 기다리는 모습이 보일 만큼만 */
 const PLACES_MS = import.meta.env.MODE === 'test' ? 200 : 2500;
+
+/** 여행 문서 에러 응답 (백엔드 DocumentErrorCode 와 같은 상태 · 문구) */
+function documentFailure(code: keyof typeof DOCUMENT_ERRORS): Response {
+  const [status, message] = DOCUMENT_ERRORS[code];
+  return json(failure(code, message), status);
+}
+
+/** 주소의 여행(예약이 끝난 내 주문). 없거나 남의 여행이면 TRIP404_1 */
+function ownTrip(request: Request, tripId: unknown) {
+  const user = signedInUser(request);
+  if (user instanceof Response) return user;
+  const order = mockDb.findCheckout(Number(tripId));
+  const trip = order?.userId === user.userId ? tripSummaryOf(order, Date.now()) : null;
+  if (!order || !trip) return json(failure('TRIP404_1', '여행을 찾을 수 없습니다.'), 404);
+  return { order, trip };
+}
 
 /** 이 검색의 장소 시나리오. 주소의 mockScenario 가 먼저, 없으면 검색을 시작할 때의 시나리오 */
 function placeScenarioOf(request: Request, search: MockSearch) {
@@ -941,6 +966,52 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       const places = order && mockDb.findPlaces(order.searchId, order.versionNo)?.recommendation;
       const trip = order?.userId === user.userId ? tripDetailOf(order, Date.now(), places) : null;
       return trip ? json(ok(trip)) : json(failure('TRIP404_1', '여행을 찾을 수 없습니다.'), 404);
+    }),
+
+    // ── 여행 문서함 · 예약 확정 메일 (백엔드 DocumentService) ──
+    http.get(api('/trips/:tripId/documents'), async ({ request, params }) => {
+      await delay();
+      const found = ownTrip(request, params.tripId);
+      if (found instanceof Response) return found;
+      const scenario = new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM);
+      return json(ok(documentsOf(found.trip, mailOf(found.order, Date.now(), scenario))));
+    }),
+
+    http.get(api('/trips/:tripId/documents/pdf'), async ({ request, params }) => {
+      await delay();
+      const type = new URL(request.url).searchParams.get('type');
+      if (type !== null && !isDocumentType(type)) {
+        return json(failure('COMMON400', '잘못된 요청입니다.'), 400);
+      }
+      const found = ownTrip(request, params.tripId);
+      if (found instanceof Response) return found;
+      const { trip } = found;
+      if (trip.status === 'UNDER_REVIEW') return documentFailure('DOCUMENT409_1');
+      return new HttpResponse(pdfOf(`Trupass mock ${type ?? 'ALL'} ${trip.orderNo}`), {
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="${fileNameOf(trip.orderNo, type)}"`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    }),
+
+    http.post(api('/trips/:tripId/documents/mail'), async ({ request, params }) => {
+      await delay();
+      const found = ownTrip(request, params.tripId);
+      if (found instanceof Response) return found;
+      const { order, trip } = found;
+      if (trip.status === 'UNDER_REVIEW') return documentFailure('DOCUMENT409_1');
+      const now = Date.now();
+      const scenario = new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM);
+      const last = mailOf(order, now, scenario);
+      // 이미 보내는 중이면 새로 넣지 않고, 횟수도 세지 않는다
+      if (last?.status === 'PENDING') return json(ok(last));
+      if (!canResend(order, now)) return documentFailure('DOCUMENT429_1');
+      const saved = mockDb.updateCheckout(order.checkoutId, {
+        mailResentAt: [...(order.mailResentAt ?? []), now],
+      })!;
+      return json(ok(mailOf(saved, now, scenario)));
     }),
 
     // ── 검색 (계약: 팀 Notion "엔드포인트" DB, B1 · B2). 진행 상태는 시작한 뒤 흐른 시간으로 정한다 ──
