@@ -123,6 +123,15 @@ describe('목 알림', () => {
     expect(again.items.map((n) => n.read)).toEqual([false, true, true, true]);
   });
 
+  it('읽은 번호는 양의 정수만 받는다', async () => {
+    const { userId } = signInMock();
+    order(userId);
+    for (const upTo of [0, -1, 1.5]) {
+      await expect(markRead(userId, upTo)).rejects.toMatchObject({ code: 'COMMON400_1' });
+    }
+    expect(await getUnreadCount(userId)).toBe(1);
+  });
+
   it('남의 알림은 보이지 않고, 읽었다는 요청도 남의 것을 바꾸지 않는다', async () => {
     const { userId } = signInMock();
     order(userId);

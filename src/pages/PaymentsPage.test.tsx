@@ -227,6 +227,26 @@ describe('결제 내역', () => {
     expect(await screen.findByText('아직 결제한 내역이 없습니다.')).toBeInTheDocument();
   });
 
+  it('빈 내역을 받아 둔 뒤 다시 읽지 못하면, 결제한 적이 없다고 하지 않고 다시 시도하게 한다', async () => {
+    signInMock();
+    const router = open();
+    expect(await screen.findByText('아직 결제한 내역이 없습니다.')).toBeInTheDocument();
+    await act(() => router.navigate(routes.search));
+    server.use(
+      http.get('*/payments', () =>
+        HttpResponse.json(failure('COMMON500', '오류'), { status: 500 }),
+      ),
+    );
+    await act(() => router.navigate(routes.payments));
+    expect(
+      await screen.findByText('결제 내역을 불러오지 못했습니다.', {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/결제한 내역이 없습니다/)).toBeNull();
+    serve(() => ({ items: [row(3)], nextBefore: null }));
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByText('도쿄 3번 여행')).toBeInTheDocument();
+  });
+
   it('다른 탭에서 계정이 바뀌면 앞 사람의 내역을 지우고 새 사람의 토큰으로 다시 묻는다', async () => {
     signInMock();
     const tokens = new Set<string | null>();

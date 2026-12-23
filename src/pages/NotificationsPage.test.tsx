@@ -166,6 +166,56 @@ describe('알림', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('먼저 보낸 읽음의 답이 늦게 와도, 그사이 새로 온 알림의 수를 지우지 않는다', async () => {
+    signInMock();
+    serve([item(3, { read: false })]);
+    const answers: ((unread: number) => void)[] = [];
+    server.use(
+      http.get('*/notifications', ({ request }) => {
+        const more = new URL(request.url).searchParams.has('before');
+        const items = more ? [item(2)] : [item(3, { read: false })];
+        return HttpResponse.json(ok({ items, unreadCount: 1, nextBefore: more ? null : 3 }));
+      }),
+      http.post('*/notifications/read', async () => {
+        const unreadCount = await new Promise<number>((resolve) => answers.push(resolve));
+        return HttpResponse.json(ok({ unreadCount }));
+      }),
+    );
+    open();
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await userEvent.click((await list()).getByRole('button', { name: /더 보기/ }));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    // 두 번째 읽음을 보낸 뒤 새 알림이 두 건 왔다
+    answers[1]!(2);
+    expect(await bell('알림, 읽지 않은 알림 2건')).toBeInTheDocument();
+    answers[0]!(0);
+    await act(() => new Promise((r) => setTimeout(r, 100)));
+    expect(await bell('알림, 읽지 않은 알림 2건')).toBeInTheDocument();
+  });
+
+  it('빈 목록을 받아 둔 뒤 다시 읽지 못하면, 받은 알림이 없다고 하지 않고 다시 시도하게 한다', async () => {
+    signInMock();
+    const state = serve([]);
+    const router = open();
+    expect(await screen.findByText('아직 받은 알림이 없습니다.')).toBeInTheDocument();
+    await act(() => router.navigate(routes.trips));
+    let down = true;
+    server.use(
+      http.get('*/notifications', () =>
+        down ? HttpResponse.json(failure('COMMON500', '오류'), { status: 500 }) : undefined,
+      ),
+    );
+    await act(() => router.navigate(routes.notifications));
+    expect(
+      await screen.findByText('알림을 불러오지 못했습니다.', {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/받은 알림이 없습니다/)).toBeNull();
+    down = false;
+    state.items = [item(1)];
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect((await list()).getAllByRole('listitem')).toHaveLength(1);
+  });
+
   it('화면을 옮길 때마다 읽지 않은 수를 다시 묻는다', async () => {
     signInMock();
     const state = serve([]);
