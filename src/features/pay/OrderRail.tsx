@@ -44,6 +44,11 @@ function Confirmed({ draft }: { draft: CheckoutDraft }) {
           검색할 때와 금액이 달라졌습니다. 바뀐 금액을 확인한 뒤 승인해 주세요.
         </Note>
       )}
+      {draft.travelers.some((t) => t.passportExpiresSoon) && (
+        <Note tone="y" icon="warning--alt">
+          여권 만료일이 가까운 여행자가 있습니다. 목적지의 입국 조건을 확인해 주세요.
+        </Note>
+      )}
       <div>
         {draft.items.map((item, i) => {
           const changed = item.amount !== item.searchedAmount;
