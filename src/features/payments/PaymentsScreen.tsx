@@ -76,7 +76,9 @@ export function PaymentsScreen({ owner }: { owner: number }) {
   const list = usePayments(owner);
   const { data, isError, isFetching } = list;
   const retry = () => void list.refetch();
-  if (!data) {
+  const rows = data?.pages.flatMap((page) => page.items) ?? [];
+  // 앞서 받은 것이 빈 목록뿐인데 다시 읽지 못했으면, 결제한 적이 없다고 하지 않고 읽지 못했다고 한다
+  if (!data || (isError && rows.length === 0)) {
     return (
       <section className="pnl">
         <div className="pnl-b g12">
@@ -89,7 +91,6 @@ export function PaymentsScreen({ owner }: { owner: number }) {
       </section>
     );
   }
-  const rows = data.pages.flatMap((page) => page.items);
   if (rows.length === 0) {
     return (
       <section className="pnl">

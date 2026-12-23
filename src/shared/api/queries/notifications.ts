@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { session } from '@/shared/auth/session';
 import { getUnreadCount, listNotifications, markRead } from '../notifications';
@@ -28,13 +28,17 @@ export const useUnreadCount = (owner: number) =>
 /** 알림을 읽은 것으로 하고 종의 수를 맞춘다. 받아 둔 목록은 그대로 둔다: 보고 있는 동안 어느 것이 새 알림인지 남긴다 */
 export function useMarkRead() {
   const client = useQueryClient();
+  const sent = useRef(0);
   return useCallback(
     async (owner: number, upTo: number) => {
+      const turn = (sent.current += 1);
       const unread = await markRead(owner, upTo);
       const queryKey = queryKeys.unreadCount(owner);
       // 읽기 전에 물은 옛 수가 나중에 돌아와 덮지 않게 한다
       await client.cancelQueries({ queryKey });
-      if (session.get()?.user.userId === owner) client.setQueryData(queryKey, unread);
+      // 읽음을 이어서 보냈으면 마지막 답만 쓴다. 먼저 보낸 답이 늦게 와서 그 뒤에 온 알림을 지우지 않게 한다
+      if (turn !== sent.current || session.get()?.user.userId !== owner) return;
+      client.setQueryData(queryKey, unread);
     },
     [client],
   );

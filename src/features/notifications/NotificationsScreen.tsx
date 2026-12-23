@@ -60,7 +60,9 @@ export function NotificationsScreen({ owner }: { owner: number }) {
   }, [unread, upTo, dataUpdatedAt, owner, markRead]);
 
   const retry = () => void list.refetch();
-  if (!data) {
+  const items = data?.pages.flatMap((page) => page.items) ?? [];
+  // 앞서 받은 것이 빈 목록뿐인데 다시 읽지 못했으면, 받은 알림이 없다고 하지 않고 읽지 못했다고 한다
+  if (!data || (isError && items.length === 0)) {
     return (
       <section className="pnl">
         <div className="pnl-b g12">
@@ -73,7 +75,6 @@ export function NotificationsScreen({ owner }: { owner: number }) {
       </section>
     );
   }
-  const items = data.pages.flatMap((page) => page.items);
   return (
     <>
       {isError && !list.isFetchNextPageError && (
