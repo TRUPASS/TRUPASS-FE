@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser';
 import { AppFooter } from '@/app/layout/AppFooter';
 import { AppHeader } from '@/app/layout/AppHeader';
@@ -10,6 +10,7 @@ import {
   UNSUPPORTED_MESSAGE,
   passkeyFailureMessage,
 } from '@/features/passkey/messages';
+import { PasskeyReset } from '@/features/passkey/PasskeyReset';
 import {
   PasskeyRegisterError,
   completeRegistration,
@@ -19,6 +20,7 @@ import { logout } from '@/shared/api/auth';
 import { ApiError } from '@/shared/api/client';
 import { deletePasskey, type Passkey } from '@/shared/api/passkey';
 import { usePasskeys, useRefreshPasskeys } from '@/shared/api/queries/passkeys';
+import { useSignedInUser } from '@/shared/auth/member';
 import { authMode } from '@/shared/auth/mode';
 import { StepUpError, withStepUp } from '@/shared/auth/stepUp';
 import { cx } from '@/shared/lib/cx';
@@ -125,6 +127,7 @@ function PasskeyRow({
  * - 추가: [패스키 추가]로 기존 패스키로 본인을 확인한 뒤, [새 패스키 만들기]로 만든다.
  *   한 번의 클릭에는 패스키 창을 하나만 띄운다 (Safari 는 두 번째 창을 막는다).
  * - 삭제: 한 번 더 묻고, 패스키로 본인을 확인한 뒤 지운다.
+ * - 초기화: 등록한 패스키를 모두 잃었을 때 쓴다 (PasskeyReset). 끝내면 첫 패스키 등록으로 잇는다.
  */
 export function PasskeysPage() {
   const supported = isPasskeySupported();
@@ -132,8 +135,9 @@ export function PasskeysPage() {
   const signedIn = authMode !== 'off';
   const query = usePasskeys({ enabled: signedIn });
   const refresh = useRefreshPasskeys();
+  const owner = useSignedInUser()?.userId;
 
-  const [busy, setBusy] = useState<'register' | 'delete' | 'relogin' | null>(null);
+  const [busy, setBusy] = useState<'register' | 'delete' | 'reset' | 'relogin' | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [relogin, setRelogin] = useState(false);
   /** 본인 확인을 마치고 받은 생성 옵션 (추가 등록의 둘째 단계를 기다린다) */
@@ -141,12 +145,21 @@ export function PasskeysPage() {
   /** [삭제]를 눌러 한 번 더 묻는 패스키 */
   const [asking, setAsking] = useState<number | null>(null);
 
+  /** 초기화를 막 끝냈다. 이어서 할 [패스키 등록]으로 초점을 옮긴다 */
+  const [resetDone, setResetDone] = useState(false);
+  const registerButton = useRef<HTMLButtonElement>(null);
+
   const passkeys = signedIn ? (query.data ?? []) : [];
   const loading = signedIn && query.isPending;
   // 받아 둔 목록이 있으면 다시 불러오다 실패해도 그 목록을 그대로 보여 준다
   const loadFailed = signedIn && query.isError && query.data === undefined;
   const full = passkeys.length >= PASSKEY_LIMIT;
   const blocked = !supported || !signedIn || busy !== null;
+
+  const empty = !loading && !loadFailed && passkeys.length === 0;
+  useEffect(() => {
+    if (resetDone && empty) registerButton.current?.focus();
+  }, [resetDone, empty]);
 
   /** 실패를 화면에 알린다. 돌려준 값은 실패한 이유(있으면)다 */
   const report = (error: unknown) => {
@@ -199,6 +212,8 @@ export function PasskeysPage() {
       report(error);
     } finally {
       setBusy(null);
+      // 패스키로 인증했으면 서버가 진행 중이던 초기화 요청을 취소한다. 마지막 사용 시각도 바뀐다
+      void refresh();
     }
   };
 
@@ -233,6 +248,8 @@ export function PasskeysPage() {
     } catch (error) {
       setAsking(null);
       report(error);
+      // 지우지 못했어도 본인 확인까지 했으면 초기화 요청이 취소됐을 수 있다
+      void refresh();
     } finally {
       setBusy(null);
     }
@@ -328,11 +345,12 @@ export function PasskeysPage() {
               </div>
             )}
 
-            {!loading && !loadFailed && passkeys.length === 0 && (
+            {empty && (
               <div className="pnl-b">
                 <p className="t-md">등록된 패스키가 없습니다</p>
                 <div className="row">
                   <Button
+                    ref={registerButton}
                     kind="pri"
                     icon="add"
                     disabled={blocked}
@@ -393,6 +411,33 @@ export function PasskeysPage() {
                 </div>
               ))}
           </section>
+
+          {owner !== undefined && (
+            <PasskeyReset
+              // 계정이 바뀌면 앞 사람의 안내와 체크가 남지 않게 새로 시작한다
+              key={owner}
+              owner={owner}
+              hasPasskeys={passkeys.length > 0}
+              disabled={busy !== null && busy !== 'reset'}
+              onBusy={(on) => {
+                setBusy(on ? 'reset' : null);
+                if (!on) return;
+                setNotice(null);
+                setRelogin(false);
+                setResetDone(false);
+              }}
+              onRelogin={() => void signInAgain()}
+              onDone={() => {
+                setPrepared(null);
+                setAsking(null);
+                setResetDone(true);
+                setNotice({
+                  tone: 'ok',
+                  text: '패스키를 초기화했습니다. 등록했던 패스키와 카드가 지워지고 결제 권한이 폐기됐습니다. 새 패스키를 등록해 주세요.',
+                });
+              }}
+            />
+          )}
 
           <Note>직접 등록하지 않은 패스키가 보이면 바로 삭제해 주세요.</Note>
         </div>
