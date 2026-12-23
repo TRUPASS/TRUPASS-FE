@@ -224,7 +224,8 @@ export async function listTrips(): Promise<MyTrips> {
     return {
       upcoming: all(v.upcoming, readSummary),
       past: all(v.past, readSummary),
-      cancelled: all(v.cancelled, readSummary),
+      // 예약 취소가 생기기 전의 서버는 이 칸을 주지 않는다. 그때는 취소한 여행도 없다
+      cancelled: v.cancelled === undefined ? [] : all(v.cancelled, readSummary),
     };
   });
 }

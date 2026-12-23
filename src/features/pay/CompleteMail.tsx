@@ -20,7 +20,7 @@ function MailState({
 }) {
   const email = useSignedInUser()?.email ?? '';
   const pdf = usePdf(trip.tripId, null, allDocsName(trip.orderNo));
-  const action = useResendMail(trip.tripId, mail);
+  const action = useResendMail(trip.tripId, mail, trip.status === 'CANCELLED');
   const view = mailView(mail, { late, email });
   return (
     <>
@@ -49,7 +49,7 @@ function MailState({
 
 /** 결제 완료의 메일 상태와 PDF. 읽지 못해도 결제 완료 안내는 그대로 두고 이 칸에서만 알린다 */
 export function CompleteMail({ trip }: { trip: TripSummary }) {
-  const { query, late } = useTripDocuments(trip.tripId);
+  const { query, late } = useTripDocuments(trip.tripId, trip.status === 'CANCELLED');
   return (
     <section className="pnl">
       <div className="pnl-h">

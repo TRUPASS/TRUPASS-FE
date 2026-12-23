@@ -269,9 +269,11 @@ export async function getCheckout(checkoutId: number): Promise<CheckoutProgress>
 export async function getCancellationQuote(
   checkoutId: number,
   owner: number,
+  signal?: AbortSignal,
 ): Promise<CancellationQuote> {
   const res = await apiClient.GET('/checkouts/{checkoutId}/cancellation', {
     params: { path: { checkoutId } },
+    signal,
     fetch: authFetchAs(owner),
   });
   return readResult(res, (raw) => {

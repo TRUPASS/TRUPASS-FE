@@ -79,8 +79,10 @@ export function stageOf(
   if (trip.status === 'UNDER_REVIEW' || progress?.status === 'NEEDS_MANUAL_REVIEW') {
     return { kind: 'review', cause: progress ? causeOf(progress) : null };
   }
-  // 취소가 끝났는지는 주문이 먼저 안다. 주문을 읽지 못했으면 여행이 답한 대로 본다
-  const order = failed ? undefined : progress?.status;
+  // 취소가 끝났는지는 주문이 먼저 안다. 주문을 읽지 못했으면 여행이 답한 대로 본다.
+  // 취소하는 중이라고 들은 뒤에 읽지 못했으면 들은 대로 둔다: 여행은 아직 취소하기 전의 값(확정)일 수 있다
+  const heard = progress?.status === 'CANCELLING' && trip.status !== 'CANCELLED';
+  const order = failed && !heard ? undefined : progress?.status;
   if ((order ?? trip.status) === 'CANCELLING') {
     return { kind: 'running', agreed: asked?.agreedRefundAmount ?? null, recheck: failed };
   }

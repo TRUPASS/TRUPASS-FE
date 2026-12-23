@@ -80,8 +80,6 @@ function TripOne({
   const stage = useCancelStage(summary, detail);
   const booked = stage === null || stage.kind === 'rejected';
   const status = shownStatus(stage, summary.status);
-  // 취소가 끝난 뒤의 문서와 메일은 여행을 다시 읽고 나서 보여 준다
-  const held = status === 'CANCELLING' || status === 'UNDER_REVIEW';
   return (
     <>
       <BookedTrip
@@ -92,7 +90,7 @@ function TripOne({
         busy={busy}
         retry={retry}
       />
-      <TripDocBox trip={held ? { ...summary, status } : summary} detail={detail} />
+      <TripDocBox trip={{ ...summary, status }} detail={detail} />
       <CancelBooking
         trip={summary}
         cancellable={booked && summary.status === 'CONFIRMED' && detail?.cancellable === true}

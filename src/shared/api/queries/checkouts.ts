@@ -90,7 +90,8 @@ export function useCheckout(checkoutId: number | null) {
 export function useCancellationQuote(checkoutId: number, owner: number) {
   return useQuery({
     queryKey: queryKeys.cancellationQuote(owner, checkoutId),
-    queryFn: () => getCancellationQuote(checkoutId, owner),
+    // 답을 받기 전에 창을 닫으면 요청도 그만둔다. 다시 열었을 때 앞 요청의 답을 쓰지 않고 새로 묻는다
+    queryFn: ({ signal }) => getCancellationQuote(checkoutId, owner, signal),
     staleTime: Infinity,
     gcTime: 0,
     // 판매자의 답을 기다리는 요청이라 오래 걸린다. 다시 묻는 것은 사용자가 정한다

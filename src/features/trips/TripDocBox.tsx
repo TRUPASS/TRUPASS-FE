@@ -79,8 +79,8 @@ function AllDocs({ trip }: { trip: TripSummary }) {
 /** 예약 확정 메일(취소한 여행이면 취소 메일)의 상태와 다시 보내기 */
 function Mail({ trip, mail, late }: { trip: TripSummary; mail: TripMail | null; late: boolean }) {
   const email = useSignedInUser()?.email ?? '';
-  const action = useResendMail(trip.tripId, mail);
   const cancelled = trip.status === 'CANCELLED';
+  const action = useResendMail(trip.tripId, mail, cancelled);
   const view = mailView(mail, { late, email, cancelled });
   return (
     <div className="pnl-f stack">
@@ -104,8 +104,8 @@ function Mail({ trip, mail, late }: { trip: TripSummary; mail: TripMail | null; 
 }
 
 function Docs({ trip, detail }: { trip: TripSummary; detail: TripDetail | undefined }) {
-  const { query, late } = useTripDocuments(trip.tripId);
   const cancelled = trip.status === 'CANCELLED';
+  const { query, late } = useTripDocuments(trip.tripId, cancelled);
   return (
     <Frame count={query.data?.documents.length}>
       <DocsGate query={query} status={trip.status} what="문서함">

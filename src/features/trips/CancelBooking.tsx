@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { routes } from '@/app/routes';
 import type { CancellationQuote } from '@/shared/api/checkout';
@@ -188,11 +188,21 @@ export function CancelBooking({
   const [open, setOpen] = useState(false);
   const path = tripPath(trip.tripId);
 
+  // 답을 기다리는 사이 다른 화면으로 갔으면 데려오지 않는다. 취소는 서버에서 이어지고, 내 여행을 열면 결과가 보인다
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
   const onStarted = () => {
+    if (!here.current) return;
     setOpen(false);
     // 내 여행 목록에서 시작했으면 그 여행의 화면으로 간다: 취소가 끝나면 목록의 첫 여행이 바뀌어 결과를 볼 수 없다
-    const here = pathname === path;
-    void navigate(path, { state: CANCEL_STARTED, replace: here, preventScrollReset: here });
+    const same = pathname === path;
+    void navigate(path, { state: CANCEL_STARTED, replace: same, preventScrollReset: same });
   };
 
   return (

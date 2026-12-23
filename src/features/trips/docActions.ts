@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { ApiError } from '@/shared/api/client';
-import { useEditTripDocuments } from '@/shared/api/queries/tripDocuments';
+import { useEditTripDocuments, useReloadTrips } from '@/shared/api/queries/tripDocuments';
 import {
   getTripPdf,
   resendTripMail,
@@ -49,7 +49,7 @@ export interface PdfAction {
  */
 export function usePdf(tripId: number, type: DocumentType | null, fileName: string): PdfAction {
   const owner = useSignedInUser()?.userId;
-  const { reloadTrips } = useEditTripDocuments(tripId);
+  const reloadTrips = useReloadTrips();
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -82,10 +82,15 @@ export interface MailAction {
   send: () => Promise<void>;
 }
 
-/** 예약 확정 메일을 다시 보낸다. 두 번 눌러도 한 번만 보낸다 */
-export function useResendMail(tripId: number, mail: TripMail | null): MailAction {
+/** 예약 확정 메일(취소한 여행이면 취소 메일)을 다시 보낸다. 두 번 눌러도 한 번만 보낸다 */
+export function useResendMail(
+  tripId: number,
+  mail: TripMail | null,
+  cancelled: boolean,
+): MailAction {
   const owner = useSignedInUser()?.userId;
-  const { putMail, reload, reloadTrips } = useEditTripDocuments(tripId);
+  const { putMail, reload } = useEditTripDocuments(tripId, cancelled);
+  const reloadTrips = useReloadTrips();
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   /** 보내지 못한 이유와 그때 보이던 메일. 그 뒤 메일 상태가 바뀌었으면 지난 이유라 보이지 않는다 */
