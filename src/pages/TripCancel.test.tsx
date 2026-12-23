@@ -150,6 +150,90 @@ describe('예약 취소', () => {
     expect(screen.queryByRole('button', { name: /^결제 영수증/ })).toBeNull();
   });
 
+  it('취소하는 중이라고 들은 뒤 조회가 실패해도, 확정으로 되돌리지 않고 다시 확인하는 중이라고 적는다', async () => {
+    booked({ scenario: 'cancelSlow' });
+    await quoted();
+    server.use(
+      http.get('*/trips', () => delay('infinite')),
+      http.get('*/trips/1', () => delay('infinite')),
+      http.get('*/checkouts/1', () => HttpResponse.error()),
+    );
+    await confirm();
+    expect(await screen.findByText(/지금 상태를 불러오지 못해/, {}, WAIT)).toBeInTheDocument();
+    expect(screen.getByText('예약을 취소하고 있습니다')).toBeInTheDocument();
+    expect(screen.queryByText('예약 확정')).toBeNull();
+    expect(screen.queryByRole('button', { name: OPEN })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^결제 영수증/ })).toBeNull();
+  });
+
+  it('취소가 끝나면 취소하기 전의 확정서와 메일을 보여 주지 않고, 문서함을 새로 읽는다', async () => {
+    booked({ scenario: 'cancelSlow' });
+    let broken = false;
+    server.use(http.get('*/trips/1/documents', () => (broken ? HttpResponse.error() : undefined)));
+    await quoted();
+    expect(await screen.findByRole('button', { name: /^항공 예약 확정서/ })).toBeInTheDocument();
+    expect(screen.getByText('예약 확정 메일')).toBeInTheDocument();
+    broken = true;
+    await confirm();
+    await screen.findByText('예약을 취소하고 있습니다');
+    // 내 여행은 다시 읽지 못하고 주문만 취소됐다고 답한다
+    server.use(
+      http.get('*/trips', () => delay('infinite')),
+      http.get('*/trips/1', () => delay('infinite')),
+    );
+    endCancel();
+    expect(await screen.findByText('예약을 취소했습니다.', {}, WAIT)).toBeInTheDocument();
+    expect(await screen.findByText('문서함을 불러오지 못했습니다.', {}, WAIT)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /확정서|모두 PDF/ })).toBeNull();
+    expect(screen.queryByText(/예약 (확정|취소) 메일/)).toBeNull();
+    broken = false;
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByText('예약 취소 메일')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^결제 영수증/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /확정서|모두 PDF/ })).toBeNull();
+  }, 15_000);
+
+  it('취소 요청의 답을 기다리다 다른 화면으로 갔으면 답이 와도 데려오지 않는다', async () => {
+    booked();
+    const { router } = await quoted();
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.post('*/checkouts/1/cancellation', async () => {
+        await waiting;
+        return undefined;
+      }),
+    );
+    const calls = recordCancels();
+    await confirm();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await router.navigate(routes.trips);
+    await screen.findByText('지난 여행');
+    answer();
+    await waitFor(() => expect(mockDb.findCheckout(1)?.cancellation).toBeDefined());
+    await delay(300);
+    expect(router.state.location.pathname).toBe(routes.trips);
+  });
+
+  it('견적을 받기 전에 닫고 다시 열면 앞 요청을 기다리지 않고 새로 묻는다', async () => {
+    booked();
+    let asked = 0;
+    server.use(
+      http.get('*/checkouts/1/cancellation', async () => {
+        asked += 1;
+        if (asked === 1) await delay('infinite');
+        return undefined;
+      }),
+    );
+    openPay('/trips/1');
+    await userEvent.click(await screen.findByRole('button', { name: OPEN }));
+    await waitFor(() => expect(asked).toBe(1));
+    await userEvent.click(within(await dialog()).getAllByRole('button', { name: '닫기' })[1]!);
+    await userEvent.click(screen.getByRole('button', { name: OPEN }));
+    await waitFor(() => expect(screen.getByRole('button', { name: CONFIRM })).toBeEnabled());
+    expect(asked).toBe(2);
+  });
+
   it('내 여행 목록에서 취소하면 그 여행의 화면으로 가고, 취소한 여행은 목록에 따로 둔다', async () => {
     booked();
     const { router } = await quoted(routes.trips);

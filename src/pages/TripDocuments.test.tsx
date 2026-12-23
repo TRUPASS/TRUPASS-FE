@@ -321,7 +321,7 @@ describe('문서함', () => {
     expect(await screen.findByText(/other@example\.com 주소로/)).toBeInTheDocument();
     give();
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(client.getQueryData(queryKeys.tripDocuments(7))).toEqual({
+    expect(client.getQueryData(queryKeys.tripDocuments(7, false))).toEqual({
       ...tripDocuments(),
       held: false,
     });

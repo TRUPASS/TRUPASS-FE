@@ -64,6 +64,17 @@ const noSample = () =>
 const noDocs = () => expect(document.body).not.toHaveTextContent(/문서함|PDF|영수증|확정서|메일/);
 
 describe('내 여행', () => {
+  it('예약 취소가 생기기 전의 서버라 취소한 여행 칸이 없어도 나머지 여행을 보여 준다', async () => {
+    const trip = tripDetail();
+    serve([trip]);
+    server.use(
+      http.get('*/trips', () => HttpResponse.json(ok({ upcoming: [trip.summary], past: [] }))),
+    );
+    openPay(routes.trips);
+    expect(await dayList()).toHaveLength(3);
+    expect(screen.queryByText('취소한 여행')).toBeNull();
+  });
+
   it('첫 번째 다가오는 여행은 일정과 결제 요약까지 보여 준다', async () => {
     serve([tripDetail()]);
     openPay(routes.trips);
