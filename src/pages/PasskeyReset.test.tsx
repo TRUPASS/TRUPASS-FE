@@ -222,6 +222,29 @@ describe('패스키 초기화', () => {
     expect(screen.queryByText(/패스키를 초기화했습니다/)).toBeNull();
   });
 
+  it('요청의 답도 지금 상태도 받지 못하면, 보이는 것이 앞서 받은 상태라고 알리고 다시 읽을 수 있게 한다', async () => {
+    const user = signIn({ waited: HOUR });
+    openPasskeys();
+    let down = true;
+    server.use(
+      http.delete('*/passkeys/reset', () => {
+        mockDb.closePasskeyReset(user.userId);
+        return HttpResponse.error();
+      }),
+    );
+    await panel();
+    server.use(http.get('*/passkeys/reset', () => (down ? HttpResponse.error() : undefined)));
+    await click('요청 취소');
+    const stale = '최신 상태를 불러오지 못해 앞서 받은 상태를 보여 줍니다.';
+    expect(await screen.findByText(stale, {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByText(/요청을 취소했는지 확인하지 못했습니다/)).toBeInTheDocument();
+    expect(screen.queryByText('초기화 요청을 취소했습니다.')).toBeNull();
+    down = false;
+    await click('다시 시도');
+    expect(await screen.findByRole('button', { name: ASK })).toBeInTheDocument();
+    expect(screen.queryByText(stale)).toBeNull();
+  });
+
   it('등록된 패스키가 없으면 두지 않는다', async () => {
     signIn({ passkeys: 0 });
     const seen = vi.fn();
