@@ -229,7 +229,9 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   await page.waitForSelector('.auth-gsi .fake-gsi', { timeout: 4000 }).catch(() => {});
   const gsi = await page.evaluate(() => ({
     slots: document.querySelectorAll('.auth-card .auth-gsi').length,
-    buttons: document.querySelectorAll('.auth-card a, .auth-card button').length,
+    // 문장 안의 약관 링크는 버튼으로 세지 않는다
+    buttons: document.querySelectorAll('.auth-card :not(p) > a, .auth-card button').length,
+    terms: [...document.querySelectorAll('.auth-card p a')].map((a) => a.getAttribute('href')),
     init: window.__gsi && window.__gsi.initialize,
     look: window.__gsi && window.__gsi.renderButton.at(-1),
   }));
@@ -243,6 +245,11 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       gsi.look.shape === 'pill' &&
       gsi.look.locale === 'ko',
     JSON.stringify(gsi),
+  );
+  ok(
+    '로그인: 이용약관과 개인정보 처리방침으로 가는 링크가 있다',
+    gsi.terms.join() === '/terms,/privacy',
+    JSON.stringify(gsi.terms),
   );
   await go(page, '**/signup?from=search', () => page.click('.auth-gsi .fake-gsi'), '.su-form');
   ok(
@@ -308,6 +315,32 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   );
   await page.fill('#su-nick', '여행자');
   await page.waitForTimeout(60);
+  // [보기]는 글을 창으로 띄운다. 키보드로 열고 Esc 로 닫아도 적던 내용이 그대로다
+  await page.focus('.su-form button[aria-label="Trupass 이용약관 보기"]');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('dialog.mdl[open]', { timeout: 3000 }).catch(() => {});
+  const legal = await page.evaluate(() => ({
+    title: document.querySelector('dialog.mdl[open] h2')?.textContent,
+    sections: document.querySelectorAll('dialog.mdl[open] .lgl section').length,
+    inside: Boolean(document.activeElement?.closest('dialog')),
+  }));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  ok(
+    '약관 [보기]: 키보드로 창을 열고 Esc 로 닫으면 적던 내용과 초점이 그대로다',
+    legal.title === '이용약관' &&
+      legal.sections > 5 &&
+      legal.inside &&
+      at(page, '/signup?from=search') &&
+      (await page.evaluate(
+        () =>
+          !document.querySelector('dialog') &&
+          document.querySelector('#su-nick').value === '여행자' &&
+          document.querySelectorAll('.tiles input:checked').length === 3 &&
+          document.activeElement?.getAttribute('aria-label') === 'Trupass 이용약관 보기',
+      )),
+    JSON.stringify(legal),
+  );
   ok(
     '닉네임: 글자 수를 센다',
     (await page.evaluate(() => document.querySelector('.inp:has(#su-nick) .num').textContent)) ===
@@ -778,6 +811,29 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     '모바일: 가로 넘침이 없다',
     (await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 0,
   );
+  // 약관 화면: 로그인하지 않은 채 주소로 바로 연다
+  const legal = [];
+  for (const path of ['/terms', '/privacy', '/terms/payment', '/terms/marketing']) {
+    await page.goto(url(path));
+    await page.waitForSelector('article .lgl section', { timeout: 4000 }).catch(() => {});
+    legal.push(
+      await page.evaluate(() => ({
+        at: location.pathname,
+        title: document.querySelector('h1')?.textContent,
+        over: document.documentElement.scrollWidth - window.innerWidth,
+      })),
+    );
+  }
+  ok(
+    '모바일: 약관 네 개가 로그인 없이 열리고 가로 넘침이 없다',
+    legal.map((x) => x.at).join() === '/terms,/privacy,/terms/payment,/terms/marketing' &&
+      legal.map((x) => x.title).join() ===
+        '이용약관,개인정보 처리방침,전자금융거래 이용약관,마케팅 정보 수신' &&
+      legal.every((x) => x.over <= 0),
+    JSON.stringify(legal),
+  );
+  await page.goto(url('/results'));
+  await page.waitForTimeout(900);
   await page.tap('.dock-h');
   await page.waitForTimeout(500);
   ok(

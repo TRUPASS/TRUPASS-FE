@@ -167,7 +167,7 @@ describe('약관 재동의', () => {
   it('창을 열 때 약관 판을 새로 받는다: 앞서 받아 둔 판이 있어도 지금 판을 보이고, 받기 전에는 체크도 동의도 받지 않는다', async () => {
     const user = signInMock();
     mockDb.setAgreementVersion(user.userId, 'TERMS_OF_SERVICE', 'v0');
-    let version = 'v1';
+    let version = 'v0';
     let release: () => void = () => {};
     server.use(
       http.get('*/terms', async () => {
@@ -184,24 +184,24 @@ describe('약관 재동의', () => {
     const { client } = open();
     // 같은 탭에서 예전에 받아 둔 판 (회원 정보 입력 화면 등)
     client.setQueryData(queryKeys.terms, [
-      { type: 'TERMS_OF_SERVICE', required: true, version: 'v1' },
+      { type: 'TERMS_OF_SERVICE', required: true, version: 'v0' },
     ]);
-    version = 'v2';
+    version = 'v1';
 
     const dialog = await screen.findByRole('dialog', { name: '약관이 바뀌었습니다' });
     const box = within(dialog).getByRole('checkbox', { name: '(필수) Trupass 이용약관' });
-    // 새로 받는 동안에는 체크도 동의도 받지 않는다: 앞 판(v1)을 보고 한 체크가 새 판(v2)의 동의가 되지 않게 한다
-    expect(within(dialog).getByText('v1 (새 판)')).toBeInTheDocument();
+    // 새로 받는 동안에는 체크도 동의도 받지 않는다: 앞 판(v0)을 보고 한 체크가 새 판(v1)의 동의가 되지 않게 한다
+    expect(within(dialog).getByText('v0 (새 판)')).toBeInTheDocument();
     expect(box).toBeDisabled();
     expect(within(dialog).getByRole('button', { name: '동의하고 계속' })).toBeDisabled();
     release();
-    expect(await within(dialog).findByText('v2 (새 판)')).toBeInTheDocument();
+    expect(await within(dialog).findByText('v1 (새 판)')).toBeInTheDocument();
     expect(box).toBeEnabled();
     expect(box).not.toBeChecked();
     expect(within(dialog).getByRole('button', { name: '동의하고 계속' })).toBeEnabled();
   });
 
-  it('체크한 뒤 화면의 판이 바뀌면 그 체크는 풀린다', async () => {
+  it('체크한 뒤 화면의 판이 바뀌면 그 체크는 풀리고, 이 앱에 새 글이 없으므로 새로고침하게 한다', async () => {
     const user = signInMock();
     mockDb.setAgreementVersion(user.userId, 'TERMS_OF_SERVICE', 'v0');
     const sent = recordProfileBodies();
@@ -220,8 +220,12 @@ describe('약관 재동의', () => {
     });
     expect(await within(dialog).findByText('v2 (새 판)')).toBeInTheDocument();
     expect(box).not.toBeChecked();
-    await userEvent.click(within(dialog).getByRole('button', { name: '동의하고 계속' }));
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('필수 약관에 다시 동의해 주세요.');
+    expect(box).toBeDisabled();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      'Trupass 이용약관의 글이 지금 판과 달라 동의를 받을 수 없습니다.',
+    );
+    expect(within(dialog).getByRole('button', { name: '새로고침' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: '동의하고 계속' })).toBeDisabled();
     expect(sent).toEqual([]);
   });
 
@@ -244,30 +248,53 @@ describe('약관 재동의', () => {
     expect(sent).toEqual([]);
   });
 
-  it('체크한 뒤 약관이 또 올라갔으면 보내지 않고, 새 판을 보여 준 뒤 다시 체크하게 한다', async () => {
+  it('체크한 뒤 약관이 또 올라갔으면 보내지 않고 체크를 푼다. 이 앱의 글과 같은 판이 되면 다시 체크하게 한다', async () => {
     const user = signInMock();
     mockDb.setAgreementVersion(user.userId, 'TERMS_OF_SERVICE', 'v0');
-    let version = 'v2';
+    let version = 'v1';
     server.use(termsAt(() => ({ service: version })));
     const sent = recordProfileBodies();
-    open();
+    const { client } = open();
 
     const dialog = await screen.findByRole('dialog', { name: '약관이 바뀌었습니다' });
-    expect(await within(dialog).findByText('v2 (새 판)')).toBeInTheDocument();
+    expect(await within(dialog).findByText('v1 (새 판)')).toBeInTheDocument();
     const box = within(dialog).getByRole('checkbox', { name: '(필수) Trupass 이용약관' });
     await userEvent.click(box);
-    version = 'v3';
+    version = 'v2';
     await userEvent.click(within(dialog).getByRole('button', { name: '동의하고 계속' }));
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('약관이 다시 바뀌었습니다');
-    expect(await within(dialog).findByText('v3 (새 판)')).toBeInTheDocument();
+    expect(await within(dialog).findByText(/약관이 다시 바뀌었습니다/)).toBeInTheDocument();
+    expect(await within(dialog).findByText('v2 (새 판)')).toBeInTheDocument();
+    expect(box).not.toBeChecked();
+    expect(box).toBeDisabled();
+    expect(sent).toEqual([]);
+
+    version = 'v1';
+    await act(() => client.invalidateQueries({ queryKey: queryKeys.terms }));
     await waitFor(() => expect(box).toBeEnabled());
     expect(box).not.toBeChecked();
-    expect(sent).toEqual([]);
 
     await userEvent.click(box);
     await userEvent.click(within(dialog).getByRole('button', { name: '동의하고 계속' }));
     await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it('[보기]로 글을 창으로 읽고 닫아도 체크는 그대로다', async () => {
+    const user = signInMock();
+    mockDb.setAgreementVersion(user.userId, 'TERMS_OF_SERVICE', 'v0');
+    open();
+
+    const dialog = await screen.findByRole('dialog', { name: '약관이 바뀌었습니다' });
+    const box = within(dialog).getByRole('checkbox', { name: '(필수) Trupass 이용약관' });
+    await waitFor(() => expect(box).toBeEnabled());
+    await userEvent.click(box);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Trupass 이용약관 보기' }));
+    const text = await screen.findByRole('dialog', { name: '이용약관' });
+    expect(within(text).getByText(/판 v1/)).toBeInTheDocument();
+    await userEvent.click(within(text).getByRole('button', { name: '닫기' }));
+
+    expect(screen.queryByRole('dialog', { name: '이용약관' })).toBeNull();
+    expect(box).toBeChecked();
   });
 
   it('화면을 쓰는 사이 필수 약관이 바뀌었으면, 설정에서 저장할 때 보내지 않고 재동의 창을 띄운다', async () => {
