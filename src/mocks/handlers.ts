@@ -85,7 +85,7 @@ import {
   registerBodyErrors,
   type PaymentErrorCode,
 } from './fixtures/payment';
-import { PLACE_SCENARIO_ERRORS, placeRecommendationFor } from './fixtures/places';
+import { PLACE_SCENARIO_ERRORS, placeMapInfoFor, placeRecommendationFor } from './fixtures/places';
 import { TERMS, agreementView, isProfileErrors, readProfile } from './fixtures/profile';
 import {
   TRAVELER_ERRORS,
@@ -1357,6 +1357,18 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         }),
       );
     }),
+
+    http.get(
+      api('/searches/:searchId/versions/:versionNo/places/map-info'),
+      ({ request, params }) => {
+        const search = ownSearch(request, params);
+        if (search instanceof Response) return search;
+        if (!combinationOf(search, Date.now())) return NO_COMBINATION();
+        const saved = mockDb.findPlaces(search.searchId, search.versionNo);
+        if (!saved) return json(failure('PLACE404_2', '아직 만든 장소 추천이 없습니다.'), 404);
+        return json(ok(placeMapInfoFor(saved.recommendation)));
+      },
+    ),
 
     http.post(
       api('/searches/:searchId/versions/:versionNo/places'),

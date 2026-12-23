@@ -1,6 +1,7 @@
 import { mockDb } from '@/mocks/db';
 import { placeRecommendationFor } from '@/mocks/fixtures/places';
 import { combinationOf } from '@/mocks/fixtures/search';
+import type { PlaceMapInfo } from '@/shared/api/placeMapInfo';
 import type { PlaceRecommendation, RecommendedPlace } from '@/shared/api/queries/places';
 import {
   actsViewOf,
@@ -423,5 +424,50 @@ describe('Google 지도 사진 출처 (photoCreditOf)', () => {
       expect(p.photoCredit).toBeUndefined();
     }
     for (const a of sampleActs()) expect(a.photoCredit).toBeUndefined();
+  });
+});
+
+describe('Google Maps 의 평점과 실제 도보 시간', () => {
+  const infoOf = (place: Partial<ReturnType<PlaceMapInfo['places']['get']>>): PlaceMapInfo => ({
+    recommendationNo: 1,
+    attribution: 'Google Maps',
+    walkNotice: '도보 경로 안내',
+    places: new Map([[1, { rating: null, walk: null, ...place }]]),
+  });
+  const first = (info?: PlaceMapInfo) => {
+    const view = placesViewOf(recommendation(), info);
+    return { row: view.groups[0]!.items[0]!, notes: view.notes };
+  };
+
+  it('받지 못했으면 어림값만 있다', () => {
+    const { row, notes } = first();
+    expect(row.walk).toMatch(/^도보 약 \d+분$/);
+    expect(row.google).toBeUndefined();
+    expect(notes).not.toContain('도보 경로 안내');
+  });
+
+  it('실제 거리가 없으면 추천 응답의 거리를 쓴다', () => {
+    const { row, notes } = first(infoOf({ walk: { text: '도보 8분', distance: null } }));
+    expect(row.google).toEqual({ by: 'Google Maps', walk: `도보 8분 (${row.dist})` });
+    expect(notes).toContain('도보 경로 안내');
+  });
+
+  it('평점만 있으면 도보 안내를 적지 않고, 활동에는 아무것도 더하지 않는다', () => {
+    const info = infoOf({ rating: { value: 5, count: null, url: null } });
+    const { row, notes } = first(info);
+    expect(row.google).toEqual({ by: 'Google Maps', rating: { value: '5.0' } });
+    expect(notes).not.toContain('도보 경로 안내');
+    expect(actsViewOf(recommendation(), info).every((a) => !a.google)).toBe(true);
+  });
+
+  it('Google 지도 주소가 아니면 평점에 링크를 걸지 않는다', () => {
+    for (const url of [
+      BAD,
+      'https://maps.google.com.evil.example/?cid=1',
+      'http://maps.google.com/?cid=1',
+    ]) {
+      const { row } = first(infoOf({ rating: { value: 4.5, count: 9214, url } }));
+      expect(row.google?.rating).toEqual({ value: '4.5', count: '9,214' });
+    }
   });
 });

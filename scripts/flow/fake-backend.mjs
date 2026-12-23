@@ -19,7 +19,8 @@
 //                       확정 메일은 요청한 지 3초가 지나면 보낸 것(SENT)이 된다. PDF 는 여는 데 문제없는 빈 문서다
 //   결제 내역 · 알림 — GET /payments · GET /notifications · GET …/unread-count · POST …/read (PaymentHistoryService · NotificationService)
 //                       주문이 끝나거나 취소가 끝난 때를 알림 한 건으로 본다. 한 쪽에 다 담겨 다음 쪽은 없다
-//   장소 추천    — GET · POST …/places 는 이 도시를 지원하지 않는다고 답한다 (PLACE422_1)
+//   장소 추천    — GET · POST …/places · GET …/places/map-info. 만들면 장소 세 곳을 바로 준다 (PlaceMapInfoService)
+//                       평점과 실제 도보 시간은 1번 장소에 둘 다, 2번에 도보 시간만 있고 3번은 찾지 못한 것으로 둔다
 //   최근 검색 (새 검색 화면) — GET /searches?limit=. 검색마다 한 줄, 다시 열 버전은 COMPLETED · IN_PROGRESS 중 가장 최신
 // 응답은 모두 {isSuccess, code, message, result} 형식이고, 다른 출처(origin)에서 부르므로 CORS 머리글을 붙인다.
 
@@ -321,6 +322,100 @@ function phase(search, now) {
 }
 
 /** 고른 조합(없으면 1순위 + 1순위)과 그 금액. 끝난 검색에만 있다 */
+// 추천 장소 세 곳. 도보 시간은 직선거리로 어림한 값이라 "약" 이 붙는다
+const PLACES = [
+  ['나카노시마 미술관', '美術館', '미술관', 34.6917, 135.4925, 650, 10],
+  ['오사카 역사 박물관', '大阪歴史博物館', '박물관', 34.6826, 135.5206, 1200, 19],
+  ['난바 우동 골목', 'なんばうどん横丁', '음식점', 34.6655, 135.5011, 300, 5],
+];
+function placesOf(search) {
+  const { no, stay, revisions, at } = search.places;
+  const places = PLACES.map(([name, localName, kind, latitude, longitude, m, minutes], i) => ({
+    no: i + 1,
+    name,
+    localName,
+    nameAlt: null,
+    kind,
+    why: '숙소에서 걸어갈 수 있습니다.',
+    fit: i === 0 ? '미술관' : null,
+    category: null,
+    latitude,
+    longitude,
+    distanceMeters: m,
+    distance: m < 1000 ? `${m}m` : `${(m / 1000).toFixed(1)}km`,
+    walkMinutes: minutes,
+    walk: `도보 약 ${minutes}분`,
+    website: null,
+    mapUrl: `https://www.google.com/maps/search/?api=1&query=${latitude}%2C${longitude}`,
+    address: null,
+    evidenceNos: [],
+    photoUrl: null,
+    photoThumbnailUrl: null,
+    photoPageUrl: null,
+    photoSource: null,
+    photoAuthor: null,
+    reviews: [],
+  }));
+  return {
+    searchId: search.searchId,
+    versionNo: search.versionNo,
+    recommendationNo: no,
+    createdAt: iso(at),
+    hotel: {
+      stayOfferId: stay.stayOfferId,
+      name: stay.hotelName,
+      address: null,
+      latitude: 34.6659,
+      longitude: 135.5013,
+      current: stay.stayOfferId === combinationOf(search).stay.stayOfferId,
+    },
+    area: '難波',
+    areaKo: '난바',
+    request: search.experienceSentence ?? '',
+    revisions,
+    phrases: ['미술관'],
+    selectedBy: 'LLM',
+    placeCount: places.length,
+    groups: [{ key: 'fit', title: '요청사항과 맞는 곳', sub: null, radiusMeters: 3000, places }],
+    sources: [],
+    sourceSummary: {
+      placeData: 'Overture Maps',
+      placeCount: places.length,
+      webEngine: null,
+      webSourceCount: 0,
+      reviewCount: 0,
+      reviewSites: [],
+    },
+    notices: [],
+    dataNotice: '장소 데이터: Overture Maps Foundation',
+  };
+}
+const MAP_INFO = (recommendationNo) => ({
+  recommendationNo,
+  attribution: 'Google Maps',
+  walkNotice: '도보 경로는 베타 버전이며 보도나 보행자 길이 빠져 있을 수 있습니다.',
+  places: [
+    {
+      no: 1,
+      rating: 4.5,
+      ratingCount: 9214,
+      ratingUrl: 'https://maps.google.com/?cid=1',
+      walkMinutes: 13,
+      walk: '도보 13분',
+      distance: '920m',
+    },
+    {
+      no: 2,
+      rating: null,
+      ratingCount: null,
+      ratingUrl: null,
+      walkMinutes: 24,
+      walk: '도보 24분',
+      distance: '1.7km',
+    },
+  ],
+});
+
 function combinationOf(search) {
   const { flightOfferId, stayOfferId } = search.selection ?? {
     flightOfferId: 101,
@@ -1328,6 +1423,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
           startedAt: Date.now(),
           canceledAt: undefined,
           selection: undefined,
+          places: undefined,
         };
         versions.push(next);
         return ok({
@@ -1338,7 +1434,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
           startedAt: iso(next.startedAt),
         });
       }
-      const m = /^\/searches\/(\d+)\/versions\/(\d+)(\/[a-z]+)?$/.exec(path);
+      const m = /^\/searches\/(\d+)\/versions\/(\d+)(\/[a-z]+(?:\/map-info)?)?$/.exec(path);
       const versions = m && searches.get(Number(m[1]));
       if (!versions || versions[0].userId !== userId) {
         return fail(404, 'SEARCH404_1', '검색을 찾을 수 없습니다.');
@@ -1436,9 +1532,19 @@ export function createFakeBackend({ now = Date.now } = {}) {
           return ok(combinationOf(search));
         }
         case 'GET /places':
-          return fail(404, 'PLACE404_2', '아직 만든 장소 추천이 없습니다.');
+          if (!search.places) return fail(404, 'PLACE404_2', '아직 만든 장소 추천이 없습니다.');
+          return ok(placesOf(search));
         case 'POST /places':
-          return fail(422, 'PLACE422_1', '아직 장소 추천을 지원하지 않는 도시입니다.');
+          search.places = {
+            no: (search.places?.no ?? 0) + 1,
+            stay: combinationOf(search).stay,
+            revisions: [...(search.places?.revisions ?? []), body?.revisionRequest].filter(Boolean),
+            at: now,
+          };
+          return ok(placesOf(search));
+        case 'GET /places/map-info':
+          if (!search.places) return fail(404, 'PLACE404_2', '아직 만든 장소 추천이 없습니다.');
+          return ok(MAP_INFO(search.places.no));
         case 'GET /offers':
           return ok({
             searchId: search.searchId,
