@@ -1277,6 +1277,69 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     '.su-form',
   );
   ok('폐기한 뒤에는 결제 권한을 다시 등록할 수 있다', at(page, '/pay/mandate'));
+
+  // 패스키를 모두 잃었을 때: 요청 → 72시간 기다림 → 끝내기. 키보드로만 한다
+  await page.goto(url('/account/passkeys'));
+  const panel = page.locator('section[aria-labelledby="pk-reset-h"]');
+  const press = async (name) => {
+    await panel.getByRole('button', { name, exact: true }).focus();
+    await page.keyboard.press('Enter');
+  };
+  const agree = async () => {
+    await panel.getByRole('checkbox').focus();
+    await page.keyboard.press('Space');
+  };
+  const says = (text) =>
+    panel
+      .getByText(text)
+      .waitFor({ timeout: 4000 })
+      .then(() => true)
+      .catch(() => false);
+  await panel.getByRole('button').first().waitFor({ timeout: 4000 });
+  await press('패스키를 모두 잃어버렸나요?');
+  const warned = await panel.textContent();
+  const mustAgree = await panel.getByRole('button', { name: '초기화 요청' }).isDisabled();
+  await agree();
+  await press('초기화 요청');
+  ok(
+    '패스키 초기화: 72시간과 사라지는 것을 알리고, 확인해야 요청할 수 있다',
+    ['72시간', '패스키와 카드가 모두 지워지고 결제 권한이 폐기'].every((t) => warned.includes(t)) &&
+      mustAgree &&
+      (await says('부터 초기화할 수 있습니다')),
+    warned,
+  );
+  ok(
+    '패스키 초기화: 기다리는 동안에는 끝낼 수 없고 요청을 취소할 수 있다',
+    (await panel.getByRole('button', { name: '패스키 초기화' }).count()) === 0 &&
+      (await panel.getByRole('button', { name: '요청 취소' }).count()) === 1,
+  );
+  await press('요청 취소');
+  const undone = await says('초기화 요청을 취소했습니다.');
+  await press('패스키를 모두 잃어버렸나요?');
+  await agree();
+  await press('초기화 요청');
+  await says('부터 초기화할 수 있습니다');
+  backend.endResetWait();
+  await page.reload();
+  const canEnd = await says('지금 초기화할 수 있습니다');
+  await agree();
+  await press('패스키 초기화');
+  const wiped = await page
+    .waitForSelector('[role="status"]:has-text("패스키를 초기화했습니다")', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  const focused = await page.evaluate(() => document.activeElement?.textContent);
+  ok(
+    '패스키 초기화: 취소하고 다시 요청한 뒤, 때가 되면 끝내고 첫 패스키 등록으로 잇는다',
+    undone && canEnd && wiped !== '' && focused === '패스키 등록' && (await panel.count()) === 0,
+    JSON.stringify({ undone, canEnd, wiped, focused }),
+  );
+  await page.goto(url('/account/payment-methods'));
+  const noCard = await page
+    .waitForSelector('main:has-text("미등록"):not(:has-text("4821"))', { timeout: 4000 })
+    .then(() => true)
+    .catch(() => false);
+  ok('패스키 초기화: 끝내면 카드와 결제 권한도 없다', noCard);
   await ctx.close();
 }
 

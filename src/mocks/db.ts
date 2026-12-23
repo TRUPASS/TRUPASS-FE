@@ -202,6 +202,38 @@ function savePasskeys(list: MockPasskey[]) {
 
 const allPasskeys = () => (passkeys ??= loadPasskeys());
 
+/** 패스키 초기화 요청. 끝냈거나 취소한 것도 하루에 몇 번 요청했는지 세려고 남긴다 */
+export interface MockPasskeyReset {
+  userId: number;
+  requestedAt: number;
+  availableAt: number;
+  expiresAt: number;
+  open: boolean;
+}
+
+const PASSKEY_RESETS_KEY = 'tp.mock.passkeyResets';
+let passkeyResets: MockPasskeyReset[] | null = null;
+
+function allPasskeyResets(): MockPasskeyReset[] {
+  if (passkeyResets) return passkeyResets;
+  try {
+    const raw = localStorage.getItem(PASSKEY_RESETS_KEY);
+    passkeyResets = raw ? (JSON.parse(raw) as MockPasskeyReset[]) : [];
+  } catch {
+    passkeyResets = [];
+  }
+  return passkeyResets;
+}
+
+function savePasskeyResets(list: MockPasskeyReset[]) {
+  passkeyResets = list;
+  try {
+    localStorage.setItem(PASSKEY_RESETS_KEY, JSON.stringify(list));
+  } catch {
+    // 저장소를 쓸 수 없으면 이 탭에서만 기억한다
+  }
+}
+
 // 패스키 번호는 지운 뒤에도 다시 쓰지 않는다 (백엔드의 IDENTITY 와 같다). 마지막으로 붙인 번호를 목록과 따로 둔다:
 // 지운 패스키로 받아 둔 재확인 토큰이나 그 번호를 지우겠다고 받은 토큰이, 나중에 등록한 패스키에 통하면 안 된다
 const PASSKEY_SEQ_KEY = 'tp.mock.passkeys.seq';
@@ -403,6 +435,7 @@ export const mockDb = {
     saveUsers(list);
     travelers = travelers.filter((t) => t.userId !== userId);
     for (const p of mockDb.passkeysOf(userId)) mockDb.deletePasskey(p.passkeyId);
+    mockDb.closePasskeyReset(userId);
   },
   /** 내 여행자: 본인이 맨 앞이고 나머지는 등록 순 (백엔드 findAllByUserIdOrderBySelfDescIdAsc) */
   travelersOf(userId: number): MockTraveler[] {
@@ -555,6 +588,26 @@ export const mockDb = {
     places.set(placesKey(searchId, versionNo), saved);
     return saved;
   },
+  /** 한 사람의 초기화 요청들 */
+  passkeyResetsOf(userId: number): MockPasskeyReset[] {
+    return allPasskeyResets().filter((r) => r.userId === userId);
+  },
+  /** 살아 있는 초기화 요청. 기한이 지난 것은 없는 것으로 본다 */
+  openPasskeyReset(userId: number, now: number): MockPasskeyReset | undefined {
+    return mockDb.passkeyResetsOf(userId).find((r) => r.open && r.expiresAt > now);
+  },
+  addPasskeyReset(reset: Omit<MockPasskeyReset, 'open'>): MockPasskeyReset {
+    mockDb.closePasskeyReset(reset.userId);
+    const added = { ...reset, open: true };
+    savePasskeyResets([...allPasskeyResets(), added]);
+    return added;
+  },
+  /** 살아 있는 요청을 닫는다 (취소 · 완료 · 패스키로 인증함) */
+  closePasskeyReset(userId: number) {
+    savePasskeyResets(
+      allPasskeyResets().map((r) => (r.userId === userId ? { ...r, open: false } : r)),
+    );
+  },
   /** 한 사람의 패스키들 (등록 순) */
   passkeysOf(userId: number): MockPasskey[] {
     return allPasskeys()
@@ -585,6 +638,9 @@ export const mockDb = {
   },
   /** 재확인에 쓴 시각을 남긴다 */
   touchPasskey(passkeyId: number) {
+    // 패스키를 잃어버린 것이 아니므로 백엔드처럼 초기화 요청을 저절로 취소한다
+    const owner = mockDb.findPasskey(passkeyId)?.userId;
+    if (owner !== undefined) mockDb.closePasskeyReset(owner);
     const list = allPasskeys();
     const found = list.find((p) => p.passkeyId === passkeyId);
     if (!found) return;
@@ -768,6 +824,7 @@ export function resetMockDb() {
   travelerSeq = 0;
   passkeys = null;
   passkeySeq = null;
+  passkeyResets = null;
   paymentMethods = null;
   mandates = null;
   mandatesUnsaved = false;
@@ -778,6 +835,7 @@ export function resetMockDb() {
     localStorage.removeItem(USERS_KEY);
     localStorage.removeItem(PASSKEYS_KEY);
     localStorage.removeItem(PASSKEY_SEQ_KEY);
+    localStorage.removeItem(PASSKEY_RESETS_KEY);
     localStorage.removeItem(PAYMENT_METHODS_KEY);
     localStorage.removeItem(MANDATES_KEY);
     sessionStorage.removeItem(SEARCHES_KEY);

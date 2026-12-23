@@ -2,6 +2,13 @@
 // 서명은 검증하지 않는다: 인증기 응답의 clientDataJSON 에서 challenge 와 type 만 본다.
 import type { MockPasskey, MockUser } from '../db';
 
+/** 패스키 초기화: 요청하고 기다리는 시간 (백엔드의 로컬 설정과 같은 1분. 운영은 72시간) · 끝내야 하는 기간 · 하루에 요청할 수 있는 수 */
+export const RESET_WAIT_MS = 60_000;
+export const RESET_WINDOW_MS = 7 * 86_400_000;
+export const RESETS_PER_DAY = 3;
+/** 화면 주소에 ?mockScenario=resetClosed 를 붙이면 초기화를 열지 않은 서버처럼 답한다 */
+export const RESET_CLOSED = 'resetClosed';
+
 /** challenge · 재확인 토큰의 수명(초) */
 export const CHALLENGE_TTL_S = 5 * 60;
 export const STEP_UP_TTL_S = 5 * 60;
@@ -37,11 +44,17 @@ const ERRORS = {
     '최근에 등록한 패스키로는 다른 패스키를 삭제할 수 없습니다. 먼저 등록한 패스키로 확인해 주세요.',
   ],
   PASSKEY403_6: [403, '보안을 위해 다시 로그인한 뒤 진행해 주세요.'],
+  PASSKEY403_7: [403, '보안을 위해 다시 로그인한 뒤 패스키를 초기화해 주세요.'],
   PASSKEY404_1: [404, '패스키를 찾을 수 없습니다.'],
+  PASSKEY404_2: [404, '진행 중인 패스키 초기화 요청이 없습니다. 다시 요청해 주세요.'],
   PASSKEY409_1: [409, '이미 등록된 패스키입니다.'],
   PASSKEY409_2: [409, '패스키는 10개까지 등록할 수 있습니다.'],
+  PASSKEY409_3: [409, '아직 패스키를 초기화할 수 없습니다. 안내한 시각 뒤에 다시 시도해 주세요.'],
+  PASSKEY429_1: [429, '초기화 요청이 많습니다. 하루 뒤에 다시 시도해 주세요.'],
   PASSKEY503_1: [503, '지금은 본인 확인을 할 수 없습니다. 잠시 뒤 다시 시도해 주세요.'],
   PASSKEY503_2: [503, '지금은 본인 확인 기능을 사용할 수 없습니다.'],
+  PASSKEY503_3: [503, '지금은 패스키 초기화를 할 수 없습니다.'],
+  PASSKEY503_4: [503, '안내 메일을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.'],
 } as const satisfies Record<string, readonly [number, string]>;
 
 export type PasskeyErrorCode = keyof typeof ERRORS;
