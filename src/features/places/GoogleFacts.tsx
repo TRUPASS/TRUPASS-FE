@@ -19,7 +19,7 @@ export function GoogleFacts({ facts: g }: { facts: GoogleFactsView }) {
     </>
   );
   return (
-    <span className="gm">
+    <span className="g-facts">
       {g.walk && (
         <span className="i c2">
           <Icon name="pedestrian" size={14} />
@@ -33,7 +33,7 @@ export function GoogleFacts({ facts: g }: { facts: GoogleFactsView }) {
       ) : (
         stars && <span className="i">{stars}</span>
       )}
-      <span className="gm-by" translate="no">
+      <span className="g-facts-by" translate="no">
         {g.by}
       </span>
     </span>

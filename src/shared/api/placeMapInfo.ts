@@ -40,6 +40,9 @@ export interface PlaceMapInfo {
   places: Map<number, { rating: PlaceRating | null; walk: PlaceWalk | null }>;
 }
 
+/** 적어야 하는 글. 빈칸만 있으면 없는 것과 같다 */
+const isPhrase: Check<string> = (v): v is string => isText(v) && v.trim() !== '';
+
 const isRating: Check<number> = (v): v is number => isNumber(v) && v >= 1 && v <= 5;
 
 function readPlace(raw: unknown) {
@@ -58,8 +61,8 @@ function readPlace(raw: unknown) {
 function readMapInfo(raw: unknown): PlaceMapInfo {
   const v = record(raw);
   // 출처를 적을 수 없으면 값도 보여 줄 수 없다
-  const attribution = need(v.attribution, isText);
-  const walkNotice = orNull(v.walkNotice, isText);
+  const attribution = need(v.attribution, isPhrase);
+  const walkNotice = isPhrase(v.walkNotice) ? v.walkNotice : null;
   const places: PlaceMapInfo['places'] = new Map();
   for (const place of all(v.places, placeOrNull)) {
     if (!place) continue;

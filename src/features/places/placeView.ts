@@ -319,7 +319,8 @@ function googleOf(
   if (!info || (!walk && !rating)) return undefined;
   return {
     by: info.attribution,
-    walk: walk ? `${walk.text} (${walk.distance ?? p.distance})` : undefined,
+    // 추천 응답의 거리는 직선거리라 Google 의 값과 섞지 않는다
+    walk: walk ? walk.text + (walk.distance ? ` (${walk.distance})` : '') : undefined,
     rating: rating
       ? {
           value: rating.value.toFixed(1),

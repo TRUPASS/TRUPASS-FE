@@ -204,9 +204,9 @@ export function SearchPlacesScreen({ searchKey }: { searchKey: SearchKey }) {
   const rec = data?.hotel.current ? data : undefined;
   const stale = !!data && !data.hotel.current;
   // 평점과 실제 도보 시간: 추천을 띄운 뒤 한 번만 부른다(유료). Google 지도와만 함께 보여 줄 수 있어 지도 키가 없으면 부르지 않는다
-  // 캐시에 남은 옛 추천으로 먼저 부르지 않게, 이번에 연 뒤에 받은 추천일 때만 부른다. 없거나 실패하면 추천 응답의 어림값 그대로다
+  // 캐시에 남은 옛 추천으로 부르지 않게, 이번에 연 뒤에 받은 추천일 때만 부른다(다시 읽지 못했으면 부르지 않는다). 없거나 실패하면 추천 응답의 어림값 그대로다
   const mapInfo = usePlaceMapInfo(searchKey, userId, rec?.recommendationNo, {
-    enabled: !!mapsEnv().apiKey && places.isFetchedAfterMount,
+    enabled: !!mapsEnv().apiKey && places.isFetchedAfterMount && places.isSuccess,
   });
   const view = useMemo(() => (rec ? placesViewOf(rec, mapInfo) : undefined), [rec, mapInfo]);
   const acts = useMemo(() => (rec ? actsViewOf(rec, mapInfo) : undefined), [rec, mapInfo]);
