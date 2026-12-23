@@ -78,6 +78,32 @@ const open = async (opts) => {
 };
 const D = { viewport: { width: 1440, height: 900 } };
 const at = (page, path) => new URL(page.url()).pathname + new URL(page.url()).search === path;
+// 오른쪽이 잘려 보이지 않는 글자 · 버튼 · 입력칸. 바탕이 overflow-x: clip 이라 문서의 너비로는 넘침을 알 수 없어 요소마다 잰다.
+// 화면 너비와, 넘친 것을 자르는 상위 칸의 오른쪽 끝까지 본다. 옆으로 밀어 볼 수 있는 칸 안은 뺀다
+const spills = (page) =>
+  page.evaluate(() => {
+    const hasText = (el) =>
+      el.matches('button, a, input, select, textarea') ||
+      [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+    const edgeOf = (el) => {
+      let right = window.innerWidth;
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        const { overflowX } = getComputedStyle(p);
+        if (overflowX === 'auto' || overflowX === 'scroll') return Infinity;
+        if (overflowX !== 'visible') right = Math.min(right, p.getBoundingClientRect().right);
+      }
+      return right;
+    };
+    return [...document.querySelectorAll('body *')]
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0 || !hasText(el)) return false;
+        if (el.closest('[aria-hidden="true"], .vh')) return false;
+        return getComputedStyle(el).visibility !== 'hidden' && r.right > edgeOf(el) + 1;
+      })
+      .map((el) => `${el.tagName}.${el.className} ${el.textContent.trim().slice(0, 20)}`)
+      .slice(0, 5);
+  });
 // 화면을 넘긴다. 주소가 바뀐 뒤 새 화면이 그려지기까지 한 박자가 있으므로, 도착한 화면의 요소(ready)를 주면 그것까지 기다린다
 const go = async (page, pattern, action, ready) => {
   await Promise.all([page.waitForURL(pattern, { timeout: 8000 }), action()]).catch(() => {});
@@ -807,29 +833,25 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     (await page.evaluate(() => document.querySelector('.cta-bar .t-h3.num').textContent)) ===
       '1,010,400원',
   );
-  ok(
-    '모바일: 가로 넘침이 없다',
-    (await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 0,
-  );
+  const wide = await spills(page);
+  ok('모바일: 가로 넘침이 없다', wide.length === 0, wide.join(' | '));
   // 약관 화면: 로그인하지 않은 채 주소로 바로 연다
   const legal = [];
   for (const path of ['/terms', '/privacy', '/terms/payment', '/terms/marketing']) {
     await page.goto(url(path));
     await page.waitForSelector('article .lgl section', { timeout: 4000 }).catch(() => {});
-    legal.push(
-      await page.evaluate(() => ({
-        at: location.pathname,
-        title: document.querySelector('h1')?.textContent,
-        over: document.documentElement.scrollWidth - window.innerWidth,
-      })),
-    );
+    legal.push({
+      at: new URL(page.url()).pathname,
+      title: await page.textContent('h1').catch(() => ''),
+      over: await spills(page),
+    });
   }
   ok(
     '모바일: 약관 네 개가 로그인 없이 열리고 가로 넘침이 없다',
     legal.map((x) => x.at).join() === '/terms,/privacy,/terms/payment,/terms/marketing' &&
       legal.map((x) => x.title).join() ===
         '이용약관,개인정보 처리방침,전자금융거래 이용약관,마케팅 정보 수신' &&
-      legal.every((x) => x.over <= 0),
+      legal.every((x) => x.over.length === 0),
     JSON.stringify(legal),
   );
   await page.goto(url('/results'));
@@ -1297,6 +1319,10 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       .catch(() => false);
   await panel.getByRole('button').first().waitFor({ timeout: 4000 });
   await press('패스키를 모두 잃어버렸나요?');
+  await page.setViewportSize({ width: 360, height: 800 });
+  const tight = await spills(page);
+  ok('패스키 초기화: 360px 폭에서 넘치지 않는다', tight.length === 0, tight.join(' | '));
+  await page.setViewportSize(D.viewport);
   const warned = await panel.textContent();
   const mustAgree = await panel.getByRole('button', { name: '초기화 요청' }).isDisabled();
   await agree();
