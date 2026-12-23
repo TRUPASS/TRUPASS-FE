@@ -11,6 +11,9 @@ export const queryKeys = {
   // 숙소 주변 추천 장소 (가장 최근 추천)
   places: (searchId: number, versionNo: number) =>
     ['searches', searchId, 'versions', versionNo, 'places'] as const,
+  // 추천 장소의 평점 · 실제 도보 시간. 유료 호출이라 검색('searches', …)을 다시 읽을 때 따라 부르지 않게 이름을 따로 둔다
+  placeMapInfo: (owner: number, searchId: number, versionNo: number, recommendationNo: number) =>
+    ['place-map-info', owner, searchId, versionNo, recommendationNo] as const,
   // 검색 기록(버전 목록). 버전들의 앞부분이 되지 않게 'versions' 대신 'history' 로 둔다
   searchHistory: (searchId: number) => ['searches', searchId, 'history'] as const,
   // 새 검색 화면의 최근 검색. 검색 한 건에 딸린 키들('searches', …)의 앞부분이 되지 않게 이름을 따로 둔다

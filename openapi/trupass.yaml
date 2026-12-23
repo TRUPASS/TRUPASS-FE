@@ -1485,6 +1485,32 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
+  /searches/{searchId}/versions/{versionNo}/places/map-info:
+    get:
+      tags: [places]
+      operationId: getPlaceMapInfo
+      summary: 추천 장소의 평점과 실제 도보 시간 (Google Maps)
+      description: >-
+        가장 최근 추천의 장소마다 Google Maps 평점과 실제 길로 걸어가는 시간을 준다. 유료이고 저장할 수 없는 값이라 추천 응답과 나눴다.
+        추천을 화면에 띄운 뒤 한 번 부르고, 화면을 벗어나면 버린다(브라우저 저장소에도 두지 않는다).
+        값을 보여 주는 곳에는 attribution 을, 도보 시간을 보여 주면 walkNotice 도 함께 보여야 하고, Google 지도가 아닌 지도와 같이 쓰지 않는다.
+        지도 서비스가 실패하거나 한도가 차도 200 이고 못 찾은 값은 없다. 그때는 추천 응답의 어림값을 그대로 쓴다.
+      parameters:
+        - $ref: '#/components/parameters/SearchId'
+        - $ref: '#/components/parameters/VersionNo'
+      responses:
+        '200':
+          description: 값을 하나라도 찾은 장소만 들어 있다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponsePlaceMapInfo'
+        default:
+          description: 'PLACE404_2(추천이 없다) · 401 등'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
 components:
   securitySchemes:
     bearerAuth:
@@ -4569,6 +4595,76 @@ components:
           nullable: true
           description: 장소 화면 아래 입력창의 수정 요청. 앞서 보낸 수정 요청은 이어서 적용되고 겹치면 나중 요청이 우선한다
           example: 조용한 곳 위주로, 라멘집도 넣어 줘
+    PlaceMapInfo:
+      type: object
+      description: 추천 장소의 평점과 실제 도보 시간(Google Maps). 화면에 보여 줄 때마다 받고 저장하지 않는다
+      required: [recommendationNo, attribution, walkNotice, places]
+      properties:
+        recommendationNo:
+          type: integer
+          format: int32
+          description: 어느 추천의 장소인지. 지금 보고 있는 추천의 recommendationNo 와 다르면 버린다
+        attribution:
+          type: string
+          description: 평점 · 도보 시간 옆에 그대로 보여야 하는 출처
+          example: Google Maps
+        walkNotice:
+          type: string
+          nullable: true
+          description: 도보 시간을 하나라도 보여 주면 함께 보여야 하는 안내. 도보 시간이 없으면 null
+        places:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaceMapInfoItem'
+    PlaceMapInfoItem:
+      type: object
+      description: 장소 한 곳의 평점과 도보 시간. 못 찾은 값은 null 이고, 그때는 추천 응답의 어림값을 쓴다
+      required: [no, rating, ratingCount, ratingUrl, walkMinutes, walk, distance]
+      properties:
+        no:
+          type: integer
+          format: int32
+          description: 추천 응답의 places[].no
+        rating:
+          type: number
+          format: double
+          nullable: true
+          description: 평점(1.0 ~ 5.0)
+          example: 4.5
+        ratingCount:
+          type: integer
+          format: int32
+          nullable: true
+          description: 평점을 준 사람 수
+        ratingUrl:
+          type: string
+          nullable: true
+          description: Google Maps 의 그 장소 주소
+        walkMinutes:
+          type: integer
+          format: int32
+          nullable: true
+          description: 실제 길로 걸어가는 시간(분, 올림)
+        walk:
+          type: string
+          nullable: true
+          example: 도보 8분
+        distance:
+          type: string
+          nullable: true
+          description: 실제 길의 거리
+          example: 652m
+    ApiResponsePlaceMapInfo:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/PlaceMapInfo'
     PlaceRecommendation:
       type: object
       description: 숙소 위치와 추천 장소 화면 한 장
@@ -4781,7 +4877,8 @@ components:
           format: int32
         walk:
           type: string
-          example: 도보 6분
+          description: 직선거리로 어림한 시간. 실제 길로 잰 시간은 map-info 가 준다
+          example: 도보 약 6분
         website:
           type: string
           nullable: true
