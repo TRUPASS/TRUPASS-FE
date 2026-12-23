@@ -378,7 +378,7 @@ export function PasskeysPage() {
 
             {passkeys.length > 0 &&
               (prepared ? (
-                <div className="pnl-f">
+                <div className="pnl-f stack">
                   <span className="t-md">본인 확인을 마쳤습니다. 새 패스키를 만들어 주세요.</span>
                   <div className="acts">
                     <Button
@@ -395,7 +395,7 @@ export function PasskeysPage() {
                   </div>
                 </div>
               ) : (
-                <div className="pnl-f">
+                <div className="pnl-f stack">
                   <span className="t-sm c2">
                     {full
                       ? `패스키는 ${PASSKEY_LIMIT}개까지 등록할 수 있습니다.`

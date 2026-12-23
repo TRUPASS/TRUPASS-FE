@@ -143,6 +143,7 @@ export function PasskeyReset(props: PasskeyResetProps) {
           <div className="row">
             <Button
               kind="txt"
+              after={open ? 'chevron--up' : 'chevron--down'}
               aria-expanded={open}
               disabled={blocked}
               onClick={() => {
@@ -162,9 +163,9 @@ export function PasskeyReset(props: PasskeyResetProps) {
             text={
               <>
                 <p className="t-md c2">
-                  등록한 패스키를 하나도 쓸 수 없을 때만 초기화해 주세요. 본인이 아닌 사람이 요청한
-                  것일 수 있어, 요청하고 <b className="w6">{WAIT_TEXT}을 기다린 뒤</b>에 끝낼 수
-                  있습니다. 그 뒤 {WINDOW_TEXT} 안에 이 화면에서 끝내 주세요.
+                  등록한 패스키를 하나도 쓸 수 없을 때만 초기화해 주세요. 다른 사람이 요청했을 때
+                  알아채고 취소할 수 있도록, 요청하고 <b className="w6">{WAIT_TEXT}을 기다린 뒤</b>
+                  에 끝낼 수 있습니다. 그 뒤 {WINDOW_TEXT} 안에 이 화면에서 끝내 주세요.
                 </p>
                 <Losses />
                 <p className="t-sm c3">
