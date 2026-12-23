@@ -23,6 +23,7 @@ import {
   draftView,
   mandateRefusal,
   parseCheckoutScenario,
+  passportExpiresBefore,
   quoteOf,
   usedThisMonth,
   type CheckoutErrorCode,
@@ -866,7 +867,7 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
     }),
 
     // ── 주문(결제). 백엔드 CheckoutDraftService · CheckoutService 와 같은 검사 순서다 ──
-    // CHECKOUT503_1 · MERCHANT404_1 · MERCHANT502_1 등은 테스트에서 server.use(...) 로 덮어써서 낸다.
+    // CHECKOUT503_1 · MERCHANT502_1 등은 테스트에서 server.use(...) 로 덮어써서 낸다.
     http.post(api('/checkouts'), async ({ request }) => {
       const user = signedInUser(request);
       if (user instanceof Response) return user;
@@ -895,6 +896,12 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       }
       if (travelers.some((t) => !t.passport)) return checkoutFailure('CHECKOUT400_3');
       const mandate = mockDb.activeMandateOf(user.userId, now);
+      const card = mandate?.document ?? { cardCompany: '', cardLast4: '' };
+      const trip = tripOf(search, combination, card, now);
+      const endsOn = trip.flight.inbound?.arrivingAt.slice(0, 10) ?? trip.stay.checkOut;
+      if (travelers.some((t) => passportExpiresBefore(t, endsOn))) {
+        return checkoutFailure('CHECKOUT400_4');
+      }
       const used = usedThisMonth(mockDb.checkoutsOf(user.userId), now);
       // 판매자에게 묻기 전에 검색 금액으로 한 번, 견적을 받은 뒤 확정한 금액으로 한 번 더 본다
       const searched = combination.flightAmount + combination.stayAmount;
@@ -904,6 +911,8 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM),
       );
       if (scenario === 'paySoldOut') return checkoutFailure('MERCHANT409_1');
+      if (scenario === 'payFareExpired') return checkoutFailure('MERCHANT404_1');
+      if (scenario === 'payNotBookable') return checkoutFailure('MERCHANT422_2');
       const quote = quoteOf(combination, scenario, now);
       const refused = mandateRefusal(mandate, quote.totalAmount, used);
       if (refused || !mandate) return mandateFailure(refused ?? 'MANDATE404_2');
@@ -914,7 +923,7 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         ...quote,
         mandateId: mandate.mandateId,
         paymentMethodId: mandate.paymentMethodId,
-        trip: tripOf(search, combination, mandate.document, now),
+        trip,
         scenario,
         createdAt: now,
       });

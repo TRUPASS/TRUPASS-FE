@@ -15,6 +15,8 @@ type Step = Schemas['CheckoutProgressStep'];
  * 주문 목 시나리오 (?mockScenario= 로 고른다. 결제 확인 화면의 주소에 붙이면 초안을 만들 때 정해져 그 주문 내내 쓴다)
  * - payPriceChanged: 판매자 견적이 검색할 때와 다르다 (priceChanged)
  * - paySoldOut: 초안을 만들 때 품절 (409 MERCHANT409_1)
+ * - payFareExpired: 초안을 만들 때 요금이 만료됐다 (404 MERCHANT404_1)
+ * - payNotBookable: 앱에서 바로 예약할 수 없는 상품이다 (422 MERCHANT422_2)
  * - payQuoteShort: 견적이 20초 뒤에 만료된다
  * - payDeclined: 내 카드 결제가 거절돼 모두 되돌린다 (COMPENSATED · PAYMENT422_1)
  * - payRolledBack: 마지막 확정이 실패해 모두 되돌린다 (COMPENSATED · MERCHANT409_1)
@@ -24,6 +26,8 @@ type Step = Schemas['CheckoutProgressStep'];
 export const CHECKOUT_SCENARIOS = [
   'payPriceChanged',
   'paySoldOut',
+  'payFareExpired',
+  'payNotBookable',
   'payQuoteShort',
   'payDeclined',
   'payRolledBack',
@@ -63,12 +67,21 @@ export interface MockCheckout {
 export const CHECKOUT_ERRORS = {
   CHECKOUT400_2: [400, '여행자 수가 검색한 인원과 다릅니다. 인원만큼 여행자를 골라 주세요.'],
   CHECKOUT400_3: [400, '항공권을 예약하려면 모든 여행자의 여권 정보가 필요합니다.'],
+  CHECKOUT400_4: [
+    400,
+    '여행이 끝나기 전에 만료되는 여권이 있습니다. 여권을 갱신한 뒤 새 여권 정보를 넣어 주세요.',
+  ],
   CHECKOUT404_1: [404, '주문을 찾을 수 없습니다.'],
   CHECKOUT409_1: [409, '현재 주문 상태에서 할 수 없는 요청입니다.'],
   CHECKOUT409_3: [409, '진행 중인 주문이 있습니다. 끝난 뒤 다시 시도해 주세요.'],
   CHECKOUT409_4: [409, '견적 유효시간이 지났습니다. 주문을 다시 만들어 주세요.'],
   CHECKOUT409_5: [409, '결제 권한이 바뀌었습니다. 주문을 다시 만들어 주세요.'],
+  MERCHANT404_1: [404, '상품을 찾을 수 없습니다.'],
   MERCHANT409_1: [409, '품절된 상품입니다.'],
+  MERCHANT422_2: [
+    422,
+    '앱에서 바로 예약할 수 없는 상품입니다. 다른 항공편이나 숙소를 골라 주세요.',
+  ],
 } as const;
 export type CheckoutErrorCode = keyof typeof CHECKOUT_ERRORS;
 
@@ -156,11 +169,23 @@ export function mandateRefusal(
 
 const mask = (number: string) => `${'*'.repeat(Math.max(0, number.length - 4))}${number.slice(-4)}`;
 
+/** 여권이 그날 전에 만료되는가 (만료일 당일까지 유효하다) */
+export const passportExpiresBefore = (t: MockTraveler, day: string) =>
+  t.passport !== null && t.passport.expiresOn < day;
+
+/** 입국일의 6개월 뒤. 없는 날이면 말일이다 (백엔드 LocalDate.plusMonths(6)) */
+function sixMonthsAfter(day: string): string {
+  const [year = 0, month = 1, date = 1] = day.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year, month + 6, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month + 5, Math.min(date, lastDay))).toISOString().slice(0, 10);
+}
+
 export function draftView(
   order: MockCheckout,
   mandate: MockMandate,
   travelers: MockTraveler[],
 ): Schemas['CheckoutDraft'] {
+  const enters = order.trip?.flight.outbound.arrivingAt.slice(0, 10);
   return {
     checkoutId: order.checkoutId,
     status: 'DRAFT',
@@ -178,6 +203,7 @@ export function draftView(
       familyName: t.familyName,
       givenName: t.givenName,
       passportNumberMasked: t.passport ? mask(t.passport.number) : null,
+      passportExpiresSoon: !!enters && passportExpiresBefore(t, sixMonthsAfter(enters)),
     })),
   };
 }
