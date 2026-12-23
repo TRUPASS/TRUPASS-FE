@@ -97,7 +97,7 @@ export const SENT_MAIL: TripMail = {
 export function tripDocuments(
   mail: TripMail | null = SENT_MAIL,
   orderNo = 'TP-20261222-0007',
-): TripDocuments {
+): Omit<TripDocuments, 'held'> {
   return {
     documents: [
       { type: 'RECEIPT', title: '결제 영수증', fileName: `trupass-${orderNo}-receipt.pdf` },

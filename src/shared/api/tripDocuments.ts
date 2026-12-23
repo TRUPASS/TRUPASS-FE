@@ -18,8 +18,10 @@ export interface TripMail {
 }
 
 export interface TripDocuments {
-  /** 받을 수 있는 문서. 확인 중인 예약이면 비어 있다 */
+  /** 받을 수 있는 문서 가운데 아는 것 */
   documents: TripDocument[];
+  /** 확인 중인 예약이라 서버가 문서를 주지 않는다(빈 목록). 모르는 문서만 온 것과 다르다 */
+  held: boolean;
   /** 가장 최근에 요청한 메일. 보낸 적이 없으면 null */
   mail: TripMail | null;
 }
@@ -44,8 +46,10 @@ export async function getTripDocuments(tripId: number): Promise<TripDocuments> {
   const res = await apiClient.GET('/trips/{tripId}/documents', { params: { path: { tripId } } });
   return readResult(res, (raw) => {
     const v = record(raw);
+    const documents = all(v.documents, record);
     return {
-      documents: all(v.documents, record)
+      held: documents.length === 0,
+      documents: documents
         // 나중에 생긴 문서는 무엇인지 모르므로 뺀다. 문서함 전체를 못 보게 하지 않는다
         .filter((doc) => isDocumentType(doc.type))
         .map(({ type, title, fileName }) => ({

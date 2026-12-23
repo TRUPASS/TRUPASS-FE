@@ -37,9 +37,9 @@ export function useTripDocuments(tripId: number) {
     const timer = window.setTimeout(() => setGaveUp(watching), MAIL_WATCH_MS);
     return () => window.clearTimeout(timer);
   }, [watching]);
-  // 문서가 비었으면 예약이 확인 중으로 바뀐 것이다. 여행을 다시 읽어 확정으로 보이던 화면을 맞춘다
+  // 서버가 문서를 주지 않으면 예약이 확인 중으로 바뀐 것이다. 여행을 다시 읽어 확정으로 보이던 화면을 맞춘다
   const client = useQueryClient();
-  const held = query.data?.documents.length === 0;
+  const held = query.data?.held;
   useEffect(() => {
     if (!held) return;
     void client.invalidateQueries({ queryKey: queryKeys.tripList });

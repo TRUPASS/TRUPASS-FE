@@ -17,7 +17,7 @@ describe('문서함 응답 읽기', () => {
   it('mail · sentAt 은 키가 빠져 와도 null 로 본다', async () => {
     const { documents } = tripDocuments();
     answer({ documents });
-    expect(await getTripDocuments(7)).toEqual({ documents, mail: null });
+    expect(await getTripDocuments(7)).toEqual({ documents, held: false, mail: null });
     answer({ documents, mail: PENDING });
     expect((await getTripDocuments(7)).mail).toEqual({ ...PENDING, sentAt: null });
   });
@@ -33,6 +33,13 @@ describe('문서함 응답 읽기', () => {
     expect(docs.mail?.status).toBe('UNKNOWN');
     answer({ documents, mail: { status: 'SENT' } }); // 요청한 시각이 없다
     expect((await getTripDocuments(7)).mail?.status).toBe('UNKNOWN');
+  });
+
+  it('목록이 비었을 때만 확인 중으로 본다. 모르는 문서만 왔으면 확인 중이 아니다', async () => {
+    answer({ documents: [], mail: null });
+    expect(await getTripDocuments(7)).toMatchObject({ documents: [], held: true });
+    answer({ documents: [{ type: 'EXPERIENCE', title: '체험 확정서' }], mail: null });
+    expect(await getTripDocuments(7)).toMatchObject({ documents: [], held: false });
   });
 
   it('아는 문서의 이름이 없거나 목록이 아니면 실패로 본다', async () => {

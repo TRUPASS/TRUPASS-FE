@@ -235,6 +235,22 @@ describe('문서함', () => {
     },
   );
 
+  it.each(SCREENS)(
+    '%s: 모르는 문서만 왔으면 확인 중이라고 하지 않고, 모두 받기와 메일은 그대로 둔다',
+    async (_, path) => {
+      const now = serve();
+      now.documents = () =>
+        HttpResponse.json(
+          ok({ documents: [{ type: 'EXPERIENCE', title: '체험 확정서' }], mail: SENT_MAIL }),
+        );
+      openPay(path);
+      expect(await button('모든 문서 모두 PDF로 받기')).toBeEnabled();
+      expect(await button(RESEND)).toBeEnabled();
+      expect(document.body).not.toHaveTextContent('확인이 끝날 때까지');
+      expect(document.body).not.toHaveTextContent('체험 확정서');
+    },
+  );
+
   it.each(['pdf', 'mail'] as const)(
     '누르는 사이 확인 중으로 바뀌었으면(DOCUMENT409_1, %s) 확인 중 화면으로 바꾼다',
     async (what) => {
@@ -290,7 +306,10 @@ describe('문서함', () => {
     expect(await screen.findByText(/other@example\.com 주소로/)).toBeInTheDocument();
     give();
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(client.getQueryData(queryKeys.tripDocuments(7))).toEqual(tripDocuments());
+    expect(client.getQueryData(queryKeys.tripDocuments(7))).toEqual({
+      ...tripDocuments(),
+      held: false,
+    });
     expect(screen.getByRole('button', { name: RESEND })).toBeEnabled();
   });
 });

@@ -49,7 +49,7 @@ export function DocsGate({
           />
         </div>
       )}
-      {data && (data.documents.length > 0 ? children(data) : <DocsHeld />)}
+      {data && (data.held ? <DocsHeld /> : children(data))}
     </>
   );
 }
