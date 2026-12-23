@@ -526,21 +526,15 @@ function paymentRow(order, now) {
   };
 }
 
-/** 이 주문의 결과가 정해진 때마다 한 건. 번호는 주문마다 확정이 홀수, 취소가 짝수다 */
-function noticesOf(order, now) {
+/** 지금까지 정해진 이 주문의 결과마다 알림 한 건 */
+function outcomesOf(order, now) {
   const { finishedAt, cancellation } = checkoutProgress(order, now);
   const { title } = order.approvedAt ? tripDetail(order, now).summary : {};
-  const notice = (n, type, createdAt) =>
-    createdAt && {
-      notificationId: order.checkoutId * 2 - n,
-      type,
-      subject: title,
-      checkoutId: order.checkoutId,
-      createdAt,
-    };
+  const notice = (type, createdAt) =>
+    createdAt && { type, subject: title, checkoutId: order.checkoutId, createdAt };
   return [
-    notice(0, 'BOOKING_CANCELLED', cancellation?.cancelledAt),
-    notice(1, 'BOOKING_CONFIRMED', finishedAt),
+    notice('BOOKING_CONFIRMED', finishedAt),
+    notice('BOOKING_CANCELLED', cancellation?.cancelledAt),
   ].filter(Boolean);
 }
 
@@ -557,7 +551,26 @@ export function createFakeBackend({ now = Date.now } = {}) {
   const stepUps = new Map(); // 재확인 토큰 → { userId, action, targetId }. 확인하면 지운다
   const asking = new Map(); // userId → 진행 중인 재확인 { action, targetId }
   const orders = new Map(); // checkoutId → 주문. 여행자는 담지 않는다
+  const notices = []; // 적은 알림 { userId, item }. 번호는 적은 순서대로 붙는다
   const readUpTo = new Map(); // userId → 읽은 알림 가운데 가장 큰 번호
+
+  const addNotice = (userId, item) =>
+    notices.push({ userId, item: { notificationId: notices.length + 1, ...item } });
+  /** 그사이 정해진 주문의 결과를 알림으로 적고, 이 사람의 알림을 최근 순으로 준다 */
+  const noticesOf = (userId, at) => {
+    const known = ({ type, checkoutId }) =>
+      notices.some(({ item }) => item.type === type && item.checkoutId === checkoutId);
+    [...orders.values()]
+      .filter((o) => o.userId === userId)
+      .flatMap((o) => outcomesOf(o, at))
+      .filter((n) => !known(n))
+      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+      .forEach((n) => addNotice(userId, n));
+    return notices
+      .filter((n) => n.userId === userId)
+      .map(({ item }) => ({ ...item, read: item.notificationId <= (readUpTo.get(userId) ?? 0) }))
+      .reverse();
+  };
 
   const issue = (userId) => {
     seq += 1;
@@ -1011,11 +1024,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
       if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
       const at = now();
       const mine = [...orders.values()].filter((o) => o.userId === userId).reverse();
-      const notices = () =>
-        mine
-          .flatMap((o) => noticesOf(o, at))
-          .map((n) => ({ ...n, read: n.notificationId <= (readUpTo.get(userId) ?? 0) }));
-      const unreadCount = () => notices().filter((n) => !n.read).length;
+      const unreadCount = () => noticesOf(userId, at).filter((n) => !n.read).length;
       switch (`${req.method()} ${path}`) {
         case 'GET /payments': {
           const paid = mine.filter(
@@ -1025,11 +1034,13 @@ export function createFakeBackend({ now = Date.now } = {}) {
           return ok({ items: paid.map((o) => paymentRow(o, at)), nextBefore: null });
         }
         case 'GET /notifications':
-          return ok({ items: notices(), unreadCount: unreadCount(), nextBefore: null });
+          return ok({ items: noticesOf(userId, at), unreadCount: unreadCount(), nextBefore: null });
         case 'GET /notifications/unread-count':
           return ok({ unreadCount: unreadCount() });
         case 'POST /notifications/read':
-          if (!(body?.upTo > 0)) return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+          if (!Number.isInteger(body?.upTo) || body.upTo <= 0) {
+            return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+          }
           readUpTo.set(userId, Math.max(readUpTo.get(userId) ?? 0, body.upTo));
           return ok({ unreadCount: unreadCount() });
         default:

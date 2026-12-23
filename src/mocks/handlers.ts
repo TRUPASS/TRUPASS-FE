@@ -1099,7 +1099,7 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       if (upTo === undefined || upTo === null) {
         return INVALID_INPUT({ upTo: '널이어서는 안됩니다' });
       }
-      if (typeof upTo !== 'number' || upTo <= 0)
+      if (typeof upTo !== 'number' || !Number.isInteger(upTo) || upTo <= 0)
         return INVALID_INPUT({ upTo: '0보다 커야 합니다' });
       noticesOf(user);
       mockDb.readNotifications(user.userId, upTo);
