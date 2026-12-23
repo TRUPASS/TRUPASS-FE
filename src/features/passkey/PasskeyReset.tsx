@@ -137,6 +137,14 @@ export function PasskeyReset(props: PasskeyResetProps) {
             busy={query.isFetching}
           />
         )}
+        {/* 요청의 답을 받지 못한 뒤일 수 있다. 앞서 받은 상태를 지금 상태처럼 보여 주지 않는다 */}
+        {query.isError && reset && (
+          <LoadFailed
+            text="최신 상태를 불러오지 못해 앞서 받은 상태를 보여 줍니다."
+            retry={() => void edit.reloadAll()}
+            busy={query.isFetching}
+          />
+        )}
         {!reset && !failed && <Loading text="패스키 초기화 상태를 확인하는 중입니다" />}
 
         {canAsk && (
