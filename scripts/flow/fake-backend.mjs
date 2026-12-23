@@ -84,6 +84,14 @@ const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 /** 이 시각의 한국 날짜 'YYYY-MM-DD'. 앱의 src/shared/lib/seoulDate.ts 와 같은 규칙이다 */
 const seoulDate = (ms) => new Date(ms + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
+/** 그날의 몇 달 뒤. 없는 날이면 말일이다 (백엔드 LocalDate.plusMonths) */
+function plusMonths(day, months) {
+  const [year, month, date] = day.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year, month + months, 0)).getUTCDate();
+  const moved = new Date(Date.UTC(year, month - 1 + months, Math.min(date, lastDay)));
+  return moved.toISOString().slice(0, 10);
+}
+
 /**
  * 이 시각에 서명하는 1년짜리 결제 권한의 유효기간: 오늘(한국 날짜)부터 1년 뒤의 하루 전까지.
  * 그 달에 없는 날이면 말일로 본다 (앱의 lastDayOfTerm 과 같다)
@@ -195,9 +203,10 @@ function offerFlights() {
 
 // 결제 확인에서 고르는 여행자. 여권번호는 끝 4자리만 준다
 const TRAVELERS = [
-  [1, true, 'HONG', 'GILDONG', '1994-03-22', 'FEMALE', '1234'],
-  [2, false, 'KIM', 'MINSU', '1993-07-09', 'MALE', '5678'],
-].map(([travelerId, self, familyName, givenName, birthDate, gender, last4]) => ({
+  [1, true, 'HONG', 'GILDONG', '1994-03-22', 'FEMALE', '1234', '2032-01-01'],
+  // 여행은 끝까지 유효하지만 입국일부터 6개월 안에 만료된다
+  [2, false, 'KIM', 'MINSU', '1993-07-09', 'MALE', '5678', '2027-05-01'],
+].map(([travelerId, self, familyName, givenName, birthDate, gender, last4, expiresOn]) => ({
   travelerId,
   self,
   nameKo: null,
@@ -206,7 +215,7 @@ const TRAVELERS = [
   birthDate,
   gender,
   nationality: 'KR',
-  passport: { numberMasked: `*****${last4}`, expiresOn: '2032-01-01', issuingCountry: 'KR' },
+  passport: { numberMasked: `*****${last4}`, expiresOn, issuingCountry: 'KR' },
   createdAt: '2026-12-01T00:00:00Z',
   updatedAt: '2026-12-01T00:00:00Z',
 }));
@@ -764,7 +773,13 @@ export function createFakeBackend({ now = Date.now } = {}) {
         if (picked.length !== c.flight.passengerCount) {
           return fail(400, 'CHECKOUT400_2', '여행자 수가 검색한 인원과 다릅니다.');
         }
+        const { outbound, inbound } = tripOf(c).flight;
+        const expiresBefore = (t, day) => t.passport.expiresOn < day;
+        if (picked.some((t) => expiresBefore(t, inbound.arrivingAt.slice(0, 10)))) {
+          return fail(400, 'CHECKOUT400_4', '여행이 끝나기 전에 만료되는 여권이 있습니다.');
+        }
         if (!mandate) return noMandate();
+        const safeUntil = plusMonths(outbound.arrivingAt.slice(0, 10), 6);
         const item = (merchantId, category, title, amount) => ({
           merchantId,
           category,
@@ -820,6 +835,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
               familyName: t.familyName,
               givenName: t.givenName,
               passportNumberMasked: t.passport.numberMasked,
+              passportExpiresSoon: expiresBefore(t, safeUntil),
             })),
           },
         });

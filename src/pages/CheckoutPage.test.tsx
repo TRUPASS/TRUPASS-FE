@@ -6,6 +6,7 @@ import { routes } from '@/app/routes';
 import { mockDb } from '@/mocks/db';
 import { failure, ok } from '@/mocks/fixtures/auth';
 import { combinationOf } from '@/mocks/fixtures/search';
+import { tripOf } from '@/mocks/fixtures/trips';
 import { handlers } from '@/mocks/handlers';
 import type { CheckoutProgress } from '@/shared/api/checkout';
 import { queryKeys } from '@/shared/api/queries/keys';
@@ -193,6 +194,42 @@ describe('결제 확인: 금액 확인과 승인', () => {
     expect(stored).not.toContain('M12345670');
     expect(stored).not.toContain(approvals[0]!.token!);
   }, 15_000);
+
+  it('여권 만료일이 가까운 여행자는 그 여행자 옆에 알리고, 결제는 막지 않는다', async () => {
+    const { travelers } = readyToPay();
+    // 입국하고 석 달쯤 뒤에 만료된다 (여행이 끝날 때까지는 유효하다)
+    const card = { cardCompany: '', cardLast4: '' };
+    const { flight } = tripOf(mockDb.findSearch(1, 1)!, amounts(), card, Date.now());
+    const entered = Date.parse(flight.outbound.arrivingAt.slice(0, 10));
+    travelers[1]!.passport!.expiresOn = new Date(entered + 90 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    await quoted();
+    expect(await screen.findByRole('button', { name: APPROVE })).toBeEnabled();
+    const panel = screen.getByRole('region', { name: '탑승객 · 투숙객' });
+    const row = (name: string) => within(panel).getByText(name).closest<HTMLElement>('.pax')!;
+    expect(within(row('KIM MINSU')).getByText('여권 만료일 가까움')).toBeInTheDocument();
+    expect(within(row('HONG GILDONG')).getByText('여권 정보 입력됨')).toBeInTheDocument();
+    expect(within(panel).getByRole('status')).toHaveTextContent(
+      /^KIM MINSU 님의 여권 만료일이 가깝습니다.*입국 조건을 확인해 주세요/,
+    );
+    expect(within(rail()).getByText(/여권 만료일이 가까운 여행자가 있습니다/)).toBeInTheDocument();
+  });
+
+  it('passportExpiresSoon 이 없는 초안은 만료가 가깝지 않은 것으로 읽는다', async () => {
+    readyToPay();
+    server.use(
+      http.post('*/checkouts', async ({ request }) => {
+        const res = await getResponse(handlers, request);
+        const body = (await res!.json()) as { result: { travelers: Record<string, unknown>[] } };
+        for (const t of body.result.travelers) delete t.passportExpiresSoon;
+        return HttpResponse.json(body, { status: 201 });
+      }),
+    );
+    await quoted();
+    expect(await screen.findByRole('button', { name: APPROVE })).toBeEnabled();
+    expect(screen.queryByText(/여권 만료일/)).toBeNull();
+  });
 
   it('[결제 금액 확인]과 승인 버튼은 두 번 눌러도 한 번만 보낸다', async () => {
     readyToPay();
@@ -536,6 +573,7 @@ describe('결제 확인: 막혔을 때의 안내', () => {
   });
 
   it.each([
+    [404, 'MERCHANT404_1', /요금이 만료됐거나.*다시 검색해/, '검색 결과로', 'link'],
     [409, 'MERCHANT409_1', /품절된 상품입니다/, '검색 결과로', 'link'],
     [404, 'COMBINATION404_1', /결제할 조합이 없습니다/, '검색 결과로', 'link'],
     [404, 'SEARCH404_1', /검색 결과를 다시 확인해 주세요/, '검색 결과로', 'link'],
@@ -552,6 +590,43 @@ describe('결제 확인: 막혔을 때의 안내', () => {
       expect(within(rail()).getByRole(role, { name })).toBeInTheDocument();
     },
   );
+
+  it('여행이 끝나기 전에 만료되는 여권(CHECKOUT400_4)은 서버 문구로 알리고 여행자로 보내며 목록을 다시 읽는다', async () => {
+    const { travelers } = readyToPay();
+    travelers[1]!.passport!.expiresOn = '2020-01-01';
+    let reads = 0;
+    let readsBefore = 0;
+    server.use(
+      http.get('*/travelers', () => {
+        reads += 1;
+        return undefined;
+      }),
+      http.post('*/checkouts', () => {
+        readsBefore = reads;
+        return undefined;
+      }),
+    );
+    await quoted();
+    expect(
+      await within(rail()).findByText(
+        '여행이 끝나기 전에 만료되는 여권이 있습니다. 여권을 갱신한 뒤 새 여권 정보를 넣어 주세요.',
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(reads).toBe(readsBefore + 1));
+    await userEvent.click(within(rail()).getByRole('button', { name: '탑승객 · 투숙객 확인하기' }));
+    expect(screen.getByRole('heading', { name: '탑승객 · 투숙객' })).toHaveFocus();
+  });
+
+  it('앱에서 예약할 수 없는 상품(MERCHANT422_2)은 서버 문구를 보여 주고 결과 화면으로 보낸다', async () => {
+    readyToPay();
+    failQuote(422, 'MERCHANT422_2', '이 항공편은 앱에서 바로 예약할 수 없습니다.');
+    const { router } = await quoted();
+    expect(
+      await within(rail()).findByText('이 항공편은 앱에서 바로 예약할 수 없습니다.'),
+    ).toBeInTheDocument();
+    await userEvent.click(within(rail()).getByRole('link', { name: '검색 결과로' }));
+    expect(router.state.location.pathname).toBe(routes.results);
+  });
 
   it('동의를 풀면 [다시 시도]도 막고, 다시 동의하면 연다', async () => {
     readyToPay();

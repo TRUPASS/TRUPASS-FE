@@ -896,6 +896,15 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     ['318,000원', '276,400원', '594,400원', '목업카드 ···· 4821'].every((t) => priced.includes(t)),
     priced,
   );
+  const pax = await page.textContent('.pnl:has(#pay-pax-h)');
+  ok(
+    '결제 확인: 여권 만료일이 가까운 여행자를 알리고, 승인은 막지 않는다',
+    pax.includes('여권 만료일 가까움') &&
+      pax.includes('KIM MINSU 님의 여권 만료일이 가깝습니다') &&
+      !pax.includes('HONG GILDONG 님') &&
+      (await page.isEnabled('button:has-text("패스키로 승인하고 결제")')),
+    pax,
+  );
   const drafts = backend.calls.slice(before).filter((c) => c === 'POST /checkouts (토큰)');
   ok('결제 확인: 두 번 눌러도 주문 초안은 하나만 만든다', drafts.length === 1, drafts.join(', '));
   await go(page, '**/pay/processing?**', () =>
