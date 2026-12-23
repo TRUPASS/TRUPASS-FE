@@ -3,7 +3,7 @@ import { asset } from '@/shared/lib/assets';
 import { BRANDS, type BrandKey } from './brands';
 
 /**
- * 회사 마크 (요금 조회처 · 지도 · 후기 사이트). 연동을 가정한 예시이며 실제 제휴 관계를 뜻하지 않는다.
+ * 회사 마크 (요금 조회처 · 지도 · 후기 사이트). 어디에서 가져온 값인지 알리는 것이고 제휴 관계를 뜻하지 않는다.
  * 그리는 방법은 마크마다 다르다: 가로로 긴 워드마크는 글자 띠만 잘라 넓게, 색이 옅은 마크는 회사 색 바탕 위에 올린다.
  */
 export function BrandMark({ name, size = 16 }: { name: BrandKey; size?: number }) {

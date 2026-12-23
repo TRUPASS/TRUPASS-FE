@@ -20,7 +20,7 @@
 ## 회사 마크
 
 - 요금 조회처 · 지도 · 후기 사이트의 마크: [Simple Icons](https://simpleicons.org) 16.35.0, CC0 1.0. 화면에 쓰는 여덟 개(Trip.com · Expedia · Booking.com · Hotels.com · Google Maps · Tripadvisor · Tabelog · Naver)만 `src/shared/ui/brands.ts` 에 담았다.
-- 마크와 이름의 상표권은 각 회사에 있다. 화면에 적은 회사는 연동을 가정한 예시이며 실제 제휴 관계가 아니다. 같은 내용을 랜딩과 앱 화면의 푸터에 적었다.
+- 마크와 이름의 상표권은 각 회사에 있다. 마크는 값을 어디에서 가져왔는지 알리는 것이고 제휴 관계를 뜻하지 않는다. 항공권 요금은 Duffel, 숙소 요금은 LiteAPI 의 테스트 환경에서 조회하며, 그 사실을 랜딩 · 새 검색 · 앱 화면의 푸터에 적었다. Trip.com · Expedia · Booking.com · Hotels.com 은 로그인 없이 보는 예시 데이터와 후기 링크의 출처 표시에만 쓴다.
 - 작은 크기(14~16px)에서도 알아볼 수 있도록 그리는 방법만 조정했다. 가로로 긴 Trip.com 워드마크는 글자가 있는 띠만 잘라 넓게 쓰고, 색이 옅은 Tripadvisor · Tabelog · Naver 는 회사 색 바탕 위에 마크를 올렸다. 마크의 모양은 바꾸지 않았다. 실제 서비스에서는 각 회사의 브랜드 가이드에 맞는 공식 자료로 바꾼다.
 - 항공사 로고: `src/assets/brands/koreanair.svg` 는 [Korean Air 2025.svg](https://commons.wikimedia.org/wiki/File:Korean_Air_2025.svg)(Korean Air, Lippincott 디자인), `src/assets/brands/jejuair.svg` 는 [Jeju Air Logo.svg](https://commons.wikimedia.org/wiki/File:Jeju_Air_Logo.svg)(Jeju Air, 벡터화 Jeromi Mikhael)이다. 둘 다 Wikimedia Commons 에 퍼블릭 도메인(저작권 보호 대상이 아닌 단순한 로고)으로 올라 있고, 상표로 보호된다. 받은 파일에서 화면에 필요 없는 정의(mask · id · class)만 걷어 냈다. 모양과 색은 원본 그대로다.
 - Google 로그인 버튼의 G 마크는 Google 의 상표이며 로그인 버튼 용도로만 썼다.

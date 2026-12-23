@@ -11,6 +11,8 @@ import { Steps } from '@/shared/ui/Steps';
 import { Section } from './Section';
 
 const SOURCES: BrandKey[] = [
+  'duffel',
+  'liteapi',
   'tripdotcom',
   'expedia',
   'bookingdotcom',
@@ -68,7 +70,9 @@ function Controls() {
         <Tag tone="g">확정</Tag>
         <Tag>환불 불가</Tag>
       </div>
-      <span className="t-sm w6">단계 · 출처 (회사 마크는 Simple Icons, 연동을 가정한 예시)</span>
+      <span className="t-sm w6">
+        단계 · 출처 (요금은 Duffel · LiteAPI, 나머지는 지도 · 후기와 예시 데이터의 회사)
+      </span>
       <div className="spec">
         <Steps current={1} />
       </div>
