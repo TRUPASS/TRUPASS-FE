@@ -11,11 +11,12 @@ import type { Mandate } from '@/shared/api/mandate';
 import { useMyMandate } from '@/shared/api/queries/mandates';
 import { useRecentSearches, type RecentSearch } from '@/shared/api/queries/searches';
 import { useMember, useSignedInUser } from '@/shared/auth/member';
+import { authMode } from '@/shared/auth/mode';
 import { formatKrw } from '@/shared/lib/format';
 import { examplePrompts } from '@/shared/sample/examples';
 import { Ask, Chips, type AskHandle } from '@/shared/ui/Ask';
 import { BrandSource } from '@/shared/ui/BrandMark';
-import { SEARCH_SOURCES, SEARCH_SOURCES_NOTE } from '@/shared/ui/searchSources';
+import { SAMPLE_NOTE, SEARCH_SOURCES, SEARCH_SOURCES_NOTE } from '@/shared/ui/searchSources';
 import { Note, Status } from '@/shared/ui/Status';
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -244,7 +245,9 @@ export function SearchPage() {
               ))}
             </div>
             <p className="t-xs c3">
-              {SEARCH_SOURCES_NOTE} 장소와 후기는 Google 지도와 웹 검색 결과를 함께 조회합니다.
+              {authMode === 'off'
+                ? SAMPLE_NOTE
+                : `${SEARCH_SOURCES_NOTE} 장소와 후기는 Google 지도와 웹 검색 결과를 함께 조회합니다.`}
             </p>
           </div>
         </section>

@@ -80,7 +80,7 @@ function SamplePlaces() {
           </div>
         </div>
       </main>
-      <AppFooter />
+      <AppFooter sample />
       <Bottom
         dock={
           <Dock

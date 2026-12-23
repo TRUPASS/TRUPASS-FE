@@ -21,6 +21,13 @@ describe('AppFooter', () => {
     expect(screen.getByRole('contentinfo')).not.toHaveTextContent('시안용 예시');
   });
 
+  it('로그인을 켠 설정에서도 예시 데이터를 보여 주는 화면이면 조회한 요금이라고 적지 않는다', () => {
+    mode.authMode = 'google';
+    render(<AppFooter sample />);
+    expect(screen.getByRole('contentinfo')).toHaveTextContent('시안용 예시입니다');
+    expect(screen.getByRole('contentinfo')).not.toHaveTextContent('Duffel');
+  });
+
   it('환율 출처 링크를 새 창으로 단다', () => {
     render(<AppFooter />);
     const link = screen.getByRole('link', { name: 'Rates By Exchange Rate API' });
