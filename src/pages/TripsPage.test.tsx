@@ -10,7 +10,7 @@ import { signInMock } from '@/test/mockSession';
 import { openPay } from '@/test/payApp';
 import { newQueryClient } from '@/test/render';
 import { server } from '@/test/server';
-import { tripDetail } from '@/test/trips';
+import { tripDetail, tripDocuments } from '@/test/trips';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
 
@@ -29,6 +29,7 @@ function serve(upcoming: TripDetail[], past: TripDetail[] = []) {
         ? HttpResponse.json(ok(found))
         : HttpResponse.json(failure('TRIP404_1', '여행을 찾을 수 없습니다.'), { status: 404 });
     }),
+    http.get('*/trips/:tripId/documents', () => HttpResponse.json(ok(tripDocuments()))),
   );
   pickedStay(upcoming[0]?.stay.hotelName ?? '');
 }
@@ -48,11 +49,13 @@ const schedule = () => screen.findByRole('list', { name: '날짜별 일정' });
 /** 일정의 날짜별 칸. 그 안의 일정 한 줄도 목록이라 바로 아래 칸만 센다 */
 const dayList = async () => [...(await schedule()).children] as HTMLElement[];
 
-/** 예시 화면의 값과 서버에 없는 것(시각 · 문서 · 메일 · 할부)을 적지 않는다 */
+/** 예시 화면의 값(주문번호 · 예약번호 · 이메일 · 문서별 발송 시각)과 서버에 없는 것(체크인 시각 · 할부)을 적지 않는다 */
 const noSample = () =>
   expect(document.body).not.toHaveTextContent(
-    /TP-20261110|15:00|11:00까지|문서함|PDF|영수증|메일|일시불|활동/,
+    /TP-20261110|7K2M9Q|2093115512|user@example\.com|14:09|e-티켓|15:00|11:00까지|일시불|활동/,
   );
+/** 보여 줄 여행이 없으면 문서함도 없다 */
+const noDocs = () => expect(document.body).not.toHaveTextContent(/문서함|PDF|영수증|확정서|메일/);
 
 describe('내 여행', () => {
   it('첫 번째 다가오는 여행은 일정과 결제 요약까지 보여 준다', async () => {
@@ -83,6 +86,7 @@ describe('내 여행', () => {
     expect(pay).toHaveTextContent('목업카드 ···· 4821');
     expect(pay).toHaveTextContent('TP-20261222-0007');
     expect(screen.getByText(/아직 다녀온 여행이 없습니다/)).toBeInTheDocument();
+    expect(await screen.findByText('숙소 예약 확정서')).toBeInTheDocument();
     noSample();
   });
 
@@ -119,6 +123,7 @@ describe('내 여행', () => {
     expect(await screen.findByText('다가오는 여행이 없습니다.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /도쿄 3박 4일/ })).not.toHaveTextContent('출발까지');
     expect(screen.queryByRole('heading', { name: '결제 요약' })).toBeNull();
+    noDocs();
   });
 
   it('하나도 없으면 빈 화면 안내와 새 검색을 보여 준다', async () => {
@@ -129,6 +134,7 @@ describe('내 여행', () => {
     expect(main.getByRole('link', { name: '새 검색' })).toHaveAttribute('href', routes.search);
     expect(screen.queryByRole('heading', { name: '지난 여행' })).toBeNull();
     noSample();
+    noDocs();
   });
 
   it('편도면 오는 편 없이 체크아웃 날까지 보여 준다', async () => {
@@ -260,6 +266,7 @@ describe('내 여행', () => {
     openPay(routes.trips);
     expect(await screen.findByRole('alert')).toHaveTextContent('내 여행을 불러오지 못했습니다.');
     noSample();
+    noDocs();
     await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
     expect(await schedule()).toBeInTheDocument();
   });

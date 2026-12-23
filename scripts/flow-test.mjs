@@ -930,15 +930,48 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     .then((el) => el.textContent())
     .catch(() => '');
   ok(
-    '결제 완료: 주문번호 · 예약번호 · 결제 금액을 내 여행에서 읽어 보여 주고, 예시 예약 내역 · PDF 는 두지 않는다',
+    '결제 완료: 주문번호 · 예약번호 · 결제 금액을 내 여행에서 읽어 보여 주고, 예시 예약 내역은 두지 않는다',
     /주문번호 TP-\d{8}-0001/.test(paid) &&
       ['예약번호 MRA-000001', '예약번호 MRB-000001', '318,000원', '594,400원'].every((t) =>
         paid.includes(t),
       ) &&
-      !paid.includes('PDF') &&
-      !paid.includes('TP-20261110'),
+      !/TP-20261110|7K2M9Q|user@example\.com|발송 완료/.test(paid),
     paid,
   );
+  // 방금 끝난 주문의 메일은 보내는 중이다. 화면이 스스로 다시 읽어 보낸 것으로 바꾼다
+  const mailBox = '.pnl:has(h2:has-text("예약 확정 메일"))';
+  const resend = 'button:has-text("메일 다시 보내기")';
+  const sending = await page
+    .waitForSelector(`${mailBox}:has-text("보내는 중입니다")`, { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  const locked = await page.isDisabled(`${mailBox} ${resend}`).catch(() => false);
+  const mailed = await page
+    .waitForSelector(`${mailBox}:has-text("에 보냈습니다")`, { timeout: 9000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '결제 완료: 확정 메일은 보내는 중에서 보낸 것으로 스스로 바뀌고, 보내는 중에는 다시 보내지 못한다',
+    sending.includes('traveler@example.com') &&
+      locked &&
+      /traveler@example\.com 주소로 \d{4}\.\d{2}\.\d{2} \d{2}:\d{2}에 보냈습니다/.test(mailed) &&
+      mailed.includes('스팸함'),
+    `${sending} / ${mailed}`,
+  );
+  /** 누르면 저장되는 파일의 이름과 앞 글자 */
+  const saveBy = async (selector) => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download', { timeout: 6000 }).catch(() => null),
+      page.click(selector, { timeout: 4000 }),
+    ]);
+    const path = await file?.path().catch(() => null);
+    return file && path
+      ? `${file.suggestedFilename()} ${readFileSync(path, 'latin1').slice(0, 5)}`
+      : '';
+  };
+  const orderNo = /TP-\d{8}-0001/.exec(paid)?.[0];
+  const all = await saveBy(`${mailBox} button:has-text("모두 PDF로 받기")`);
+  ok('결제 완료: 모든 문서를 한 PDF 로 저장한다', all === `trupass-${orderNo}.pdf %PDF-`, all);
   const approvals = backend.calls.filter((c) => c === 'POST /checkouts/1/approve (토큰)');
   ok('결제: 승인은 한 번만 보낸다', approvals.length === 1);
   await go(
@@ -948,6 +981,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     '.tl-d',
   );
   const one = await page.textContent('main');
+  await page.waitForSelector('#docs .doc', { timeout: 4000 }).catch(() => {});
   ok(
     '결제 완료 → 그 여행의 일정 (항공 시각은 공항 현지 시각 그대로)',
     at(page, '/trips/1') &&
@@ -956,12 +990,33 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       ),
     one,
   );
+  const receipt = await saveBy('#docs button[aria-label="결제 영수증 PDF로 받기"]');
+  const stay = await saveBy('#docs button[aria-label="숙소 예약 확정서 PDF로 받기"]');
+  ok(
+    '문서함: 문서 하나를 서버가 준 이름의 PDF 로 저장한다',
+    receipt === `trupass-${orderNo}-receipt.pdf %PDF-` &&
+      stay === `trupass-${orderNo}-stay.pdf %PDF-`,
+    `${receipt} / ${stay}`,
+  );
+  await page.dblclick(`#docs ${resend}`, { timeout: 4000 }).catch(() => {});
+  const again = await page
+    .waitForSelector('#docs:has-text("보내는 중입니다")', { timeout: 4000 })
+    .then(() => page.waitForSelector('#docs:has-text("에 보냈습니다")', { timeout: 9000 }))
+    .then((el) => el.textContent())
+    .catch(() => '');
+  const resends = backend.calls.filter((c) => c === 'POST /trips/1/documents/mail (토큰)');
+  ok(
+    '문서함: 메일 다시 보내기는 두 번 눌러도 한 번만 보내고, 결과가 나오면 바뀐다',
+    resends.length === 1 && again.includes('traveler@example.com'),
+    `${resends.length}번 ${again}`,
+  );
   await go(
     page,
     '**/trips',
     () => page.click('.hdr .nav a[href="/trips"]'),
     'main:has-text("다가오는 여행 1건") .tl-d',
   );
+  await page.waitForSelector('#docs .doc', { timeout: 4000 }).catch(() => {});
   const tr = await page.evaluate(() => ({
     cur: (document.querySelector('.hdr .nav a[aria-current="page"]') || {}).textContent,
     days: document.querySelectorAll('.tl-d').length,
@@ -970,13 +1025,13 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     text: document.querySelector('main').textContent,
   }));
   ok(
-    '상단 메뉴 → 내 여행 (방금 결제한 여행의 날짜별 일정. 서버에 없는 문서함과 체크인 시각은 두지 않는다)',
+    '상단 메뉴 → 내 여행 (방금 결제한 여행의 날짜별 일정. 문서함이 함께 있고, 서버에 없는 체크인 시각과 예시 값은 두지 않는다)',
     at(page, '/trips') &&
       tr.cur === '내 여행' &&
       tr.days === 3 &&
-      tr.docs === 0 &&
+      tr.docs === 3 &&
       tr.text.includes('다가오는 여행 1건') &&
-      !/15:00|TP-20261110/.test(tr.text),
+      !/15:00|TP-20261110|7K2M9Q|user@example\.com|e-티켓/.test(tr.text),
     JSON.stringify(tr),
   );
   ok(
