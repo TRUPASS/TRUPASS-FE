@@ -930,7 +930,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
         if (checkoutProgress(order, at).status !== 'COMPLETED') return wrongStatus();
         const quote = cancellationQuote(order);
         if (req.method() === 'GET') return ok(quote);
-        if (!(body.refundAmount >= 0)) {
+        if (!Number.isInteger(body.refundAmount) || body.refundAmount < 0) {
           return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
         }
         if (quote.refundAmount < body.refundAmount) {

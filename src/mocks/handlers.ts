@@ -994,7 +994,7 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       if (agreedRefund === undefined || agreedRefund === null) {
         return INVALID_INPUT({ refundAmount: '널이어서는 안됩니다' });
       }
-      if (typeof agreedRefund !== 'number' || agreedRefund < 0) {
+      if (typeof agreedRefund !== 'number' || !Number.isInteger(agreedRefund) || agreedRefund < 0) {
         return INVALID_INPUT({ refundAmount: '0 이상이어야 합니다' });
       }
       await delay();

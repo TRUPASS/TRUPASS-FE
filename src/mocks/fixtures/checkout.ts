@@ -302,7 +302,11 @@ export function checkoutProgressOf(order: MockCheckout, now: number): Progress {
     },
   });
   if (now < endedAt) return view('CANCELLING');
-  if (c.scenario === 'cancelRejected') return view('COMPLETED', 'MERCHANT422_1');
+  // 거절되면 취소하기 전의 상태로 돌아간다. 그 뒤에 결제사에서 취소됐으면 운영자 확인이다
+  if (c.scenario === 'cancelRejected') {
+    const { status, failureCode } = booked;
+    return { ...view(status, 'MERCHANT422_1'), failureCode };
+  }
   if (c.scenario === 'cancelReview') return view('NEEDS_MANUAL_REVIEW', 'MERCHANT504_1');
   return view('CANCELLED', null, c.refund);
 }
