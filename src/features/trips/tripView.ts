@@ -15,11 +15,13 @@ export function periodText({
   return `${yearDate(startDate)} ~ ${sameYear ? shortDate(endDate) : yearDate(endDate)}`;
 }
 
-/** 여행까지 남은 날. 서버가 한국 날짜로 센 값이다 */
+/** 여행까지 남은 날. 서버가 한국 날짜로 센 값이다. 취소한 여행은 남은 날을 세지 않는다 */
 export function whenText({
+  status,
   phase,
   daysUntilDeparture,
-}: Pick<TripSummary, 'phase' | 'daysUntilDeparture'>): string {
+}: Pick<TripSummary, 'status' | 'phase' | 'daysUntilDeparture'>): string {
+  if (status === 'CANCELLED') return '취소한 여행';
   if (phase === 'ONGOING') return '여행 중';
   if (phase === 'PAST') return '다녀온 여행';
   return `출발까지 ${daysUntilDeparture}일`;

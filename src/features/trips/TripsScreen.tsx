@@ -3,10 +3,12 @@ import { AppFooter } from '@/app/layout/AppFooter';
 import { AppHeader } from '@/app/layout/AppHeader';
 import { routes } from '@/app/routes';
 import { ApiError } from '@/shared/api/client';
-import { TRIP_NONE, useTrip, useTrips } from '@/shared/api/queries/trips';
+import { allTrips, TRIP_NONE, useTrip, useTrips, useTripSummary } from '@/shared/api/queries/trips';
 import type { MyTrips, TripDetail, TripSummary } from '@/shared/api/trips';
 import { Button } from '@/shared/ui/Button';
 import { BookedTrip } from './BookedTrip';
+import { CancelBooking } from './CancelBooking';
+import { useCancelStage } from './cancelStage';
 import { LoadFailed, Loading } from './LoadNotice';
 import { TripDocBox } from './TripDocBox';
 import { TripPaySummary } from './TripPaySummary';
@@ -59,23 +61,58 @@ function Columns({ trip, children }: { trip: TripDetail | undefined; children: R
   );
 }
 
+/** 여행 한 건: 상태와 일정, 문서함, 취소할 수 있는 예약이면 예약 취소 */
+function TripOne({
+  trip,
+  detail,
+  failed = false,
+  busy = false,
+  retry,
+}: {
+  trip: TripSummary;
+  detail: TripDetail | undefined;
+  /** 상세를 불러오지 못했다 */
+  failed?: boolean;
+  busy?: boolean;
+  retry: () => void;
+}) {
+  const summary = useTripSummary(trip.tripId) ?? trip;
+  const stage = useCancelStage(summary, detail);
+  const booked = stage === null || stage.kind === 'rejected';
+  return (
+    <>
+      <BookedTrip
+        trip={summary}
+        detail={detail}
+        stage={stage}
+        failed={failed}
+        busy={busy}
+        retry={retry}
+      />
+      <TripDocBox trip={summary} detail={detail} />
+      <CancelBooking
+        trip={summary}
+        cancellable={booked && summary.status === 'CONFIRMED' && detail?.cancellable === true}
+      />
+    </>
+  );
+}
+
 /** 여행이 있을 때: 첫 번째 다가오는 여행은 일정과 문서함까지, 나머지는 한 줄씩 */
-function Trips({ upcoming, past }: MyTrips) {
+function Trips({ upcoming, past, cancelled }: MyTrips) {
   const [first, ...rest] = upcoming;
   const query = useTrip(first?.tripId ?? null);
   return (
     <Columns trip={query.data}>
       {first ? (
-        <>
-          <BookedTrip
-            trip={first}
-            detail={query.data}
-            failed={query.isError}
-            busy={query.isFetching}
-            retry={() => void query.refetch()}
-          />
-          <TripDocBox key={first.tripId} trip={first} detail={query.data} />
-        </>
+        <TripOne
+          key={first.tripId}
+          trip={first}
+          detail={query.data}
+          failed={query.isError}
+          busy={query.isFetching}
+          retry={() => void query.refetch()}
+        />
       ) : (
         <Box>
           <p className="t-md c2">다가오는 여행이 없습니다.</p>
@@ -83,6 +120,7 @@ function Trips({ upcoming, past }: MyTrips) {
       )}
       {rest.length > 0 && <TripRows title="다른 다가오는 여행" trips={rest} />}
       <TripRows title="지난 여행" trips={past} empty={NO_PAST} />
+      {cancelled.length > 0 && <TripRows title="취소한 여행" trips={cancelled} />}
     </Columns>
   );
 }
@@ -107,7 +145,7 @@ export function TripsScreen() {
       </TripsShell>
     );
   }
-  const none = data.upcoming.length === 0 && data.past.length === 0;
+  const none = allTrips(data).length === 0;
   return (
     <TripsShell note={upcomingNote(data.upcoming)}>
       {isError && (
@@ -169,8 +207,7 @@ export function TripScreen({ tripId }: { tripId: number | null }) {
         />
       )}
       <Columns trip={data}>
-        <BookedTrip trip={data.summary} detail={data} failed={false} busy={false} retry={retry} />
-        <TripDocBox key={data.summary.tripId} trip={data.summary} detail={data} />
+        <TripOne key={data.summary.tripId} trip={data.summary} detail={data} retry={retry} />
       </Columns>
     </TripsShell>
   );

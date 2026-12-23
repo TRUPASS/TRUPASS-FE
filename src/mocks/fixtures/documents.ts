@@ -23,6 +23,8 @@ const DAY_MS = 86_400_000;
 
 export const DOCUMENT_ERRORS = {
   DOCUMENT409_1: [409, '확인 중인 예약이라 문서를 받을 수 없습니다.'],
+  DOCUMENT409_2: [409, '취소하는 중이라 지금은 문서를 받을 수 없습니다.'],
+  DOCUMENT409_3: [409, '취소한 여행은 결제 영수증만 받을 수 있습니다.'],
   DOCUMENT429_1: [429, '메일은 하루에 5번까지 다시 보낼 수 있습니다.'],
 } as const;
 
@@ -34,11 +36,12 @@ const DOCUMENTS: Record<DocumentType, { title: string; suffix: string }> = {
 export const isDocumentType = (value: string): value is DocumentType =>
   Object.hasOwn(DOCUMENTS, value);
 
-/** 마지막으로 요청한 메일. 예약이 끝나면 한 통을 요청하고, 다시 보내면 새 메일이 마지막이 된다 */
+/** 마지막으로 요청한 메일. 예약이 끝나거나 취소가 끝나면 한 통을 요청하고, 다시 보내면 새 메일이 마지막이 된다 */
 export function mailOf(order: MockCheckout, now: number, scenario: string | null): Mail | null {
-  const { finishedAt } = checkoutProgressOf(order, now);
-  const requestedAt = order.mailResentAt?.at(-1) ?? (finishedAt ? Date.parse(finishedAt) : null);
-  if (requestedAt === null) return null;
+  const { finishedAt, cancellation } = checkoutProgressOf(order, now);
+  const times = [finishedAt, cancellation?.cancelledAt].map((at) => (at ? Date.parse(at) : 0));
+  const requestedAt = Math.max(...times, order.mailResentAt?.at(-1) ?? 0);
+  if (requestedAt === 0) return null;
   const outcome = OUTCOMES[scenario?.toLowerCase() ?? ''] ?? 'SENT';
   const status = now - requestedAt < MAIL_MS ? 'PENDING' : outcome;
   return {
@@ -48,14 +51,23 @@ export function mailOf(order: MockCheckout, now: number, scenario: string | null
   };
 }
 
-/** 문서함. 확인 중인 예약이면 문서는 비우고 메일 상태만 준다 */
+/** 이 상태의 예약에서 받을 수 있는 문서. 받을 수 없는 상태면 그 까닭 (백엔드 DocumentService) */
+export function documentsIn(
+  status: Schemas['TripStatus'],
+): DocumentType[] | 'DOCUMENT409_1' | 'DOCUMENT409_2' {
+  if (status === 'UNDER_REVIEW') return 'DOCUMENT409_1';
+  if (status === 'CANCELLING') return 'DOCUMENT409_2';
+  return status === 'CANCELLED' ? ['RECEIPT'] : (Object.keys(DOCUMENTS) as DocumentType[]);
+}
+
+/** 문서함. 확인 중이거나 취소하는 중인 예약이면 문서는 비우고 메일 상태만 준다 */
 export function documentsOf(
   trip: Schemas['TripSummary'],
   mail: Mail | null,
 ): Schemas['TripDocuments'] {
-  const types = trip.status === 'UNDER_REVIEW' ? [] : (Object.keys(DOCUMENTS) as DocumentType[]);
+  const types = documentsIn(trip.status);
   return {
-    documents: types.map((type) => ({
+    documents: (typeof types === 'string' ? [] : types).map((type) => ({
       type,
       title: DOCUMENTS[type].title,
       fileName: fileNameOf(trip.orderNo, type),

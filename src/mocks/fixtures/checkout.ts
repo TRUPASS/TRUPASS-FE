@@ -41,6 +41,39 @@ export function parseCheckoutScenario(value: string | null): CheckoutScenario | 
   return CHECKOUT_SCENARIOS.find((s) => s.toLowerCase() === v);
 }
 
+/**
+ * 예약 취소 목 시나리오 (여행 화면의 주소에 붙인다). 없으면 판매자마다 수수료 10%를 떼고 취소가 끝난다
+ * - cancelNoRefund: 수수료가 결제 금액과 같아 돌려받을 돈이 없다
+ * - cancelPriceDrop: 견적을 본 뒤 돌려받을 금액이 줄었다 (첫 취소 요청이 409 CHECKOUT409_8)
+ * - cancelRefundOff: 결제사 설정이 바뀌어 환불할 수 없다 (503 CHECKOUT503_2)
+ * - cancelRejected: 취소를 시작했지만 판매자가 거절해 예약이 그대로다 (COMPLETED · MERCHANT422_1)
+ * - cancelReview: 취소를 끝내지 못해 운영자가 확인한다 (NEEDS_MANUAL_REVIEW · CHECKOUT500_3)
+ * - cancelSlow: 판매자의 답이 늦어 1분쯤 걸린다
+ */
+export const CANCEL_SCENARIOS = [
+  'cancelNoRefund',
+  'cancelPriceDrop',
+  'cancelRefundOff',
+  'cancelRejected',
+  'cancelReview',
+  'cancelSlow',
+] as const;
+export type CancelScenario = (typeof CANCEL_SCENARIOS)[number];
+
+export function parseCancelScenario(value: string | null): CancelScenario | undefined {
+  const v = value?.toLowerCase();
+  return CANCEL_SCENARIOS.find((s) => s.toLowerCase() === v);
+}
+
+/** 마지막 취소 요청 */
+export interface MockCancellation {
+  requestedAt: number;
+  agreedRefund: number;
+  /** 판매자가 돌려줄 금액 */
+  refund: number;
+  scenario?: CancelScenario;
+}
+
 /** 목 서버에 남는 주문 한 건. 여행자는 남기지 않는다 */
 export interface MockCheckout {
   checkoutId: number;
@@ -60,7 +93,12 @@ export interface MockCheckout {
   createdAt: number;
   expiresAt: number;
   approvedAt?: number;
-  /** 확정 메일을 다시 보낸 시각들 (epoch ms) */
+  cancellation?: MockCancellation;
+  /** 취소할 때의 시나리오. 화면의 주소에 붙인 것이 먼저다 */
+  cancelScenario?: CancelScenario;
+  /** cancelPriceDrop: 판매자가 수수료를 올렸다 */
+  feeRaised?: boolean;
+  /** 메일을 다시 보낸 시각들 (epoch ms) */
   mailResentAt?: number[];
 }
 
@@ -76,6 +114,9 @@ export const CHECKOUT_ERRORS = {
   CHECKOUT409_3: [409, '진행 중인 주문이 있습니다. 끝난 뒤 다시 시도해 주세요.'],
   CHECKOUT409_4: [409, '견적 유효시간이 지났습니다. 주문을 다시 만들어 주세요.'],
   CHECKOUT409_5: [409, '결제 권한이 바뀌었습니다. 주문을 다시 만들어 주세요.'],
+  CHECKOUT409_7: [409, '출발일부터는 취소할 수 없습니다. 항공사와 숙소에 직접 문의해 주세요.'],
+  CHECKOUT409_8: [409, '환불 금액이 바뀌었습니다. 새 금액을 확인해 주세요.'],
+  CHECKOUT503_2: [503, '지금은 결제를 환불할 수 없습니다. 잠시 후 다시 시도해 주세요.'],
   MERCHANT404_1: [404, '상품을 찾을 수 없습니다.'],
   MERCHANT409_1: [409, '품절된 상품입니다.'],
   MERCHANT422_2: [
@@ -234,8 +275,62 @@ const CANCELED_AT = 20;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-/** 지금의 진행 상태. 판매자를 한 단계씩 진행하고, 실패하면 잠시 되돌린 뒤 끝난다 */
+/** 취소하는 데 걸리는 시간 */
+export const CANCEL_MS = 3 * STEP_MS;
+const cancelMs = (c: MockCancellation) => (c.scenario === 'cancelSlow' ? 60 * STEP_MS : CANCEL_MS);
+
+/** 지금의 진행 상태. 끝난 예약을 취소했으면 취소한 뒤 흐른 시간으로 정한다 (백엔드 CheckoutRunner) */
 export function checkoutProgressOf(order: MockCheckout, now: number): Progress {
+  const booked = paymentProgressOf(order, now);
+  const c = order.cancellation;
+  if (!c) return booked;
+  const endedAt = c.requestedAt + cancelMs(c);
+  const view = (
+    status: Progress['status'],
+    errorCode: string | null = null,
+    refundedAmount: number | null = null,
+  ): Progress => ({
+    ...booked,
+    status,
+    failureCode: status === 'NEEDS_MANUAL_REVIEW' ? 'CHECKOUT500_3' : booked.failureCode,
+    cancellation: {
+      requestedAt: iso(c.requestedAt),
+      agreedRefundAmount: c.agreedRefund,
+      refundedAmount,
+      cancelledAt: status === 'CANCELLED' ? iso(endedAt) : null,
+      errorCode,
+    },
+  });
+  if (now < endedAt) return view('CANCELLING');
+  if (c.scenario === 'cancelRejected') return view('COMPLETED', 'MERCHANT422_1');
+  if (c.scenario === 'cancelReview') return view('NEEDS_MANUAL_REVIEW', 'MERCHANT504_1');
+  return view('CANCELLED', null, c.refund);
+}
+
+/** 지금 취소하면 돌려받을 금액. 수수료는 항목마다 결제 금액의 몇 %이고 1원 미만은 버린다 (mock-merchant 의 기본값) */
+export function cancellationQuoteOf(
+  order: MockCheckout,
+  scenario: CancelScenario | undefined,
+): Schemas['CheckoutCancellationQuote'] {
+  const percent = scenario === 'cancelNoRefund' ? 100 : order.feeRaised ? 30 : 10;
+  const items = order.items.map(({ category, title, amount }) => {
+    const feeAmount = Math.floor((amount * percent) / 100);
+    return { category, title, amount, refundAmount: amount - feeAmount, feeAmount };
+  });
+  const refundAmount = items.reduce((sum, item) => sum + item.refundAmount, 0);
+  const { checkoutId, totalAmount, currency } = order;
+  return {
+    checkoutId,
+    totalAmount,
+    refundAmount,
+    feeAmount: totalAmount - refundAmount,
+    currency,
+    items,
+  };
+}
+
+/** 결제하고 예약하는 동안의 상태. 판매자를 한 단계씩 진행하고, 실패하면 잠시 되돌린 뒤 끝난다 */
+function paymentProgressOf(order: MockCheckout, now: number): Progress {
   const { checkoutId, totalAmount, currency, approvedAt } = order;
   const view = (
     status: Progress['status'],
@@ -252,6 +347,7 @@ export function checkoutProgressOf(order: MockCheckout, now: number): Progress {
     createdAt: iso(order.createdAt),
     approvedAt: approvedAt === undefined ? null : iso(approvedAt),
     finishedAt: finishedAt === null ? null : iso(finishedAt),
+    cancellation: null,
   });
   if (approvedAt === undefined)
     return view('DRAFT', () => ({ status: 'PENDING', errorCode: null }));
@@ -291,7 +387,7 @@ const RUNNING: readonly Progress['status'][] = ['IN_PROGRESS', 'COMPENSATING'];
 export const checkoutRunning = (order: MockCheckout, now: number) =>
   RUNNING.includes(checkoutProgressOf(order, now).status);
 
-/** 이번 달(한국 시간)에 쓴 금액. 되돌린 주문은 세지 않는다 */
+/** 이번 달(한국 시간)에 쓴 금액. 되돌린 주문은 세지 않고, 취소한 주문은 돌려받은 만큼 뺀다 */
 export const usedThisMonth = (orders: MockCheckout[], now: number) =>
   orders
     .filter((o) => {
@@ -299,4 +395,8 @@ export const usedThisMonth = (orders: MockCheckout[], now: number) =>
       const sameMonth = seoulDate(o.approvedAt).slice(0, 7) === seoulDate(now).slice(0, 7);
       return sameMonth && checkoutProgressOf(o, now).status !== 'COMPENSATED';
     })
-    .reduce((sum, o) => sum + o.totalAmount, 0);
+    .reduce(
+      (sum, o) =>
+        sum + o.totalAmount - (checkoutProgressOf(o, now).cancellation?.refundedAmount ?? 0),
+      0,
+    );

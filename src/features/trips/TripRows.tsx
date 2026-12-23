@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Link } from 'react-router';
 import { useTripSummary } from '@/shared/api/queries/trips';
 import type { TripSummary } from '@/shared/api/trips';
@@ -25,7 +26,9 @@ function TripRow({ listed, first }: { listed: TripSummary; first: boolean }) {
       </div>
       <div className="pr">
         <span className="t-md w6 num">{formatMoney(trip.totalAmount, trip.currency)}</span>
-        {trip.phase !== 'PAST' && <span className="t-xs c3 num">{whenText(trip)}</span>}
+        {trip.phase !== 'PAST' && trip.status !== 'CANCELLED' && (
+          <span className="t-xs c3 num">{whenText(trip)}</span>
+        )}
       </div>
       <Icon name="chevron--right" size={20} className="c3" />
     </Link>
@@ -43,10 +46,13 @@ export function TripRows({
   /** 여행이 없을 때의 안내 */
   empty?: string;
 }) {
+  const titleId = useId();
   return (
-    <section className="pnl clip">
+    <section className="pnl clip" aria-labelledby={titleId}>
       <div className="pnl-h jb">
-        <h2 className="t-h3">{title}</h2>
+        <h2 id={titleId} className="t-h3">
+          {title}
+        </h2>
         {trips.length > 0 && <span className="t-sm c3">{`${trips.length}건`}</span>}
       </div>
       {trips.map((trip, i) => (

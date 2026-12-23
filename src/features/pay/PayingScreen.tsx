@@ -1,6 +1,8 @@
 import { Navigate } from 'react-router';
 import { routes } from '@/app/routes';
 import { searchPaths } from '@/features/search/searchRef';
+import { cancelUnderReview } from '@/features/trips/cancelStage';
+import { tripPath } from '@/features/trips/tripRef';
 import type { CheckoutProgress } from '@/shared/api/checkout';
 import { useCheckout, useCheckoutDraft } from '@/shared/api/queries/checkouts';
 import type { SearchKey } from '@/shared/api/queries/searches';
@@ -70,7 +72,9 @@ function Progress({
           <section className="pnl">
             <div className="pnl-b" role="status">
               <Note tone="y" icon="warning--alt">
-                결제를 자동으로 마무리하지 못해 운영자가 확인하고 있습니다.
+                {cancelUnderReview(progress)
+                  ? '예약 취소를 자동으로 끝내지 못해 운영자가 확인하고 있습니다.'
+                  : '결제를 자동으로 마무리하지 못해 운영자가 확인하고 있습니다.'}
               </Note>
             </div>
           </section>
@@ -129,6 +133,10 @@ export function PayingScreen({
   if (data?.status === 'COMPLETED') {
     return <Navigate to={payPaths.complete(data.checkoutId)} replace />;
   }
+  // 끝난 예약을 취소한 주문이다. 취소의 진행과 결과는 그 여행이 보여 준다
+  if (data?.status === 'CANCELLING' || data?.status === 'CANCELLED') {
+    return <Navigate to={tripPath(data.checkoutId)} replace />;
+  }
   if (data?.status === 'DRAFT' && searchKey) {
     // 주문 번호를 함께 넘긴다: 앞서 받아 둔 '승인 전'일 수 있어 결제 확인이 이 주문부터 다시 확인한다
     return <Navigate to={payPaths.approving(data.checkoutId, searchKey)} replace />;
@@ -145,6 +153,10 @@ export function PayingScreen({
         <OrderLookup error={error} failed={errorUpdateCount > 0} />
       ) : data.status === 'DRAFT' ? (
         <OrderNotice text="아직 승인하지 않은 주문이라 결제되지 않았습니다. 검색 결과에서 다시 결제해 주세요." />
+      ) : data.status === 'UNKNOWN' ? (
+        <OrderNotice text="이 주문의 지금 상태를 여기에서 보여 줄 수 없습니다. 내 여행에서 예약을 확인해 주세요.">
+          <Button to={routes.trips}>내 여행</Button>
+        </OrderNotice>
       ) : (
         <Progress progress={data} searchKey={searchKey} recheck={error !== null} />
       )}

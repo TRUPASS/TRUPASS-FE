@@ -17,14 +17,17 @@ export class ApprovalUnknownError extends Error {
 /** 서버가 승인하지 않았다고 분명히 답한 5xx */
 const REFUSED = ['CHECKOUT503_1', 'PASSKEY503_1', 'PASSKEY503_2'];
 
-/** 이 실패로는 승인됐는지 알 수 없는가: 연결이 끊김 · 읽지 못한 성공 응답 · 이유를 모르는 5xx */
-function unsure(error: unknown): boolean {
+/**
+ * 이 실패로는 서버가 요청을 받아들였는지 알 수 없는가: 연결이 끊김 · 읽지 못한 성공 응답 · 이유를 모르는 5xx.
+ * refused: 받아들이지 않았다고 분명히 답한 5xx 코드
+ */
+export function resultUnknown(error: unknown, refused: readonly string[]): boolean {
   // 계정이 바뀌었으면 보내기 전에 멈춘 것이다
   if (error instanceof StepUpError || error instanceof AccountChangedError) return false;
   if (!(error instanceof ApiError)) return true;
   if (error.status === 408) return true;
   if (error.status >= 400 && error.status < 500) return false;
-  return !(error.code && REFUSED.includes(error.code));
+  return !(error.code && refused.includes(error.code));
 }
 
 /**
@@ -45,7 +48,7 @@ export async function approveDraft(
   try {
     return passkeyRequired ? await withStepUp('CHECKOUT_APPROVE', checkoutId, send) : await send();
   } catch (error) {
-    if (sent && unsure(error)) throw new ApprovalUnknownError(error);
+    if (sent && resultUnknown(error, REFUSED)) throw new ApprovalUnknownError(error);
     throw error;
   }
 }

@@ -2938,6 +2938,10 @@ body[data-stage='done'] .dots.live {
   .pt-t td[data-l] {
     width: calc((100% - 24px) / 3);
   }
+  /* 환불 견적: 이름을 한 줄에 두고 금액 셋을 그 아래에 나란히 놓는다 */
+  .quote-t tbody th {
+    flex-basis: 100%;
+  }
   .pax {
     flex-wrap: wrap;
     gap: 2px 12px;

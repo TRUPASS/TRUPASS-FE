@@ -12,8 +12,8 @@ export function TripPaySummary({ trip }: { trip: TripDetail }) {
   return (
     <PaySummary
       total={formatMoney(payment.totalAmount, payment.currency)}
-      items={payment.items.map(({ category, amount }) => ({
-        name: NAME[category],
+      items={payment.items.map(({ category, title, amount }) => ({
+        name: category ? NAME[category] : title,
         amount: formatMoney(amount, payment.currency),
       }))}
       card={cardName(payment)}

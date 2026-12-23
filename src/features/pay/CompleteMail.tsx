@@ -21,7 +21,7 @@ function MailState({
   const email = useSignedInUser()?.email ?? '';
   const pdf = usePdf(trip.tripId, null, allDocsName(trip.orderNo));
   const action = useResendMail(trip.tripId, mail);
-  const view = mailView(mail, late, email);
+  const view = mailView(mail, { late, email });
   return (
     <>
       <div className="pnl-b g4">
@@ -58,7 +58,7 @@ export function CompleteMail({ trip }: { trip: TripSummary }) {
           <h2 className="t-h3">예약 확정 메일</h2>
         </div>
       </div>
-      <DocsGate query={query} what="메일 상태">
+      <DocsGate query={query} status={trip.status} what="메일 상태">
         {({ mail }) => <MailState trip={trip} mail={mail} late={late} />}
       </DocsGate>
     </section>

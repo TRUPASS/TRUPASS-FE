@@ -1,7 +1,6 @@
 import { Link } from 'react-router';
 import { searchPaths } from '@/features/search/searchRef';
 import { useCombination } from '@/shared/api/queries/searches';
-import { useTripSummary } from '@/shared/api/queries/trips';
 import type {
   TripDetail,
   TripLeg,
@@ -9,7 +8,8 @@ import type {
   TripScheduleType,
   TripSummary,
 } from '@/shared/api/trips';
-import { Note } from '@/shared/ui/Status';
+import { CancelNotice } from './CancelNotice';
+import type { CancelStage } from './cancelStage';
 import { LoadFailed, Loading } from './LoadNotice';
 import { TripDay, TripEvent } from './TripDay';
 import { TripFrame } from './TripFrame';
@@ -96,20 +96,22 @@ function Event({
  * 체크인 · 체크아웃 시각은 서버에 없어 적지 않는다. 문서는 문서함(TripDocBox)에서 따로 읽는다.
  */
 export function BookedTrip({
-  trip,
+  trip: summary,
   detail,
+  stage,
   failed,
   busy,
   retry,
 }: {
   trip: TripSummary;
   detail: TripDetail | undefined;
+  /** 예약 취소 · 운영자 확인. 없으면 null */
+  stage: CancelStage | null;
   /** 상세를 불러오지 못했다. 앞서 받은 상세가 있으면 그대로 보여 주고 그 사실을 알린다 */
   failed: boolean;
   busy: boolean;
   retry: () => void;
 }) {
-  const summary = useTripSummary(trip.tripId) ?? trip;
   const hasFree = detail?.schedule.some((day) => day.items.includes('FREE')) ?? false;
   return (
     <TripFrame
@@ -122,14 +124,7 @@ export function BookedTrip({
         ['주문번호', summary.orderNo],
       ]}
     >
-      {summary.status === 'UNDER_REVIEW' && (
-        <div className="pnl-b">
-          <Note tone="y" icon="warning--alt">
-            이 여행의 결제가 취소되어 운영자가 확인하고 있습니다. 예약은 확인이 끝날 때까지 확정으로
-            보지 않습니다.
-          </Note>
-        </div>
-      )}
+      {stage && <CancelNotice stage={stage} currency={summary.currency} />}
       {detail && failed && (
         <div className="pnl-b">
           <LoadFailed
