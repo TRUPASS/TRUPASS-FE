@@ -5,6 +5,7 @@ import { AccountPage } from '@/pages/AccountPage';
 import { CheckoutPage } from '@/pages/CheckoutPage';
 import { CompletePage } from '@/pages/CompletePage';
 import { LandingPage } from '@/pages/LandingPage';
+import { LegalPage } from '@/pages/LegalPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { MandatePage } from '@/pages/MandatePage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
@@ -126,6 +127,10 @@ export const router = createBrowserRouter([
           </RequireSession>
         ),
       },
+      { path: routes.terms, element: <LegalPage name="service" /> },
+      { path: routes.privacy, element: <LegalPage name="privacy" /> },
+      { path: routes.paymentTerms, element: <LegalPage name="payment" /> },
+      { path: routes.marketingTerms, element: <LegalPage name="marketing" /> },
       { path: routes.styleguide, element: <StyleGuidePage /> },
     ]),
   },

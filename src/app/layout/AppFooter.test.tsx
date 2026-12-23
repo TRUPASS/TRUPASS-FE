@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import { COMPANY } from '@/features/terms/company';
 import { AppFooter } from './AppFooter';
 
 const mode = vi.hoisted(() => ({ authMode: 'off' }));
@@ -26,6 +27,22 @@ describe('AppFooter', () => {
     render(<AppFooter sample />);
     expect(screen.getByRole('contentinfo')).toHaveTextContent('시안용 예시입니다');
     expect(screen.getByRole('contentinfo')).not.toHaveTextContent('Duffel');
+  });
+
+  it.each([
+    ['이용약관', '/terms'],
+    ['개인정보 처리방침', '/privacy'],
+    ['전자금융거래 이용약관', '/terms/payment'],
+  ])('%s 은 새 탭으로 연다 (적던 내용을 잃지 않는다)', (name, path) => {
+    render(<AppFooter />);
+    const link = screen.getByRole('link', { name });
+    expect(link).toHaveAttribute('href', path);
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+
+  it('고객센터 번호가 정해지지 않았으면 지어내지 않고 "준비 중"이라고 적는다', () => {
+    render(<AppFooter />);
+    expect(screen.getByText(/고객센터/)).toHaveTextContent(COMPANY.phone ?? '준비 중');
   });
 
   it('환율 출처 링크를 새 창으로 단다', () => {

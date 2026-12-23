@@ -10,7 +10,7 @@ import { routes } from '@/app/routes';
 import { RequireSession } from '@/features/auth/RequireSession';
 import { bodyFromMe } from '@/features/profile/form';
 import { mockDb } from '@/mocks/db';
-import { failure } from '@/mocks/fixtures/auth';
+import { failure, ok } from '@/mocks/fixtures/auth';
 import { passkeyError } from '@/mocks/fixtures/passkey';
 import { useSaveProfile } from '@/shared/api/queries/me';
 import { AccountChangedError } from '@/shared/auth/accountChanged';
@@ -320,6 +320,34 @@ describe('설정: 여행 혜택 · 알림 수신', () => {
 
     await waitFor(() => expect(screen.queryByText('새 약관 동의 필요')).not.toBeInTheDocument());
     expect(mockDb.findUser(user.userId)?.profile?.agreements.MARKETING?.version).toBe('v1');
+  });
+
+  it('이 앱에 들어 있는 글의 판이 지금 판과 다르면 켜지 않고, 끄는 것은 언제나 된다', async () => {
+    const user = member(true);
+    server.use(
+      http.get('*/terms', () =>
+        HttpResponse.json(
+          ok([
+            { type: 'TERMS_OF_SERVICE', required: true, version: 'v1' },
+            { type: 'PRIVACY_COLLECTION', required: true, version: 'v1' },
+            { type: 'MARKETING', required: false, version: 'v2' },
+          ]),
+        ),
+      ),
+    );
+    open();
+    const toggle = await screen.findByRole('checkbox', {
+      name: '(선택) 여행 혜택 · 알림 수신에 동의합니다',
+    });
+    expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    await waitFor(() => expect(toggle).toBeEnabled());
+
+    await userEvent.click(toggle);
+    expect(await screen.findByText(/약관의 글이 지금 판과 달라/)).toBeInTheDocument();
+    expect(toggle).not.toBeChecked();
+    expect(mockDb.findUser(user.userId)?.profile?.agreements.MARKETING).toBeUndefined();
   });
 });
 

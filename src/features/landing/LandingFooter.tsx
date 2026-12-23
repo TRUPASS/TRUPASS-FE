@@ -1,6 +1,8 @@
 import { Link } from 'react-router';
 import { routes } from '@/app/routes';
 import { useLogout } from '@/features/auth/useLogout';
+import { COMPANY, companyText } from '@/features/terms/company';
+import { LEGAL_DOCUMENTS } from '@/features/terms/documents';
 import { useSignedInUser } from '@/shared/auth/member';
 import { authMode } from '@/shared/auth/mode';
 import { BrandMark } from '@/shared/ui/BrandMark';
@@ -71,14 +73,16 @@ export function LandingFooter({ onStart, onHow, onTop }: LandingFooterProps) {
             >
               이용 방법
             </a>
-            <span>이용약관</span>
-            <span>개인정보 처리방침</span>
-            <span>전자금융거래 이용약관</span>
+            {(['service', 'privacy', 'payment'] as const).map((key) => (
+              <Link key={key} to={LEGAL_DOCUMENTS[key].path}>
+                {LEGAL_DOCUMENTS[key].title}
+              </Link>
+            ))}
           </div>
           <div className="ftr-c">
             <span className="k">고객센터</span>
-            <span className="v num">1600-0000</span>
-            <span className="d">평일 09:00 ~ 18:00</span>
+            <span className="v num">{companyText('phone')}</span>
+            {COMPANY.hours && <span className="d">{COMPANY.hours}</span>}
             {signedIn ? (
               <button className="ftr-out" type="button" onClick={() => void logout()}>
                 로그아웃

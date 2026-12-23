@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { bodyFromMe, saveFailure } from '@/features/profile/form';
+import { checkTermsText } from '@/features/profile/terms';
+import { LegalViewButton } from '@/features/terms/LegalViewButton';
 import type { Me } from '@/shared/api/profile';
 import { useSaveProfile, useSavingProfile } from '@/shared/api/queries/me';
 import { Button } from '@/shared/ui/Button';
@@ -18,6 +20,7 @@ function day(iso: string): string {
 /**
  * 마케팅(여행 혜택 · 알림) 수신. PUT /users/me/profile 에 저장 직전의 최신 회원 정보를 그대로 넣고 agreements.marketing 만 바꿔 보낸다.
  * 회원 정보 저장과 한 줄로 차례를 지키고, 어느 쪽이든 저장 중이면 토글을 잠근다.
+ * 켜기 직전에 약관 판을 받아, 이 앱에 들어 있는 글의 판과 다르면 켜지 않는다.
  * 동의 중이면 지금 유지 중인 동의 시각(marketingAgreedAt)을 보인다.
  * 마케팅 약관이 지난 판(outdated)이면 "새 약관 동의 필요"를 붙이고 [새 약관에 동의]로 다시 동의를 받는다(강제하지 않는다).
  */
@@ -32,7 +35,11 @@ export function MarketingPanel({ me }: { me: Me }) {
   const change = async (next: boolean) => {
     setError(null);
     try {
-      await save.mutateAsync((latest) => bodyFromMe(latest, { MARKETING: next }));
+      await save.mutateAsync(async (latest) => {
+        // 켤 때만 본다: [보기]의 글이 지금 판이 아니면 동의한 것으로 적지 않는다. 끄는 것은 언제나 된다
+        if (next) await checkTermsText('MARKETING');
+        return bodyFromMe(latest, { MARKETING: next });
+      });
     } catch (e) {
       const failed = saveFailure(e);
       setError(failed.message ?? Object.values(failed.fields)[0] ?? '바꾸지 못했습니다.');
@@ -59,6 +66,7 @@ export function MarketingPanel({ me }: { me: Me }) {
             >
               (선택) 여행 혜택 · 알림 수신에 동의합니다
             </Checkbox>
+            <LegalViewButton name="marketing" label="마케팅 정보 수신 약관" />
             {marketing && stale && <Tag tone="y">새 약관 동의 필요</Tag>}
           </div>
           {marketing && stale && (

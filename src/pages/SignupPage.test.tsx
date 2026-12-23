@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -215,7 +215,7 @@ describe('회원 정보 입력의 약관 판 (GET /terms)', () => {
     expect(screen.getAllByText('v1').length).toBe(3);
   });
 
-  it('저장 직전에 판이 바뀌었으면 보내지 않고, 새 판을 보여 준 뒤 다시 동의하게 한다', async () => {
+  it('저장 직전에 판이 바뀌었으면 보내지 않고 체크를 푼다. 새 글은 새로고침해야 있으므로 그 약관의 동의를 받지 않는다', async () => {
     signInMock(TRAVELER, { profile: false });
     let version = 'v1';
     server.use(
@@ -240,12 +240,61 @@ describe('회원 정보 입력의 약관 판 (GET /terms)', () => {
     expect(screen.getByText('v2')).toBeInTheDocument();
     expect(box('(필수) Trupass 이용약관')).not.toBeChecked();
     expect(screen.getByLabelText('출생 연도')).toHaveValue('1994'); // 다른 칸은 그대로 둔다
-    expect(sent).toEqual([]);
+    expect(screen.getByText(/Trupass 이용약관의 글이 지금 판과 달라/)).toHaveTextContent(
+      '적은 내용은 다시 입력해야 합니다.',
+    );
+    expect(screen.getByRole('button', { name: '새로고침' })).toBeInTheDocument();
+    expect(box('(필수) Trupass 이용약관')).toBeDisabled();
+    expect(box('약관 전체 동의')).toBeDisabled();
+    expect(box('(필수) 개인정보 수집 · 이용')).toBeEnabled();
 
-    await userEvent.click(box('약관 전체 동의'));
+    await userEvent.click(box('(필수) 개인정보 수집 · 이용'));
+    await submit();
+    expect(await screen.findByText(/필수 약관에 동의/)).toBeInTheDocument();
+    expect(sent).toEqual([]);
+  });
+
+  it('선택 약관만 글의 판이 다르면 그 약관만 잠그고 가입은 받는다', async () => {
+    signInMock(TRAVELER, { profile: false });
+    server.use(
+      http.get('*/terms', () =>
+        HttpResponse.json(
+          ok([
+            { type: 'TERMS_OF_SERVICE', required: true, version: 'v1' },
+            { type: 'PRIVACY_COLLECTION', required: true, version: 'v1' },
+            { type: 'MARKETING', required: false, version: 'v2' },
+          ]),
+        ),
+      ),
+    );
+    const sent = recordProfileBodies();
+    open(routes.signup);
+    await screen.findByLabelText('닉네임');
+    await fillRest();
+    expect(box('(선택) 여행 혜택 · 알림 수신')).toBeDisabled();
     await submit();
     expect(await screen.findByText('새 검색 화면')).toBeInTheDocument();
-    expect(sent).toHaveLength(1);
+    expect(sent).toMatchObject([{ agreements: { marketing: false } }]);
+  });
+
+  it('[보기]는 약관을 창으로 띄우고, 닫아도 적던 내용이 그대로다', async () => {
+    signInMock(TRAVELER, { profile: false });
+    const router = open(routes.signup);
+    await screen.findByLabelText('닉네임');
+    await fillRest();
+    for (const [name, title] of [
+      ['Trupass 이용약관 보기', '이용약관'],
+      ['개인정보 수집 · 이용 보기', '개인정보 처리방침'],
+      ['여행 혜택 · 알림 수신 보기', '마케팅 정보 수신'],
+    ] as const) {
+      await userEvent.click(screen.getByRole('button', { name }));
+      const dialog = await screen.findByRole('dialog', { name: title });
+      await userEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+    expect(router.state.location.pathname).toBe(routes.signup);
+    expect(screen.getByLabelText('출생 연도')).toHaveValue('1994');
+    expect(box('(필수) Trupass 이용약관')).toBeChecked();
   });
 });
 

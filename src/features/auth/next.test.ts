@@ -4,7 +4,9 @@ import {
   afterLogin,
   authEntryQuery,
   loginPathFrom,
+  needsConsentFirst,
   needsLogin,
+  needsProfileFirst,
   safeReturnTo,
   startsSearch,
 } from './next';
@@ -140,6 +142,23 @@ describe('needsLogin (로그인해야 내용이 나오는 화면)', () => {
       expect(needsLogin(path, '?searchId=1&versionNo=1')).toBe(false);
     },
   );
+});
+
+describe('약관 화면은 동의하기 전에도 열어 둔다', () => {
+  it.each([routes.terms, routes.privacy, routes.paymentTerms, routes.marketingTerms, '/Terms/'])(
+    '%s 에서는 회원 정보 입력으로 보내지 않고 재동의 창도 띄우지 않으며, 로그인도 요구하지 않는다',
+    (path) => {
+      expect(needsProfileFirst(path)).toBe(false);
+      expect(needsConsentFirst(path)).toBe(false);
+      expect(needsLogin(path, '')).toBe(false);
+    },
+  );
+
+  it('다른 회원 화면에서는 재동의 창을 띄운다', () => {
+    expect(needsConsentFirst(routes.search)).toBe(true);
+    expect(needsConsentFirst(routes.landing)).toBe(true);
+    expect(needsConsentFirst(routes.signup)).toBe(false);
+  });
 });
 
 describe('startsSearch (열자마자 검색을 시작하는 경로)', () => {

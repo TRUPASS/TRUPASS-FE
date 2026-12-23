@@ -3255,3 +3255,37 @@ a.doc:last-child {
   border-bottom-left-radius: var(--r-md);
   border-bottom-right-radius: var(--r-md);
 }
+
+/* ───────── 약관 · 개인정보 처리방침 ───────── */
+.lgl {
+  gap: 24px;
+}
+.lgl section {
+  gap: 10px;
+}
+.lgl p,
+.lgl li,
+.lgl .kv {
+  font-size: 15px;
+  line-height: 24px;
+}
+.lgl li {
+  position: relative;
+  padding-left: 16px;
+}
+.lgl li + li {
+  margin-top: 6px;
+}
+.lgl li::before {
+  content: '';
+  position: absolute;
+  top: 11px;
+  left: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--tx-3);
+}
+.lgl-scroll {
+  padding: 20px var(--pad) 24px;
+}

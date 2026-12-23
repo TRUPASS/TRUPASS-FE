@@ -11,7 +11,7 @@ import {
   type TermsType,
   type TravelInterest,
 } from '@/shared/api/profile';
-import { TermsChangedError } from './terms';
+import { TermsChangedError, TermsTextOutdatedError } from './terms';
 
 export const NICK_MIN = 2;
 export const NICK_MAX = 12;
@@ -44,6 +44,8 @@ export const TERMS_LABEL: Record<TermsType, string> = {
   PRIVACY_COLLECTION: '(필수) 개인정보 수집 · 이용',
   MARKETING: '(선택) 여행 혜택 · 알림 수신',
 };
+/** 필수 · 선택을 뺀 약관 이름 */
+export const termsName = (type: TermsType) => TERMS_LABEL[type].replace(/^\([^)]*\)\s*/, '');
 export const TERMS_ORDER: readonly TermsType[] = [
   'TERMS_OF_SERVICE',
   'PRIVACY_COLLECTION',
@@ -211,7 +213,11 @@ export function saveFailure(error: unknown): {
   if (error instanceof TermsChangedError) {
     return { fields: { agreements: error.message }, message: null, termsChanged: true };
   }
-  if (error instanceof AccountChangedError || error instanceof ReconsentNeededError) {
+  if (
+    error instanceof AccountChangedError ||
+    error instanceof ReconsentNeededError ||
+    error instanceof TermsTextOutdatedError
+  ) {
     return { fields: {}, message: error.message };
   }
   if (error instanceof ApiError && error.code === 'USER400_1') {
