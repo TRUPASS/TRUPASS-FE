@@ -294,6 +294,19 @@ describe('문서함', () => {
     expect(urls.size).toBe(0);
   });
 
+  it('다른 탭에서 계정이 바뀐 것을 이 탭이 아직 몰라도, 앞 사람의 메일을 보내지 않는다', async () => {
+    const now = serve();
+    openPay(routes.trips);
+    const resend = await button(RESEND);
+    signInMockElsewhere(
+      { sub: 'other', email: 'other@example.com', name: '다른 사람' },
+      { notify: false },
+    );
+    await userEvent.click(resend);
+    expect(await screen.findByText(/other@example\.com 주소로/)).toBeInTheDocument();
+    expect(now.sends).toBe(0);
+  });
+
   it('메일을 보내는 도중 다른 계정으로 바뀌면 그 응답을 새 사람의 화면에 넣지 않는다', async () => {
     const now = serve();
     let give = () => {};

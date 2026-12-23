@@ -94,6 +94,8 @@ export function useResendMail(tripId: number, mail: TripMail | null): MailAction
     setBusy(true);
     setFailure(null);
     try {
+      // 다른 탭에서 로그아웃했거나 계정이 바뀐 것을 이 탭이 아직 모를 수 있다. 보낸 메일은 되돌릴 수 없어 저장소를 다시 보고 보낸다
+      if (session.reload()?.user.userId !== owner) throw new AccountChangedError();
       await putMail(owner, await resendTripMail(tripId, owner));
     } catch (error) {
       const text = reasonOf(error, '메일을 다시 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
