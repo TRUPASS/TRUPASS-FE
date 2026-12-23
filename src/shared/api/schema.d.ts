@@ -1034,7 +1034,7 @@ export interface components {
         StepUpOptionsBody: {
             action: components["schemas"]["StepUpAction"];
             /**
-             * @description 대상의 id(십진 표기). PAYMENT_METHOD_DELETE · PASSKEY_DELETE · CHECKOUT_APPROVE(checkoutId)에만 넣는다. 그 밖의 action 에 넣거나, 이 셋에 빼면 400 이다
+             * @description 대상의 id(십진 표기). PAYMENT_METHOD_DELETE · PASSKEY_DELETE · CHECKOUT_APPROVE(checkoutId) · BOOKING_CANCEL(checkoutId)에만 넣는다. 그 밖의 action 에 넣거나, 이 넷에 빼면 400 이다
              * @example 42
              */
             targetId?: string | null;
