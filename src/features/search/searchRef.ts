@@ -11,7 +11,8 @@ export const searchApiOn = authMode !== 'off';
 /** 새 검색 화면에 붙이면 적어 둔 문장으로 곧바로 검색을 시작한다 (로그인 직후 · 로그인한 채로 랜딩에서 문장을 다 적었을 때) */
 export const START_PARAM = 'start';
 
-const positive = (value: string | null) => {
+/** 주소에 적힌 번호. 양의 정수가 아니면 null */
+export const positive = (value: string | null) => {
   const n = Number(value);
   return value && Number.isSafeInteger(n) && n > 0 ? n : null;
 };
@@ -35,6 +36,8 @@ export const searchPaths = {
   places: (key: SearchKey) => `${routes.places}?${query(key)}`,
   /** 결제 권한: /pay/mandate?searchId=12&versionNo=1 */
   mandate: (key: SearchKey) => `${routes.mandate}?${query(key)}`,
+  /** 결제 확인: /pay/checkout?searchId=12&versionNo=1 (탑승객 · 투숙객을 검색 인원만큼 고른다) */
+  checkout: (key: SearchKey) => `${routes.checkout}?${query(key)}`,
 };
 
 /** 문장 세 개를 다 적은 뒤 갈 곳. API 에 붙으면 새 검색 화면이 검색을 시작하고, 아니면 예시 검색 중 화면으로 간다 */

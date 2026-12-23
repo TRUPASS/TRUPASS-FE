@@ -3,6 +3,7 @@ import { routes } from '@/app/routes';
 import { ACTS, AREA, PAY, REQ, TRIP, V1, type Leg } from '@/shared/sample/data';
 import { Status } from '@/shared/ui/Status';
 import { TripDay, TripEvent } from './TripDay';
+import { TripFrame } from './TripFrame';
 
 const { f, h } = V1;
 
@@ -21,27 +22,17 @@ const SUMMARY = [
 ] as const;
 
 /**
- * 다가오는 여행 한 건: 요약(기간 · 인원 · 주문번호) 아래에 날짜별 일정을 둔다.
+ * 다가오는 여행 한 건의 예시: 요약(기간 · 인원 · 주문번호) 아래에 날짜별 일정을 둔다.
  * 일정은 가는 편 → 체크인 → 자유 일정 → 체크아웃 → 오는 편 순서이고, 자유 일정에서는 추천 장소로 다시 갈 수 있다.
  */
 export function TripPanel() {
   return (
-    <section className="pnl clip">
-      <div className="pnl-h jb">
-        <div className="row g10 wrap">
-          <h2 className="t-h3">{TRIP.title}</h2>
-          <Status tone="ok">예약 확정</Status>
-        </div>
-        <span className="t-sm c2 fn num">{`출발까지 ${days}일`}</span>
-      </div>
-      <dl className="trip-m">
-        {SUMMARY.map(([k, v]) => (
-          <div key={k} className="g2">
-            <dt className="t-xs c3">{k}</dt>
-            <dd className="t-md w5 num">{v}</dd>
-          </div>
-        ))}
-      </dl>
+    <TripFrame
+      title={TRIP.title}
+      badge={<Status tone="ok">예약 확정</Status>}
+      when={`출발까지 ${days}일`}
+      facts={SUMMARY}
+    >
       <ol className="tl" aria-label="날짜별 일정">
         <TripDay date={f.out.d} first>
           <TripEvent
@@ -81,6 +72,6 @@ export function TripPanel() {
           />
         </TripDay>
       </ol>
-    </section>
+    </TripFrame>
   );
 }

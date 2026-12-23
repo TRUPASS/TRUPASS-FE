@@ -1,14 +1,15 @@
 import { Link } from 'react-router';
 import { routes } from '@/app/routes';
 import { useLogout } from '@/features/auth/useLogout';
+import { COMPANY, companyText } from '@/features/terms/company';
+import { LEGAL_DOCUMENTS } from '@/features/terms/documents';
 import { useSignedInUser } from '@/shared/auth/member';
+import { authMode } from '@/shared/auth/mode';
 import { BrandMark } from '@/shared/ui/BrandMark';
 import { brandName } from '@/shared/ui/brandName';
-import type { BrandKey } from '@/shared/ui/brands';
 import { Button } from '@/shared/ui/Button';
 import { Logo } from '@/shared/ui/Logo';
-
-const SOURCES: BrandKey[] = ['tripdotcom', 'expedia', 'bookingdotcom', 'hotelsdotcom'];
+import { SAMPLE_NOTE, SEARCH_SOURCES, SEARCH_SOURCES_NOTE } from '@/shared/ui/searchSources';
 
 interface LandingFooterProps {
   /** [검색 시작]: 첫 질문 자리로 */
@@ -20,7 +21,8 @@ interface LandingFooterProps {
 }
 
 /**
- * 랜딩의 푸터. 스크롤이 여기서 끝난다. 회사 이름이 연동을 가정한 예시라는 사실을 적는다.
+ * 랜딩의 푸터. 스크롤이 여기서 끝난다. 요금을 조회하는 곳과, 테스트 환경의 요금이라는 사실을 적는다
+ * (로그인 없이 화면만 보는 설정이면 조회하지 않으므로 예시라고 적는다).
  * 고객센터 칸의 [로그인]은 로그인한 상태면 같은 자리 · 같은 모양의 [로그아웃]으로 바뀐다.
  */
 export function LandingFooter({ onStart, onHow, onTop }: LandingFooterProps) {
@@ -47,7 +49,7 @@ export function LandingFooter({ onStart, onHow, onTop }: LandingFooterProps) {
           <div className="ftr-c">
             <span className="k">검색 출처</span>
             <div className="ftr-src">
-              {SOURCES.map((k) => (
+              {SEARCH_SOURCES.map((k) => (
                 <span key={k} className="s">
                   <BrandMark name={k} />
                   <span>{brandName(k)}</span>
@@ -55,8 +57,9 @@ export function LandingFooter({ onStart, onHow, onTop }: LandingFooterProps) {
               ))}
             </div>
             <span className="d">
-              장소와 후기는 Google 지도와 웹 검색 결과를 함께 조회합니다. 위 회사들은 연동을 가정한
-              예시이며 실제 제휴 관계가 아닙니다.
+              {authMode === 'off'
+                ? SAMPLE_NOTE
+                : `${SEARCH_SOURCES_NOTE} 장소와 후기는 Google 지도와 웹 검색 결과를 함께 조회합니다.`}
             </span>
           </div>
           <div className="ftr-c">
@@ -70,14 +73,16 @@ export function LandingFooter({ onStart, onHow, onTop }: LandingFooterProps) {
             >
               이용 방법
             </a>
-            <span>이용약관</span>
-            <span>개인정보 처리방침</span>
-            <span>전자금융거래 이용약관</span>
+            {(['service', 'privacy', 'payment'] as const).map((key) => (
+              <Link key={key} to={LEGAL_DOCUMENTS[key].path}>
+                {LEGAL_DOCUMENTS[key].title}
+              </Link>
+            ))}
           </div>
           <div className="ftr-c">
             <span className="k">고객센터</span>
-            <span className="v num">1600-0000</span>
-            <span className="d">평일 09:00 ~ 18:00</span>
+            <span className="v num">{companyText('phone')}</span>
+            {COMPANY.hours && <span className="d">{COMPANY.hours}</span>}
             {signedIn ? (
               <button className="ftr-out" type="button" onClick={() => void logout()}>
                 로그아웃

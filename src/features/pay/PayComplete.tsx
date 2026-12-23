@@ -7,7 +7,7 @@ import { Icon } from '@/shared/ui/Icon';
 import { Kv, Status } from '@/shared/ui/Status';
 import { DocRow } from './DocRow';
 import { DOCS } from './docs';
-import { PaySummary } from './PaySummary';
+import { SamplePaySummary } from './PaySummary';
 
 const C = V1;
 const { f, h } = C;
@@ -145,7 +145,7 @@ export function PayComplete() {
         <CompleteBookings />
       </div>
       <aside className="two-r">
-        <PaySummary />
+        <SamplePaySummary />
         <CompleteApproval />
         <div className="g8">
           <Button kind="pri" size="lg" className="fill" to={routes.trips}>

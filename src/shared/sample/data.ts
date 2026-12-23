@@ -1,7 +1,8 @@
 // 디자인된 화면이 쓰는 예시 데이터: 한 건의 검색이 로그인부터 결제 완료까지 가는 동안의 값.
 // 실제 API 가 붙기 전까지 화면을 채우는 용도이며, API 가 붙으면 화면별로 이 값을 응답으로 바꾼다.
-// 항공사 · 요금 조회처 · 후기 사이트는 실제 회사 이름을 쓴다(연동을 가정한 예시이며 제휴 관계가 아니다. 그 사실은 화면 푸터에 적는다).
+// 항공사 · 요금 조회처 · 후기 사이트는 실제 회사 이름을 쓴다(실제로 조회하는 곳이 아니라 예시다. 예시라는 사실은 화면 푸터에 적는다. 실제 조회처는 shared/ui/searchSources.ts).
 // 편명 · 시각 · 요금 · 평점은 모두 예시 값이다. 숙소와 음식점 이름은 가상이고, 미술관 · 명소는 실제 장소다.
+import type { PaymentMethod } from '@/shared/api/paymentMethod';
 import type { PromptKey } from '@/shared/lib/prompts';
 import type { AirlineKey } from '@/shared/ui/BrandMark';
 import type { BrandKey } from '@/shared/ui/brands';
@@ -14,6 +15,18 @@ export const U = {
   mail: 'user@example.com',
   birth: 1994,
   card: '한울카드 ···· 4821',
+};
+/** 결제 권한 등록에서 고르는 예시 카드 (U.card 와 같은 카드) */
+export const SAMPLE_CARD: PaymentMethod = {
+  paymentMethodId: 1,
+  cardCompany: '한울카드',
+  cardType: 'CREDIT',
+  cardLast4: '4821',
+  expiryMonth: 8,
+  expiryYear: 2029,
+  status: 'ACTIVE',
+  linkedToMandate: false,
+  createdAt: '2026-11-10T05:00:00Z',
 };
 
 export interface Prompt {
@@ -38,6 +51,7 @@ export interface Prompt {
 }
 
 // 검색 입력 (랜딩 · 새 검색): 항공 · 숙소 · 체험을 문장 세 개로 받는다.
+// 랜딩 · 새 검색의 예시(ph · egs)는 examples.ts 가 고른 벌로 바뀐다. 여기 적힌 것은 시안 화면이 쓰는 도쿄 예시다.
 export const PROMPTS: Prompt[] = [
   {
     k: 'flight',
@@ -61,7 +75,7 @@ export const PROMPTS: Prompt[] = [
     ph: '예) 미술관에서 가까운 조용한 호텔, 3박, 총 160만원 이내',
     v: '미술관에서 가까운 조용한 호텔로 3박. 항공권까지 합쳐 160만원 이내',
     egs: ['미술관 근처 조용한 호텔', '역에서 5분 이내, 조식 포함', '온천이 있는 료칸'],
-    d: '위치 · 분위기 · 예산을 적어 주세요. 고른 항공권의 일정에 실제로 예약할 수 있는 숙소만 보여 줍니다.',
+    d: '위치 · 분위기 · 예산을 적어 주세요. 고른 항공권의 일정에 맞는 숙소만 보여 줍니다.',
   },
   {
     k: 'exp',
@@ -105,7 +119,7 @@ export const HOW = [
   },
   {
     t: '정해 둔 한도 안에서 결제합니다',
-    d: '미리 서명한 결제 권한의 한도와 항목 안에서 한 번에 결제하고, 확정서를 이메일로 받습니다.',
+    d: '미리 서명한 결제 권한의 한도와 항목 안에서 한 번에 결제하고, 예약 확정서를 받습니다.',
   },
 ];
 

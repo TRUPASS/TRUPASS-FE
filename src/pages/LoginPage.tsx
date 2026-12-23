@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Navigate, useLocation } from 'react-router';
+import { Link, Navigate, useLocation } from 'react-router';
+import { routes } from '@/app/routes';
 import { GoogleLogin } from '@/features/auth/GoogleLogin';
 import { sessionEndMessage } from '@/features/auth/messages';
 import { afterLogin, isSearchLogin } from '@/features/auth/next';
@@ -72,7 +73,15 @@ export function LoginPage() {
           </div>
           <GoogleLogin />
           <p className="t-xs c3">
-            계속 진행하면 이용약관과 개인정보 처리방침에 동의하는 것으로 봅니다.
+            계속 진행하면{' '}
+            <Link className="ul" to={routes.terms}>
+              이용약관
+            </Link>
+            과{' '}
+            <Link className="ul" to={routes.privacy}>
+              개인정보 처리방침
+            </Link>
+            에 동의하는 것으로 봅니다.
           </p>
         </div>
       </section>

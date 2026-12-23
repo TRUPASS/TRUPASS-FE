@@ -111,7 +111,7 @@ export function ResultScreen({
           </div>
         </div>
       </main>
-      <AppFooter />
+      <AppFooter sample />
       <Bottom
         dock={<Dock {...DOCK} {...dock} />}
         bar={

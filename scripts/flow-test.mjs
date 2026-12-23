@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import * as vite from 'vite';
-import { createFakeBackend } from './flow/fake-backend.mjs';
+import { createFakeBackend, mandateTerm } from './flow/fake-backend.mjs';
 import { FAKE_GSI } from './flow/fake-google.mjs';
 
 const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3);
@@ -20,6 +20,8 @@ const FLOW_ENV = {
   VITE_USE_MOCK: 'false',
   VITE_API_BASE_URL: 'http://localhost:8080',
   VITE_GOOGLE_CLIENT_ID: '000000000000-flowtest.apps.googleusercontent.com',
+  // Google 지도 스크립트는 받지 않는다(아래 open). 지도 자리에는 숙소 이름과 링크가 남고, 키가 있어야 부르는 것들은 부른다
+  VITE_GOOGLE_MAPS_API_KEY: 'flow-test',
 };
 const OUT_DIR = 'dist-flow';
 
@@ -63,6 +65,7 @@ const open = async (opts) => {
     route.fulfill({ status: 200, contentType: 'text/javascript', body: FAKE_GSI }),
   );
   await ctx.route(`${FLOW_ENV.VITE_API_BASE_URL}/**`, (route) => backend.handle(route));
+  await ctx.route('https://maps.googleapis.com/**', (route) => route.abort());
   // Vercel 분석 스크립트(/_vercel/…)는 Vercel 에서만 있다. 미리보기 서버는 그 주소에 index.html 을 돌려주므로 빈 스크립트로 대신한다
   await ctx.route('**/_vercel/**', (route) =>
     route.fulfill({ status: 200, contentType: 'text/javascript', body: '' }),
@@ -78,6 +81,32 @@ const open = async (opts) => {
 };
 const D = { viewport: { width: 1440, height: 900 } };
 const at = (page, path) => new URL(page.url()).pathname + new URL(page.url()).search === path;
+// 오른쪽이 잘려 보이지 않는 글자 · 버튼 · 입력칸. 바탕이 overflow-x: clip 이라 문서의 너비로는 넘침을 알 수 없어 요소마다 잰다.
+// 화면 너비와, 넘친 것을 자르는 상위 칸의 오른쪽 끝까지 본다. 옆으로 밀어 볼 수 있는 칸 안은 뺀다
+const spills = (page) =>
+  page.evaluate(() => {
+    const hasText = (el) =>
+      el.matches('button, a, input, select, textarea') ||
+      [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+    const edgeOf = (el) => {
+      let right = window.innerWidth;
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        const { overflowX } = getComputedStyle(p);
+        if (overflowX === 'auto' || overflowX === 'scroll') return Infinity;
+        if (overflowX !== 'visible') right = Math.min(right, p.getBoundingClientRect().right);
+      }
+      return right;
+    };
+    return [...document.querySelectorAll('body *')]
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0 || !hasText(el)) return false;
+        if (el.closest('[aria-hidden="true"], .vh')) return false;
+        return getComputedStyle(el).visibility !== 'hidden' && r.right > edgeOf(el) + 1;
+      })
+      .map((el) => `${el.tagName}.${el.className} ${el.textContent.trim().slice(0, 20)}`)
+      .slice(0, 5);
+  });
 // 화면을 넘긴다. 주소가 바뀐 뒤 새 화면이 그려지기까지 한 박자가 있으므로, 도착한 화면의 요소(ready)를 주면 그것까지 기다린다
 const go = async (page, pattern, action, ready) => {
   await Promise.all([page.waitForURL(pattern, { timeout: 8000 }), action()]).catch(() => {});
@@ -229,7 +258,9 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   await page.waitForSelector('.auth-gsi .fake-gsi', { timeout: 4000 }).catch(() => {});
   const gsi = await page.evaluate(() => ({
     slots: document.querySelectorAll('.auth-card .auth-gsi').length,
-    buttons: document.querySelectorAll('.auth-card a, .auth-card button').length,
+    // 문장 안의 약관 링크는 버튼으로 세지 않는다
+    buttons: document.querySelectorAll('.auth-card :not(p) > a, .auth-card button').length,
+    terms: [...document.querySelectorAll('.auth-card p a')].map((a) => a.getAttribute('href')),
     init: window.__gsi && window.__gsi.initialize,
     look: window.__gsi && window.__gsi.renderButton.at(-1),
   }));
@@ -243,6 +274,11 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       gsi.look.shape === 'pill' &&
       gsi.look.locale === 'ko',
     JSON.stringify(gsi),
+  );
+  ok(
+    '로그인: 이용약관과 개인정보 처리방침으로 가는 링크가 있다',
+    gsi.terms.join() === '/terms,/privacy',
+    JSON.stringify(gsi.terms),
   );
   await go(page, '**/signup?from=search', () => page.click('.auth-gsi .fake-gsi'), '.su-form');
   ok(
@@ -292,8 +328,11 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   );
   await term(0).click();
   await page.waitForTimeout(80);
-  await page.click('.tiles .opt:nth-child(1)');
-  await page.waitForTimeout(80);
+  // 실제 저장 설정에서는 관심사를 비운 채 연다: 세 개를 고른다
+  for (const nth of [1, 5, 6]) {
+    await page.click(`.tiles .opt:nth-child(${nth})`);
+    await page.waitForTimeout(60);
+  }
   const tiles = await page.evaluate(() => {
     const b = [...document.querySelectorAll('.tiles input')];
     return { on: b.filter((x) => x.checked).length, locked: b.filter((x) => x.disabled).length };
@@ -305,18 +344,56 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   );
   await page.fill('#su-nick', '여행자');
   await page.waitForTimeout(60);
+  // [보기]는 글을 창으로 띄운다. 키보드로 열고 Esc 로 닫아도 적던 내용이 그대로다
+  await page.focus('.su-form button[aria-label="Trupass 이용약관 보기"]');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('dialog.mdl[open]', { timeout: 3000 }).catch(() => {});
+  const legal = await page.evaluate(() => ({
+    title: document.querySelector('dialog.mdl[open] h2')?.textContent,
+    sections: document.querySelectorAll('dialog.mdl[open] .lgl section').length,
+    inside: Boolean(document.activeElement?.closest('dialog')),
+  }));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  ok(
+    '약관 [보기]: 키보드로 창을 열고 Esc 로 닫으면 적던 내용과 초점이 그대로다',
+    legal.title === '이용약관' &&
+      legal.sections > 5 &&
+      legal.inside &&
+      at(page, '/signup?from=search') &&
+      (await page.evaluate(
+        () =>
+          !document.querySelector('dialog') &&
+          document.querySelector('#su-nick').value === '여행자' &&
+          document.querySelectorAll('.tiles input:checked').length === 3 &&
+          document.activeElement?.getAttribute('aria-label') === 'Trupass 이용약관 보기',
+      )),
+    JSON.stringify(legal),
+  );
   ok(
     '닉네임: 글자 수를 센다',
     (await page.evaluate(() => document.querySelector('.inp:has(#su-nick) .num').textContent)) ===
       '3 / 12',
   );
+  // 출생 연도는 비운 채 연다: 고르지 않고 보내면 그 칸 아래에 이유를 보이고 넘어가지 않는다
+  await page.click('.su-form button[type="submit"]');
+  await page.waitForTimeout(200);
+  ok(
+    '출생 연도를 고르지 않으면 보내지 않는다',
+    at(page, '/signup?from=search') &&
+      (await page.textContent('#su-birth-h')) === '출생 연도를 골라 주세요.',
+  );
+  await page.selectOption('#su-birth', '1994');
   const mark = backend.calls.length;
   await go(page, '**/search/progress?*', () => page.click('.su-form button[type="submit"]'));
+  const sent = backend.calls.slice(mark);
   ok(
-    '가입 → 적어 둔 문장으로 검색을 시작해(POST /searches) 검색 중으로 간다',
+    '가입 → 회원 정보를 저장하고(PUT /users/me/profile) 적어 둔 문장으로 검색을 시작해(POST /searches) 검색 중으로 간다',
     at(page, '/search/progress?searchId=1&versionNo=1') &&
-      backend.calls.slice(mark).includes('POST /searches (토큰)'),
-    backend.calls.slice(mark).join(', '),
+      sent.indexOf('PUT /users/me/profile (토큰)') !== -1 &&
+      sent.indexOf('PUT /users/me/profile (토큰)') < sent.indexOf('POST /searches (토큰)') &&
+      sent.filter((c) => c === 'POST /searches (토큰)').length === 1,
+    sent.join(', '),
   );
   const stages = [];
   const t0 = Date.now();
@@ -428,6 +505,31 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
         .some((c) => /^POST \/searches\/2\/versions\/1\/cancel/.test(c)) &&
       notice.includes('검색을 취소했습니다'),
     notice,
+  );
+  // 최근 검색: 취소한 검색은 빠지고, 끝난 검색은 가장 최신 버전(v2) 한 줄로 남는다. 누르면 그 결과를 다시 연다
+  await page.waitForSelector('.hb-ls a.hb-it', { timeout: 4000 }).catch(() => {});
+  const recent = await page.evaluate(() =>
+    [...document.querySelectorAll('.hb-ls a.hb-it')].map((a) => ({
+      href: a.getAttribute('href'),
+      text: a.textContent,
+    })),
+  );
+  const recentAt = backend.calls.length;
+  await go(
+    page,
+    '**/results?searchId=1&versionNo=2',
+    () => page.click('.hb-ls a.hb-it'),
+    '.sum .t-h1.num',
+  );
+  ok(
+    '최근 검색: 새 검색 화면의 줄을 누르면 그 검색의 결과 화면을 다시 연다',
+    backend.calls.includes('GET /searches (토큰)') &&
+      recent.length === 1 &&
+      recent[0].href === '/results?searchId=1&versionNo=2' &&
+      recent[0].text.includes('오사카') &&
+      at(page, '/results?searchId=1&versionNo=2') &&
+      !backend.calls.slice(recentAt).some((c) => c.startsWith('POST ')),
+    JSON.stringify(recent),
   );
   // 아래는 예시 결과 화면(항공권 표 · 숙소 고르기 · 수정 요청 독)을 본다
   await page.goto(url('/results'));
@@ -734,10 +836,29 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     (await page.evaluate(() => document.querySelector('.cta-bar .t-h3.num').textContent)) ===
       '1,010,400원',
   );
+  const wide = await spills(page);
+  ok('모바일: 가로 넘침이 없다', wide.length === 0, wide.join(' | '));
+  // 약관 화면: 로그인하지 않은 채 주소로 바로 연다
+  const legal = [];
+  for (const path of ['/terms', '/privacy', '/terms/payment', '/terms/marketing']) {
+    await page.goto(url(path));
+    await page.waitForSelector('article .lgl section', { timeout: 4000 }).catch(() => {});
+    legal.push({
+      at: new URL(page.url()).pathname,
+      title: await page.textContent('h1').catch(() => ''),
+      over: await spills(page),
+    });
+  }
   ok(
-    '모바일: 가로 넘침이 없다',
-    (await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 0,
+    '모바일: 약관 네 개가 로그인 없이 열리고 가로 넘침이 없다',
+    legal.map((x) => x.at).join() === '/terms,/privacy,/terms/payment,/terms/marketing' &&
+      legal.map((x) => x.title).join() ===
+        '이용약관,개인정보 처리방침,전자금융거래 이용약관,마케팅 정보 수신' &&
+      legal.every((x) => x.over.length === 0),
+    JSON.stringify(legal),
   );
+  await page.goto(url('/results'));
+  await page.waitForTimeout(900);
   await page.tap('.dock-h');
   await page.waitForTimeout(500);
   ok(
@@ -753,30 +874,443 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   await page.goto(url('/places'));
   await page.waitForTimeout(300);
   await go(page, '**/pay/mandate', () => page.click('.sum .btn.pri'));
-  ok('장소 → 결제 권한 등록', at(page, '/pay/mandate'));
-  await go(page, '**/pay/checkout', () => page.click('button:has-text("패스키로 서명하고 등록")'));
-  ok('결제 권한 등록 → 결제 확인', at(page, '/pay/checkout'));
-  await go(page, '**/pay/processing', () => page.click('a:has-text("패스키로 승인하고 결제")'));
-  ok('결제 확인 → 결제 진행', at(page, '/pay/processing'));
-  await page.waitForURL('**/pay/complete', { timeout: 9000 }).catch(() => {});
-  ok('결제 진행 → 결제 완료 (자동)', at(page, '/pay/complete'));
-  await go(page, '**/trips', () => page.click('a:has-text("내 여행에서 일정 보기")'), '.tl-d');
+  await page.waitForURL('**/login', { timeout: 4000 }).catch(() => {});
+  ok('로그인하지 않고 결제 권한 등록으로 가면 로그인 화면으로 간다', at(page, '/login'));
+  await page.waitForSelector('.auth-gsi .fake-gsi', { timeout: 4000 }).catch(() => {});
+  await go(page, '**/search', () => page.click('.auth-gsi .fake-gsi'), '.ask');
+  // 1) 에서 끝낸 검색의 2버전을 이어서 결제한다
+  const KEY = '?searchId=1&versionNo=2';
+  const mapInfoCalls = () => backend.calls.filter((c) => c.includes('/places/map-info')).length;
+  await page.goto(url(`/places${KEY}`));
+  await page.waitForSelector('#place-1 .g-facts', { timeout: 6000 }).catch(() => {});
+  const lines = await page.evaluate(() =>
+    [1, 2, 3].map((no) => document.querySelector(`#place-${no} .pc-m`)?.textContent ?? ''),
+  );
+  const notice = await page.locator('.pn-n:has-text("도보 경로는 베타 버전")').count();
+  ok(
+    '추천 장소: 평점과 실제 도보 시간을 출처와 함께 적고, 찾지 못한 곳은 어림값으로 둔다',
+    /도보 13분 \(920m\).*4\.5.*9,214.*Google Maps/.test(lines[0]) &&
+      /도보 24분 \(1\.7km\)Google Maps/.test(lines[1]) &&
+      lines[2].startsWith('도보 약 5분 (300m)') &&
+      !lines[2].includes('Google Maps') &&
+      notice === 2,
+    `${lines.join(' | ')} | 안내 ${notice}`,
+  );
+  await page.focus('#place-1 .g-facts a');
+  ok(
+    '추천 장소: 평점은 새 탭으로 여는 그 장소의 Google 지도 링크다',
+    await page.evaluate(() => {
+      const a = document.activeElement;
+      return a.href === 'https://maps.google.com/?cid=1' && a.target === '_blank';
+    }),
+  );
+  await page.setViewportSize({ width: 360, height: 800 });
+  const placeWide = await spills(page);
+  ok('추천 장소: 360px 폭에서 넘치지 않는다', placeWide.length === 0, placeWide.join(' | '));
+  await page.setViewportSize(D.viewport);
+  // 다른 탭에 갔다가 돌아온 것처럼 한다. 유료 호출이라 다시 부르지 않아야 한다
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('online'));
+  });
+  await page.waitForTimeout(300);
+  const stored = await page.evaluate(() =>
+    JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
+  );
+  ok(
+    '추천 장소: 평점과 도보 시간은 한 번만 부르고 브라우저 저장소에 남기지 않는다',
+    mapInfoCalls() === 1 && !stored.includes('9214') && !stored.includes('920m'),
+    `${mapInfoCalls()}번`,
+  );
+  await go(page, '**/pay/mandate?**', () => page.click('.sum .btn.pri'), '.su-form');
+  ok('장소 → 결제 권한 등록 (검색 번호를 이어 준다)', at(page, `/pay/mandate${KEY}`));
+  await page.click('button:has-text("서명할 내용 확인")');
+  const doc = await page
+    .waitForSelector('.two-r:has-text("권한 증명서"):has(button)', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '결제 권한 등록: 서버가 만든 권한 증명서를 서명 전에 보여 준다',
+    doc.includes('목업카드 ···· 4821') &&
+      doc.includes('2,000,000원') &&
+      // 가짜 백엔드는 오늘부터 1년을 유효기간으로 준다
+      doc.includes(`${mandateTerm().validUntil.replaceAll('-', '.')}까지`),
+    doc,
+  );
+  // [내용 수정]이 제출 버튼 자리에 있어, 누르는 사이 폼이 다시 제출되지 않는지 본다
+  await page.click('button:has-text("내용 수정")');
+  await page.waitForTimeout(500);
+  ok(
+    '결제 권한 등록: [내용 수정]을 누르면 다시 고칠 수 있다',
+    (await page.isEnabled('#md-per')) &&
+      (await page.locator('button:has-text("패스키로 서명하고 등록")').count()) === 0,
+  );
+  await page.click('button:has-text("서명할 내용 확인")');
+  // 주소가 IP(127.0.0.1)라 진짜 패스키 창은 뜨지 않는다. 처음 closes 번은 취소하고, 그 뒤로는 서명한 것처럼 답한다.
+  // 새로고침하면 사라지므로 다시 단다
+  const fakePasskey = (closes) => {
+    let opened = 0;
+    const bytes = new Uint8Array([1, 2, 3]).buffer;
+    navigator.credentials.get = () => {
+      opened += 1;
+      if (opened <= closes) return Promise.reject(new DOMException('취소', 'NotAllowedError'));
+      return Promise.resolve({
+        id: 'flow',
+        rawId: bytes,
+        type: 'public-key',
+        response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes },
+        getClientExtensionResults: () => ({}),
+      });
+    };
+  };
+  await page.evaluate(fakePasskey, 1);
+  await page.click('button:has-text("패스키로 서명하고 등록")');
+  await page.waitForSelector('.two-r [role="alert"]', { timeout: 4000 }).catch(() => {});
+  ok(
+    '결제 권한 등록: 패스키 창을 닫으면 등록하지 않고 다시 서명할 수 있다',
+    at(page, `/pay/mandate${KEY}`) &&
+      (await page.isEnabled('button:has-text("패스키로 서명하고 등록")')),
+  );
+  await go(page, '**/pay/checkout?**', () =>
+    page.click('button:has-text("패스키로 서명하고 등록")'),
+  );
+  ok('결제 권한 등록 → 결제 확인', at(page, `/pay/checkout${KEY}`));
+  const checked = await page
+    .waitForSelector('.pnl:has-text("결제 권한 검증") .vt', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '결제 확인: 등록한 결제 권한의 한도를 보여 주고, 금액을 확인하기 전에는 대조하지 않는다',
+    checked.includes('2,000,000원') &&
+      checked.includes('5,000,000원') &&
+      checked.includes('금액 확인 전'),
+    checked,
+  );
+  await page.click('button:has-text("권한 보기")');
+  const cert = await page
+    .waitForSelector('[role="region"][aria-label="권한 증명서"]', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '결제 확인: [권한 보기]를 누르면 서버에서 받은 권한 증명서를 펼친다',
+    cert.includes('목업카드 ···· 4821') && cert.includes('"holderName": "여행자"'),
+    cert,
+  );
+  const quote = 'button:has-text("결제 금액 확인")';
+  ok(
+    '결제 확인: 여행자와 동의를 채우기 전에는 금액을 확인할 수 없다',
+    await page.isDisabled(quote),
+  );
+  await page.click('button:has-text("고르기 · 수정")');
+  await page
+    .getByRole('dialog')
+    .getByRole('checkbox', { name: 'KIM MINSU 선택' })
+    .check({ force: true, timeout: 4000 });
+  await page.getByRole('dialog').getByRole('button', { name: '완료' }).click({ timeout: 4000 });
+  // 사람처럼 이름표를 누른다 (input 은 화면에서 숨겨져 있다)
+  for (const term of await page.locator('main label.chk').all()) await term.click();
+  const before = backend.calls.length;
+  await page.dblclick(quote);
+  const priced = await page
+    .waitForSelector('.pnl:has(#pay-amount-h):has-text("승인 마감까지")', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '결제 확인: 서버가 확정한 항목별 금액 · 합계 · 카드 · 승인 마감을 보여 준다',
+    ['318,000원', '276,400원', '594,400원', '목업카드 ···· 4821'].every((t) => priced.includes(t)),
+    priced,
+  );
+  const pax = await page.textContent('.pnl:has(#pay-pax-h)');
+  ok(
+    '결제 확인: 여권 만료일이 가까운 여행자를 알리고, 승인은 막지 않는다',
+    pax.includes('여권 만료일 가까움') &&
+      pax.includes('KIM MINSU 님의 여권 만료일이 가깝습니다') &&
+      !pax.includes('HONG GILDONG 님') &&
+      (await page.isEnabled('button:has-text("패스키로 승인하고 결제")')),
+    pax,
+  );
+  const drafts = backend.calls.slice(before).filter((c) => c === 'POST /checkouts (토큰)');
+  ok('결제 확인: 두 번 눌러도 주문 초안은 하나만 만든다', drafts.length === 1, drafts.join(', '));
+  await go(page, '**/pay/processing?**', () =>
+    page.click('button:has-text("패스키로 승인하고 결제")'),
+  );
+  ok(
+    '결제 확인 → 결제 진행: 주소에 주문 번호와 검색 번호만 싣는다',
+    at(page, '/pay/processing?checkoutId=1&searchId=1&versionNo=2'),
+    page.url(),
+  );
+  const named = await page
+    .waitForSelector('.pt-t', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok('결제 진행: 판매자별 상품 이름을 보여 준다', named.includes('제주항공 7C 1351'), named);
+  await page.reload();
+  const reopened = await page
+    .waitForSelector('.pt-t', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '결제 진행: 새로고침해도 이어서 본다 (상품 이름을 모르면 판매자 번호로 적는다)',
+    reopened.includes('판매자 A') && reopened.includes('판매자 B'),
+    reopened,
+  );
+  await page.waitForURL('**/pay/complete?**', { timeout: 9000 }).catch(() => {});
+  ok('결제 진행 → 결제 완료 (자동)', at(page, '/pay/complete?checkoutId=1'), page.url());
+  const paid = await page
+    .waitForSelector('main:has-text("결제가 완료되었습니다"):has-text("예약번호")', {
+      timeout: 4000,
+    })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '결제 완료: 주문번호 · 예약번호 · 결제 금액을 내 여행에서 읽어 보여 주고, 예시 예약 내역은 두지 않는다',
+    /주문번호 TP-\d{8}-0001/.test(paid) &&
+      ['예약번호 MRA-000001', '예약번호 MRB-000001', '318,000원', '594,400원'].every((t) =>
+        paid.includes(t),
+      ) &&
+      !/TP-20261110|7K2M9Q|user@example\.com|발송 완료/.test(paid),
+    paid,
+  );
+  // 방금 끝난 주문의 메일은 보내는 중이다. 화면이 스스로 다시 읽어 보낸 것으로 바꾼다
+  const mailBox = '.pnl:has(h2:has-text("예약 확정 메일"))';
+  const resend = 'button:has-text("메일 다시 보내기")';
+  const sending = await page
+    .waitForSelector(`${mailBox}:has-text("보내는 중입니다")`, { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  const locked = await page.isDisabled(`${mailBox} ${resend}`).catch(() => false);
+  const mailed = await page
+    .waitForSelector(`${mailBox}:has-text("에 보냈습니다")`, { timeout: 9000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '결제 완료: 확정 메일은 보내는 중에서 보낸 것으로 스스로 바뀌고, 보내는 중에는 다시 보내지 못한다',
+    sending.includes('traveler@example.com') &&
+      locked &&
+      /traveler@example\.com 주소로 \d{4}\.\d{2}\.\d{2} \d{2}:\d{2}에 보냈습니다/.test(mailed) &&
+      mailed.includes('스팸함'),
+    `${sending} / ${mailed}`,
+  );
+  /** 누르면 저장되는 파일의 이름과 앞 글자 */
+  const saveBy = async (selector) => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download', { timeout: 6000 }).catch(() => null),
+      page.click(selector, { timeout: 4000 }),
+    ]);
+    const path = await file?.path().catch(() => null);
+    return file && path
+      ? `${file.suggestedFilename()} ${readFileSync(path, 'latin1').slice(0, 5)}`
+      : '';
+  };
+  const orderNo = /TP-\d{8}-0001/.exec(paid)?.[0];
+  const all = await saveBy(`${mailBox} button:has-text("모두 PDF로 받기")`);
+  ok('결제 완료: 모든 문서를 한 PDF 로 저장한다', all === `trupass-${orderNo}.pdf %PDF-`, all);
+  const approvals = backend.calls.filter((c) => c === 'POST /checkouts/1/approve (토큰)');
+  ok('결제: 승인은 한 번만 보낸다', approvals.length === 1);
+  await go(
+    page,
+    '**/trips/1',
+    () => page.click('main a.btn:has-text("내 여행에서 일정 보기")'),
+    '.tl-d',
+  );
+  const one = await page.textContent('main');
+  await page.waitForSelector('#docs .doc', { timeout: 4000 }).catch(() => {});
+  ok(
+    '결제 완료 → 그 여행의 일정 (항공 시각은 공항 현지 시각 그대로)',
+    at(page, '/trips/1') &&
+      ['오사카 2박 3일', '19:05 → 20:30', '김해 (PUS) → 간사이 (KIX)', '자유 일정'].every((t) =>
+        one.includes(t),
+      ),
+    one,
+  );
+  const receipt = await saveBy('#docs button[aria-label="결제 영수증 PDF로 받기"]');
+  const stay = await saveBy('#docs button[aria-label="숙소 예약 확정서 PDF로 받기"]');
+  ok(
+    '문서함: 문서 하나를 서버가 준 이름의 PDF 로 저장한다',
+    receipt === `trupass-${orderNo}-receipt.pdf %PDF-` &&
+      stay === `trupass-${orderNo}-stay.pdf %PDF-`,
+    `${receipt} / ${stay}`,
+  );
+  await page.dblclick(`#docs ${resend}`, { timeout: 4000 }).catch(() => {});
+  const again = await page
+    .waitForSelector('#docs:has-text("보내는 중입니다")', { timeout: 4000 })
+    .then(() => page.waitForSelector('#docs:has-text("에 보냈습니다")', { timeout: 9000 }))
+    .then((el) => el.textContent())
+    .catch(() => '');
+  const resends = backend.calls.filter((c) => c === 'POST /trips/1/documents/mail (토큰)');
+  ok(
+    '문서함: 메일 다시 보내기는 두 번 눌러도 한 번만 보내고, 결과가 나오면 바뀐다',
+    resends.length === 1 && again.includes('traveler@example.com'),
+    `${resends.length}번 ${again}`,
+  );
+  await go(
+    page,
+    '**/trips',
+    () => page.click('.hdr .nav a[href="/trips"]'),
+    'main:has-text("다가오는 여행 1건") .tl-d',
+  );
+  await page.waitForSelector('#docs .doc', { timeout: 4000 }).catch(() => {});
   const tr = await page.evaluate(() => ({
     cur: (document.querySelector('.hdr .nav a[aria-current="page"]') || {}).textContent,
     days: document.querySelectorAll('.tl-d').length,
     docs: document.querySelectorAll('#docs .doc').length,
+    places: document.querySelector('.tl a')?.getAttribute('href'),
+    text: document.querySelector('main').textContent,
+    // 메일을 보낸 시각은 몇 시든 될 수 있다. 예시의 체크인 시각은 문서함을 뺀 곳에서만 찾는다
+    checkIn: document
+      .querySelector('main')
+      .textContent.replace(document.querySelector('#docs')?.textContent ?? '', '')
+      .includes('15:00'),
   }));
   ok(
-    '결제 완료 → 내 여행 (날짜별 일정과 문서함)',
-    at(page, '/trips') && tr.cur === '내 여행' && tr.days === 3 && tr.docs === 3,
+    '상단 메뉴 → 내 여행 (방금 결제한 여행의 날짜별 일정. 문서함이 함께 있고, 서버에 없는 체크인 시각과 예시 값은 두지 않는다)',
+    at(page, '/trips') &&
+      tr.cur === '내 여행' &&
+      tr.days === 3 &&
+      tr.docs === 3 &&
+      tr.text.includes('다가오는 여행 1건') &&
+      !tr.checkIn &&
+      !/TP-20261110|7K2M9Q|user@example\.com|e-티켓/.test(tr.text),
     JSON.stringify(tr),
   );
-  await go(page, '**/places', () => page.click('.tl a:has-text("추천 장소 보기")'), '.map');
-  ok('내 여행: 자유 일정에서 추천 장소로 간다', at(page, '/places'));
-  await go(page, '**/trips', () => page.click('.hdr .nav a[href="/trips"]'), '.tl-d');
-  ok('상단 메뉴의 [내 여행]을 누르면 내 여행으로 간다', at(page, '/trips'));
+  ok(
+    '내 여행: 자유 일정에서 그 검색의 추천 장소로 간다',
+    tr.places === '/places?searchId=1&versionNo=2',
+    tr.places,
+  );
+  // 예약 취소: 견적을 본 뒤 패스키로 확인하고 취소한다. 결과는 그 여행의 화면이 스스로 다시 읽어 보여 준다
+  await page.evaluate(fakePasskey, 0);
+  await page.click('section:has(h2:has-text("예약 취소")) button');
+  const quoteText = await page
+    .waitForSelector('dialog[open]:has-text("돌려받을 금액") tbody tr', { timeout: 4000 })
+    .then(() => page.textContent('dialog[open]'))
+    .catch(() => '');
+  const early = backend.calls.filter((c) => c.startsWith('POST /checkouts/1/cancellation'));
+  ok(
+    '예약 취소: 항목마다 결제 금액 · 수수료 · 돌려받을 금액을 먼저 보여 주고, 확인하기 전에는 보내지 않는다',
+    ['318,000원', '31,800원', '286,200원', '27,640원', '534,960원', '되돌릴 수 없습니다'].every(
+      (t) => quoteText.includes(t),
+    ) && early.length === 0,
+    quoteText,
+  );
+  await page.dblclick('dialog[open] button:has-text("예약 취소")', { timeout: 4000 });
+  const cancelling = await page
+    .waitForSelector('main:has-text("예약을 취소하고 있습니다")', { timeout: 6000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  const watched = await page.evaluate(() =>
+    document.activeElement?.textContent?.includes('예약을 취소하고 있습니다'),
+  );
+  const cancels = backend.calls.filter((c) => c === 'POST /checkouts/1/cancellation (토큰)');
+  ok(
+    '예약 취소: 두 번 눌러도 한 번만 보내고, 취소하는 동안 화면을 닫아도 된다고 알린다',
+    cancels.length === 1 &&
+      at(page, '/trips/1') &&
+      watched &&
+      cancelling.includes('이 화면을 닫아도 취소는 계속됩니다') &&
+      cancelling.includes('지금은 문서를 받을 수 없습니다') &&
+      !cancelling.includes('예약 확정') &&
+      !cancelling.includes('예약을 취소했습니다'),
+    `${cancels.length}번 ${watched} ${page.url()} ${cancelling}`,
+  );
+  const cancelled = await page
+    .waitForSelector('main:has-text("예약을 취소했습니다"):has-text("취소 수수료")', {
+      timeout: 9000,
+    })
+    .then(() => page.waitForSelector('#docs .doc', { timeout: 4000 }))
+    .then(() => page.textContent('main'))
+    .catch(() => '');
+  const left = await page.locator('#docs .doc').count();
+  ok(
+    '예약 취소: 끝나면 환불 금액과 시각을 보여 주고, 문서함에는 영수증만 남긴다',
+    ['534,960원', '59,440원', '카드사에 따라 며칠', '취소됨', '예약 취소 메일'].every((t) =>
+      cancelled.includes(t),
+    ) &&
+      left === 1 &&
+      !cancelled.includes('모두 PDF로 받기'),
+    `${left}건 ${cancelled}`,
+  );
+  await go(
+    page,
+    '**/trips',
+    () => page.click('.hdr .nav a[href="/trips"]'),
+    'main:has-text("취소한 여행")',
+  );
+  const past = await page.textContent('section:has(h2:has-text("취소한 여행"))');
+  ok(
+    '내 여행: 취소한 여행은 따로 둔다',
+    past.includes('오사카 2박 3일') && past.includes('취소됨'),
+    past,
+  );
+  // 결제 내역: 취소한 예약도 남고, 여행과 영수증으로 이어진다
+  await go(
+    page,
+    '**/payments',
+    () => page.click('.hdr .nav a[href="/payments"]'),
+    'main:has-text("주문번호")',
+  );
+  const history = await page.textContent('section[aria-label="결제 목록"]');
+  const [proof] = await Promise.all([
+    page.waitForEvent('download', { timeout: 6000 }).catch(() => null),
+    page.click('main button:has-text("영수증 받기")'),
+  ]);
+  ok(
+    '결제 내역: 결제한 금액 · 돌려받은 금액 · 카드를 보여 주고 영수증을 받는다',
+    ['594,400원', '환불 534,960원', '수수료를 뺀 환불', '4821'].every((t) => history.includes(t)) &&
+      (await page.getAttribute('main .pay-row a', 'href')) === '/trips/1' &&
+      /^trupass-TP-\d{8}-0001-receipt\.pdf$/.test(proof?.suggestedFilename() ?? ''),
+    `${proof?.suggestedFilename()} ${history}`,
+  );
+  // 알림: 종에 읽지 않은 수가 있고, 목록을 보면 읽은 것이 된다
+  const BELL = '.hdr a[href="/notifications"]';
+  const rung = await page
+    .waitForSelector(`${BELL}[aria-label="알림, 읽지 않은 알림 2건"]`, { timeout: 4000 })
+    .then(() => page.textContent('.bell-n'))
+    .catch(() => '');
+  await go(
+    page,
+    '**/notifications',
+    () => page.click(BELL),
+    'main:has-text("예약을 취소했습니다")',
+  );
+  const notices = await page.locator('section[aria-label="알림 목록"] li').allTextContents();
+  const quiet = await page
+    .waitForSelector(`${BELL}[aria-label="알림"]`, { timeout: 4000 })
+    .then(() => true)
+    .catch(() => false);
+  const reads = backend.calls.filter((c) => c === 'POST /notifications/read (토큰)');
+  ok(
+    '알림: 종에 읽지 않은 수를 보여 주고, 목록을 보여 준 뒤 한 번만 읽음으로 바꾼다',
+    rung === '2' &&
+      notices.length === 2 &&
+      notices[0].includes('예약을 취소했습니다') &&
+      notices[1].includes('예약이 확정됐습니다') &&
+      notices.every((t) => t.includes('새 알림')) &&
+      quiet &&
+      reads.length === 1,
+    `${rung} ${quiet} ${reads.length}번 ${notices.join(' | ')}`,
+  );
+  await go(
+    page,
+    '**/trips/1',
+    () => page.click('section[aria-label="알림 목록"] a >> nth=0'),
+    'main:has-text("예약을 취소했습니다")',
+  );
+  ok('알림 → 그 여행', at(page, '/trips/1'));
   await go(page, '**/search', () => page.click('main a.btn:has-text("새 검색")'), '.ask');
   ok('내 여행 → 새 검색', at(page, '/search'));
+  const box = await page
+    .waitForSelector('.hb:has-text("결제 권한"):has-text("등록됨")', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '새 검색: 등록한 결제 권한의 한도와 유효기간을 보여 준다',
+    box.includes('1회 2,000,000원') &&
+      box.includes(`${mandateTerm().validUntil.replaceAll('-', '.')}까지`) &&
+      !box.includes('지금 등록'),
+    box,
+  );
   await page.focus('.ask input[name="flight"]');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(150);
@@ -784,6 +1318,116 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     '새 검색: 엔터로 다음 문장 칸에 커서가 간다',
     (await page.evaluate(() => document.activeElement && document.activeElement.name)) === 'stay',
   );
+  await page.goto(url(`/places${KEY}`));
+  await go(page, '**/pay/checkout?**', () => page.click('.sum .btn.pri'));
+  ok(
+    '결제 권한이 있으면 [이 조합으로 결제]가 등록 화면을 건너뛰고 결제 확인으로 간다',
+    at(page, `/pay/checkout${KEY}`),
+  );
+  await page.goto(url('/account/payment-methods'));
+  await page.click('button[aria-label="결제 권한 폐기"]');
+  await page.click('button:has-text("폐기 확인")');
+  const revoked = await page
+    .waitForSelector(
+      'section[aria-label="결제 권한"]:has-text("폐기했습니다"):has-text("미등록")',
+      {
+        timeout: 4000,
+      },
+    )
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok('결제수단 관리: 한 번 더 묻고 결제 권한을 폐기한다', revoked !== '', revoked);
+  await go(
+    page,
+    '**/pay/mandate',
+    () => page.click('section[aria-label="결제 권한"] a:has-text("결제 권한 등록")'),
+    '.su-form',
+  );
+  const PERMIT = 'section[aria-label="결제 권한"]';
+  const permitIs = (text) =>
+    page
+      .waitForSelector(`${PERMIT}:has-text("${text}")`, { timeout: 4000 })
+      .then((el) => el.textContent())
+      .catch(() => '');
+  await page.evaluate(fakePasskey, 0);
+  await page.click('button:has-text("서명할 내용 확인")');
+  await page.click('button:has-text("패스키로 서명하고 등록")');
+  await page.waitForURL((to) => to.pathname !== '/pay/mandate', { timeout: 4000 }).catch(() => {});
+  await page.goto(url('/account/payment-methods'));
+  const renewed = await permitIs('2,000,000원');
+  ok(
+    '폐기한 뒤에는 결제 권한을 다시 등록할 수 있다',
+    renewed !== '' && !renewed.includes('미등록'),
+    renewed,
+  );
+
+  // 패스키를 모두 잃었을 때: 요청 → 72시간 기다림 → 끝내기. 키보드로만 한다
+  await page.goto(url('/account/passkeys'));
+  const panel = page.locator('section[aria-labelledby="pk-reset-h"]');
+  const press = async (name) => {
+    await panel.getByRole('button', { name, exact: true }).focus();
+    await page.keyboard.press('Enter');
+  };
+  const agree = async () => {
+    await panel.getByRole('checkbox').focus();
+    await page.keyboard.press('Space');
+  };
+  const says = (text) =>
+    panel
+      .getByText(text)
+      .waitFor({ timeout: 4000 })
+      .then(() => true)
+      .catch(() => false);
+  await panel.getByRole('button').first().waitFor({ timeout: 4000 });
+  await press('패스키를 모두 잃어버렸나요?');
+  await page.setViewportSize({ width: 360, height: 800 });
+  const tight = await spills(page);
+  ok('패스키 초기화: 360px 폭에서 넘치지 않는다', tight.length === 0, tight.join(' | '));
+  await page.setViewportSize(D.viewport);
+  const warned = await panel.textContent();
+  const mustAgree = await panel.getByRole('button', { name: '초기화 요청' }).isDisabled();
+  await agree();
+  await press('초기화 요청');
+  ok(
+    '패스키 초기화: 72시간과 사라지는 것을 알리고, 확인해야 요청할 수 있다',
+    ['72시간', '패스키와 카드가 모두 지워지고 결제 권한이 폐기'].every((t) => warned.includes(t)) &&
+      mustAgree &&
+      (await says('부터 초기화할 수 있습니다')),
+    warned,
+  );
+  ok(
+    '패스키 초기화: 기다리는 동안에는 끝낼 수 없고 요청을 취소할 수 있다',
+    (await panel.getByRole('button', { name: '패스키 초기화' }).count()) === 0 &&
+      (await panel.getByRole('button', { name: '요청 취소' }).count()) === 1,
+  );
+  await press('요청 취소');
+  const undone = await says('초기화 요청을 취소했습니다.');
+  await press('패스키를 모두 잃어버렸나요?');
+  await agree();
+  await press('초기화 요청');
+  await says('부터 초기화할 수 있습니다');
+  backend.endResetWait();
+  await page.reload();
+  const canEnd = await says('지금 초기화할 수 있습니다');
+  await agree();
+  await press('패스키 초기화');
+  const wiped = await page
+    .waitForSelector('[role="status"]:has-text("패스키를 초기화했습니다")', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  const focused = await page.evaluate(() => document.activeElement?.textContent);
+  ok(
+    '패스키 초기화: 취소하고 다시 요청한 뒤, 때가 되면 끝내고 첫 패스키 등록으로 잇는다',
+    undone && canEnd && wiped !== '' && focused === '패스키 등록' && (await panel.count()) === 0,
+    JSON.stringify({ undone, canEnd, wiped, focused }),
+  );
+  await page.goto(url('/account/payment-methods'));
+  const noPermit = await permitIs('미등록');
+  const noCard = await page
+    .waitForSelector('main:not(:has-text("4821"))', { timeout: 4000 })
+    .then(() => true)
+    .catch(() => false);
+  ok('패스키 초기화: 끝내면 카드와 결제 권한도 없다', noPermit !== '' && noCard, noPermit);
   await ctx.close();
 }
 
@@ -849,11 +1493,18 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   backend.expireAccessTokens();
   const mark = backend.calls.length;
   await page.reload();
-  const seq = await settle(mark, 3);
+  // 새 검색 화면은 회원 정보 · 내 결제 권한 · 최근 검색 · 읽지 않은 알림 수를 함께 묻는다. 모두 401 을 받아도 재발급은 한 번이고, 네 요청을 다시 보낸다
+  const seq = await settle(mark, 9);
   const after = await stored();
+  const cut = seq.indexOf('POST /auth/refresh');
+  const asked = (list) => [...list].sort().join(', ');
+  const all =
+    'GET /mandates/me (토큰), GET /notifications/unread-count (토큰), GET /searches (토큰), GET /users/me (토큰)';
   ok(
     'access token 이 만료되면 refresh token 으로 새 쌍을 받아 같은 요청을 다시 보낸다',
-    seq.join(', ') === 'GET /users/me (토큰), POST /auth/refresh, GET /users/me (토큰)' &&
+    seq.filter((c) => c === 'POST /auth/refresh').length === 1 &&
+      asked(seq.slice(0, cut)) === all &&
+      asked(seq.slice(cut + 1)) === all &&
       after?.refreshToken !== before.refreshToken &&
       backend.isRevoked(before.refreshToken),
     seq.join(' → '),

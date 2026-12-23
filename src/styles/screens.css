@@ -1462,6 +1462,33 @@
   border-radius: var(--r-md);
   background: var(--surface);
 }
+/* 최근 검색 줄: 목적지 한 줄, 그 아래 일정 · 인원 · 검색한 날 한 줄. 길면 한 줄에서 줄인다 */
+.hb-ls {
+  gap: 8px;
+}
+.hb-it,
+.hb-hd {
+  display: flex;
+  min-width: 0;
+}
+.hb-it {
+  flex-direction: column;
+}
+.hb-hd {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.hb-tx {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hb-it:hover .hb-hd .hb-tx {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 
 /* ───────── 06 검색 중: 지구본 ───────── */
 body.pg-srch {
@@ -2291,6 +2318,13 @@ body[data-stage='done'] .dots.live {
 .pc.first {
   border-top: 0;
 }
+/* 지도의 번호 마커를 눌러 옮겨 온 장소 줄(그때만 초점을 받는다): 마우스로 눌러 옮긴 초점도 보이게 :focus 에 초점 테두리를 둔다.
+   패널이 바깥을 자르므로 테두리는 줄 안쪽에 둔다 */
+:root .pc:focus {
+  --ring-off: -2px;
+  outline: 2px solid var(--focus);
+  outline-offset: var(--ring-off);
+}
 .pc-ph {
   width: 124px;
   height: 93px;
@@ -2313,6 +2347,29 @@ body[data-stage='done'] .dots.live {
   flex-direction: row;
   align-items: center;
   gap: 4px;
+}
+/* Google Maps 에서 받은 값(실제 도보 시간 · 평점). 약관에 따라 옅은 면으로 다른 값과 나누고, 출처를 같은 면 안에 적는다 */
+.g-facts {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: var(--surface-sub);
+}
+.g-facts a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* 출처 글자의 색 · 굵기 · 크기(12px 이상)와 줄을 나누지 않는 것은 Google 의 표기 규칙이다 */
+.g-facts-by {
+  color: var(--google-ink);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: normal;
+  white-space: nowrap;
 }
 .pc-rv {
   width: 296px;
@@ -2356,6 +2413,14 @@ body[data-stage='done'] .dots.live {
   right: calc(100% + 7px);
   top: 50%;
   transform: translateY(-50%);
+}
+/* 번호 마커의 이름표(마우스를 올리거나 초점이 왔을 때): 지도 왼쪽 끝에서 잘리지 않게 핀 위쪽 가운데에 둔다 */
+.pin.am .pin-l.up {
+  right: auto;
+  left: 50%;
+  top: auto;
+  bottom: calc(100% + 7px);
+  transform: translateX(-50%);
 }
 /* 지도를 그리지 못할 때: 같은 크기의 자리에 숙소 이름 · 주소와 링크 */
 .map-ph {
@@ -2469,6 +2534,16 @@ body[data-stage='done'] .dots.live {
   align-items: flex-end;
   gap: 4px;
 }
+.trip-row {
+  display: flex;
+  color: inherit;
+}
+.trip-row > .ic {
+  align-self: center;
+}
+.trip-row:hover {
+  background: var(--surface-sub);
+}
 .pax {
   flex-direction: row;
   align-items: center;
@@ -2549,7 +2624,11 @@ body[data-stage='done'] .dots.live {
 }
 .tl-c {
   flex: none;
+  /* 판매자의 예약번호는 길 수 있다. 설명을 밀어내지 않게 꺾는다 */
+  max-width: 200px;
   line-height: 24px;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 .doc.first {
   border-top: 0;
@@ -2638,6 +2717,14 @@ body[data-stage='done'] .dots.live {
   .pnl-f > .btn,
   .pnl-f > .acts {
     flex: 1 1 0;
+  }
+  /* 설명 글이 함께 있는 아래 줄: 글 아래에 버튼을 놓는다 */
+  .pnl-f.stack {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .pnl-f.stack > * {
+    flex: none;
   }
   .auth-win {
     min-height: 0;
@@ -2820,6 +2907,13 @@ body[data-stage='done'] .dots.live {
     justify-content: space-between;
     padding-left: 34px;
   }
+  /* 여행 줄: 왼쪽 아이콘이 없으므로 금액을 글과 나란히 맞추고, 화살표는 둘 자리가 없어 뺀다 */
+  .trip-row .pr {
+    padding-left: 0;
+  }
+  .trip-row > .ic:last-child {
+    display: none;
+  }
   .vt thead {
     display: none;
   }
@@ -2867,6 +2961,10 @@ body[data-stage='done'] .dots.live {
   .pt-t td[data-l] {
     width: calc((100% - 24px) / 3);
   }
+  /* 환불 견적: 이름을 한 줄에 두고 금액 셋을 그 아래에 나란히 놓는다 */
+  .quote-t tbody th {
+    flex-basis: 100%;
+  }
   .pax {
     flex-wrap: wrap;
     gap: 2px 12px;
@@ -2898,6 +2996,10 @@ body[data-stage='done'] .dots.live {
   .tl-x {
     order: 2;
     flex: 1 1 100%;
+  }
+  .tl-c {
+    max-width: 100%;
+    text-align: left;
   }
   .acts {
     flex-direction: column;
@@ -3137,4 +3239,80 @@ body[data-stage='done'] .dots.live {
   .logo-t.wmk .wm-b {
     font-size: 40px;
   }
+}
+
+/* 권한 증명서를 펼치면 줄 아래로 증명서가 이어지므로 줄의 아래 모서리를 둥글리지 않는다 */
+.addon:not(:last-child) {
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+}
+/* 권한 증명서의 서명한 원문: 줄을 나눠 칸 안에 담는다 */
+.cert-raw {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--surface-sub);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--tx-2);
+}
+
+/* ───────── 탑승객 · 투숙객(여행자) ───────── */
+/* 결제 확인 화면에서 고른 여행자 줄은 선택된 줄 색으로 칠한다 */
+.doc.on {
+  background: var(--brand-tint);
+}
+
+/* ───────── 설정 ───────── */
+/* 관리 화면으로 가는 줄: 줄 전체가 링크다 */
+a.doc {
+  display: flex;
+  color: inherit;
+  text-decoration: none;
+}
+a.doc:hover {
+  background: var(--surface-sub);
+}
+a.doc:first-child {
+  border-top-left-radius: var(--r-md);
+  border-top-right-radius: var(--r-md);
+}
+a.doc:last-child {
+  border-bottom-left-radius: var(--r-md);
+  border-bottom-right-radius: var(--r-md);
+}
+
+/* ───────── 약관 · 개인정보 처리방침 ───────── */
+.lgl {
+  gap: 24px;
+}
+.lgl section {
+  gap: 10px;
+}
+.lgl p,
+.lgl li,
+.lgl .kv {
+  font-size: 15px;
+  line-height: 24px;
+}
+.lgl li {
+  position: relative;
+  padding-left: 16px;
+}
+.lgl li + li {
+  margin-top: 6px;
+}
+.lgl li::before {
+  content: '';
+  position: absolute;
+  top: 11px;
+  left: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--tx-3);
+}
+.lgl-scroll {
+  padding: 20px var(--pad) 24px;
 }

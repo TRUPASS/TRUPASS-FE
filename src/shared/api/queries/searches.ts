@@ -22,6 +22,7 @@ export type FlightLeg = Schemas['FlightLeg'];
 export type ChangeCombinationBody = Schemas['ChangeCombinationBody'];
 export type SearchVersionSummary = Schemas['SearchVersionSummary'];
 export type DestinationInfo = Schemas['DestinationInfo'];
+export type RecentSearch = Schemas['RecentSearch'];
 
 /** 검색 한 건의 한 버전 (주소의 searchId · versionNo) */
 export interface SearchKey {
@@ -95,8 +96,12 @@ export function useCancelSearch() {
   });
 }
 
-/** 결과 화면의 요청 표: 이 버전의 문장과 검색에 적용한 조건 */
-export function useSearchVersion(searchId: number, versionNo: number) {
+/** 결과 화면의 요청 표: 이 버전의 문장과 검색에 적용한 조건 (결제 확인 화면은 성인 수를 읽는다) */
+export function useSearchVersion(
+  searchId: number,
+  versionNo: number,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
   return useQuery({
     queryKey: queryKeys.searchVersion(searchId, versionNo),
     queryFn: async () =>
@@ -106,12 +111,17 @@ export function useSearchVersion(searchId: number, versionNo: number) {
           path({ searchId, versionNo }),
         ),
       ),
+    enabled,
     retry: retryOnce,
   });
 }
 
 /** 결과 화면의 [선택한 조합]과 아래 고정 바. 검색이 끝나기 전이면 404(COMBINATION404_1)다 */
-export function useCombination(searchId: number, versionNo: number) {
+export function useCombination(
+  searchId: number,
+  versionNo: number,
+  { staleTime }: { staleTime?: number } = {},
+) {
   return useQuery({
     queryKey: queryKeys.combination(searchId, versionNo),
     queryFn: async () =>
@@ -122,6 +132,7 @@ export function useCombination(searchId: number, versionNo: number) {
         ),
       ),
     retry: retryOnce,
+    ...(staleTime !== undefined && { staleTime }),
   });
 }
 
@@ -279,6 +290,24 @@ export function useSearchHistory(searchId: number, { enabled = true }: { enabled
       ),
     enabled,
     // 다시 검색할 때마다 버전이 늘어나므로 화면을 열 때마다 다시 묻는다
+    staleTime: 0,
+    retry: retryOnce,
+  });
+}
+
+/** 새 검색 화면에 보이는 최근 검색 줄 수 */
+export const RECENT_SEARCH_LIMIT = 5;
+
+/** 새 검색 화면의 [최근 검색]: 내 검색을 최근에 한 것부터. 검색마다 한 줄이고 versionNo 는 다시 열 버전이다 */
+export function useRecentSearches({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: queryKeys.recentSearches,
+    queryFn: async () =>
+      resultOf(
+        await apiClient.GET('/searches', { params: { query: { limit: RECENT_SEARCH_LIMIT } } }),
+      ),
+    enabled,
+    // 검색을 새로 하거나 다시 하면 목록이 바뀌므로 화면을 열 때마다 다시 묻는다
     staleTime: 0,
     retry: retryOnce,
   });

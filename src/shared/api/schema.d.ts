@@ -73,12 +73,125 @@ export interface paths {
         };
         /**
          * 내 정보
-         * @description Authorization: Bearer {accessToken} 필요
+         * @description Authorization: Bearer {accessToken} 필요. profileCompleted 가 false 면 회원 정보 입력을 아직 마치지 않았다. 로그인 응답의 user 도 같은 모양이다.
          */
         get: operations["getMe"];
         put?: never;
         post?: never;
+        /**
+         * 회원 탈퇴
+         * @description 개인정보(이메일 · 이름 · 사진 · 닉네임 · 출생 연도 · 성별 · 관심사)와 여행자 · 패스키를 지우고 약관 동의를 모두 거두며, 이 회원의 refresh token 을 모두 폐기한다. FE 는 성공하면 이 기기의 로그인 상태도 지운다. 패스키 재확인이 필요하다: POST /step-up/options · /step-up/verify (action = USER_WITHDRAW, targetId 없음)로 받은 토큰을 X-Step-Up-Token 헤더에 싣는다. 패스키가 하나도 없는 회원은 헤더 없이 보내고, Google 로그인을 한 지 10분 이내면 탈퇴된다. 그보다 오래됐으면 PASSKEY403_6 (다시 로그인한 뒤 진행).
+         */
+        delete: operations["withdraw"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 회원 정보 입력 · 수정
+         * @description 회원 정보 입력 화면(/signup)의 닉네임 · 출생 연도 · 성별 · 여행 관심사 · 약관 동의를 저장한다. 처음 저장하면 profileCompleted 가 true 가 된다. 설정에서 고칠 때도 같은 형식으로 전체를 보낸다(같은 값을 다시 보내도 결과가 같다). 약관을 true 로 보내면 지금 판으로 기록된다(재동의). 필수 약관에 동의하지 않았거나 칸이 틀리면 COMMON400_1 (result 에 {칸 경로: 메시지}), 출생 연도가 올해보다 뒤면 USER400_1.
+         */
+        put: operations["updateProfile"];
+        post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 약관 판
+         * @description 회원 정보 입력 · 재동의 화면에 쓴다. 약관마다 필수 여부와 지금 판(version)을 준다. 판이 올라가면 이전 판에 동의한 회원은 GET /users/me 의 agreements.outdated 에 그 약관이 실리고, 필수 약관이면 agreements.reconsentRequired 가 true 가 된다. Authorization: Bearer {accessToken} 필요.
+         */
+        get: operations["getTerms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/travelers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 여행자 목록
+         * @description 결제 확인 화면의 [탑승객 · 투숙객]에 쓴다. 본인이 맨 앞이고 나머지는 등록 순이다. 없으면 빈 배열이다. 여권번호는 끝 4자리만 보이고(passport.numberMasked), 여권을 등록하지 않았으면 passport 가 null 이다.
+         */
+        get: operations["listTravelers"];
+        put?: never;
+        /**
+         * 여행자 등록
+         * @description 201 COMMON201 을 돌려준다. 여권 정보는 선택이다(나중에 PUT /travelers/{travelerId}/passport 로 넣는다).
+         */
+        post: operations["createTraveler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/travelers/{travelerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 여행자 기본 정보 수정
+         * @description 본인 여부 · 한글 이름 · 영문 이름 · 생년월일 · 성별 · 국적을 전체 다시 보낸다. 여권 정보는 바뀌지 않는다.
+         */
+        put: operations["updateTraveler"];
+        post?: never;
+        /** 여행자 삭제 */
+        delete: operations["deleteTraveler"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/travelers/{travelerId}/passport": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 여권 정보 등록 · 변경
+         * @description 응답은 여행자 전체이고 여권번호는 끝 4자리만 보인다. 등록한 번호는 다시 내려주지 않으므로, 수정 화면에서 번호를 바꾸지 않았으면 이 요청을 보내지 않는다.
+         */
+        put: operations["updateTravelerPassport"];
+        post?: never;
+        /**
+         * 여권 정보 삭제
+         * @description 이미 없어도 성공한다.
+         */
+        delete: operations["deleteTravelerPassport"];
         options?: never;
         head?: never;
         patch?: never;
@@ -138,6 +251,54 @@ export interface paths {
          * @description startRegistration() 이 돌려준 값을 가공하지 않고 credential 에 담아 보낸다. 재확인 헤더는 필요 없다(관문은 options 에서 통과했다). verify 를 한 번 부르면 성공하든 실패하든 그 challenge 는 끝이다. 실패하면 options 부터 다시 한다.
          */
         post: operations["verifyPasskeyRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/passkeys/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 패스키 초기화 상태
+         * @description 패스키를 모두 잃었을 때 쓰는 초기화 요청의 상태다. 취소했거나 기한이 지난 요청은 NONE 이다.
+         */
+        get: operations["getPasskeyReset"];
+        put?: never;
+        /**
+         * 패스키 초기화 요청
+         * @description 방금(10분 이내) Google 로 로그인한 세션이어야 한다. 72시간을 기다린 뒤 7일 안에 끝낸다. 이미 요청해 두었으면 그것을 돌려준다. 안내 메일을 보내지 못하면 요청은 남지 않는다.
+         */
+        post: operations["requestPasskeyReset"];
+        /**
+         * 패스키 초기화 취소
+         * @description 로그인만 되어 있으면 된다. 요청이 없어도 성공이다. 기다리는 동안 등록한 패스키로 한 번 인증해도 저절로 취소된다.
+         */
+        delete: operations["cancelPasskeyReset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/passkeys/reset/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 패스키 초기화 끝내기
+         * @description 상태가 READY 일 때만 된다. 방금(10분 이내) Google 로 로그인한 세션이어야 한다. 결제 권한을 폐기하고 카드와 패스키를 모두 지운다. 결제사에서 카드를 지우지 못하면 결제 에러(PAYMENT…)를 주고 패스키는 그대로 남는다. 다시 부르면 된다.
+         */
+        post: operations["completePasskeyReset"];
         delete?: never;
         options?: never;
         head?: never;
@@ -204,7 +365,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/searches": {
+    "/payment-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 결제수단(카드) 목록
+         * @description 최근 등록 순이고 삭제한 카드는 빠진다. 카드가 없으면 paymentMethods 가 빈 배열이다. customerKey 는 PG 카드 등록창을 열 때 넘기는 고객 키다. 처음 조회할 때 만들어지고 이후에는 같은 값이다. 카드 번호는 끝 4자리만 주고 결제 토큰(billing key)은 주지 않는다.
+         */
+        get: operations["listPaymentMethods"];
+        put?: never;
+        /**
+         * 결제수단(카드) 등록
+         * @description PG 카드 등록창(빌링 인증)이 성공 주소로 돌려준 authKey 와, 등록창을 열 때 쓴 customerKey 를 보낸다. 서버가 결제 토큰(billing key)을 발급받아 카드를 등록한다. 카드 번호와 결제 토큰은 응답에 없다. 등록만으로는 결제되지 않고, 결제 권한에 묶어야 결제에 쓸 수 있다. 재확인(action = PAYMENT_METHOD_REGISTER, targetId 없음)은 카드 등록창을 열기 전이 아니라 이 요청 직전에 한다. 재확인에서 거절되면 PG 는 부르지 않으므로 같은 authKey 로 다시 보낼 수 있다. authKey 는 한 번만 쓸 수 있다. 백엔드가 Mock PG 로 동작하는 동안에는 authKey 가 fail_ 로 시작하면 PAYMENT422_3, timeout_ 이면 PAYMENT504_1, error_ 면 PAYMENT502_1 이고, check_ 면 체크카드로 등록된다.
+         */
+        post: operations["registerPaymentMethod"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payment-methods/{paymentMethodId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -212,6 +397,378 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 결제수단(카드) 삭제
+         * @description 재확인 토큰 헤더가 필요하다(action PAYMENT_METHOD_DELETE, targetId 는 paymentMethodId 의 십진 표기). PG 결제 토큰(billing key)을 폐기한 뒤 카드를 DELETED 로 바꾸고, 목록에서 빠진다. PG 오류(PAYMENT502_1 · PAYMENT504_1)면 카드는 그대로 남아 다시 시도할 수 있다. 유효한 결제 권한에 묶인 카드(linkedToMandate = true)는 PAYMENT409_1 이고 PG 는 부르지 않는다. 결제 권한을 먼저 폐기하거나 다른 카드로 새 권한을 등록하면 삭제할 수 있다.
+         */
+        delete: operations["deletePaymentMethod"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mandates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 결제 권한 등록 — 패스키 서명 결과 제출
+         * @description 서명 준비(POST /mandates/signing-options)가 준 signingRequestId 와, 그 publicKey 로 startAuthentication() 이 돌려준 값을 그대로 보낸다. 서버가 서명을 검증하고 원본을 보관한 뒤 결제 권한을 저장한다. 이미 유효한 결제 권한이 있으면 그 권한은 REVOKED 가 되고, 카드 연결(linkedToMandate)도 새 권한의 카드로 바뀐다. 서명 요청은 서명 준비와 같은 로그인 세션에서 5분 안에 한 번만 쓸 수 있다. 실패해도 다시 쓸 수 없으니 서명 준비부터 다시 한다.
+         */
+        post: operations["registerMandate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mandates/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 결제 권한 조회 — 지금 유효한 결제 권한
+         * @description 새 검색 화면의 결제 권한 상태(미등록 · 등록됨)와, 결제할 때 결제 권한 등록 화면을 거칠지 정할 때 쓴다. 유효한 권한이 있으면 registered 가 true 이고 mandate 는 결제 권한 등록 응답과 같은 모양이다. 없으면(미등록 · 유효기간 지남 · 폐기) registered 가 false 이고 mandate 는 null 이다. 유효기간 마지막 날(한국 날짜)까지 유효하다.
+         */
+        get: operations["getMyMandate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mandates/{mandateId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 권한 증명서 조회 — 내 결제 권한 한 건
+         * @description 결제 확인 화면의 [권한 보기]와 결제 완료 화면의 승인 기록에서 쓴다. 폐기 · 만료된 권한도 조회된다(지난 주문의 승인 근거 확인용). status 는 조회 시점 기준이라 유효기간(한국 날짜 마지막 날까지)이 지났으면 EXPIRED, 폐기했으면 REVOKED 이고 revokedAt 이 있다. 결제 권한 등록 응답과 같은 필드에 signedPayload(서명한 원문)와 passkeyDeviceName 이 더해진다. 서명 값은 내려 주지 않는다.
+         */
+        get: operations["getMandateCertificate"];
+        put?: never;
+        post?: never;
+        /**
+         * 결제 권한 폐기
+         * @description 내 결제 권한을 폐기한다(status 를 REVOKED 로 바꾸고 revokedAt 기록). 폐기하면 카드와의 연결도 풀려 그 카드를 삭제할 수 있다. 폐기한 뒤에는 새로 서명해 등록해야 결제할 수 있고, 이미 승인돼 진행 중인 결제에는 영향을 주지 않는다. 권한을 줄이는 동작이라 패스키 재확인(X-Step-Up-Token)은 받지 않는다.
+         */
+        delete: operations["revokeMandate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mandates/signing-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 결제 권한 서명 준비 — 권한 증명서와 패스키 서명 옵션
+         * @description 고른 카드 · 한도 · 허용 항목 · 유효기간 · 승인 방식으로 권한 증명서(document)와 서명 원문(signedPayload)을 만든다. result.publicKey 를 고치지 않고 startAuthentication({ optionsJSON }) 에 넘긴다. challenge 는 서명 원문(UTF-8)의 SHA-256 이다. 서명 결과는 signingRequestId 와 함께 POST /mandates 로 보낸다. 이 요청만으로는 결제 권한이 저장되지 않는다. 서명 요청은 지금 로그인 세션에 묶여 5분(expiresAt) 동안 남고, 다시 부르면 이전 요청은 쓸 수 없게 된다. 유효기간은 오늘(한국 날짜)부터 시작한다.
+         */
+        post: operations["prepareMandateSigning"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/checkouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 주문 만들기 — 결제 금액 확정 (승인 화면 준비)
+         * @description 검색 버전에서 지금 고른 조합(GET …/combination)의 항공 · 숙소를 판매자 견적으로 확정하고, 결제 권한으로 허락받은 초안(DRAFT)을 만든다. 추가 선택(addons)은 주문에 들어가지 않는다. 돈은 아직 움직이지 않는다. 견적이 검색 금액과 다르면 priceChanged 가 true 이고 항목마다 amount(견적)와 searchedAmount(검색)를 함께 준다. expiresAt 까지 승인해야 한다. passkeyRequired 가 true 면 승인 전에 패스키 재확인(action CHECKOUT_APPROVE, targetId = checkoutId)을 받는다.
+         */
+        post: operations["createCheckout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/checkouts/{checkoutId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 주문 승인 — 결제 시작
+         * @description 초안을 승인하고 예약 · 결제를 뒤에서 시작한다. 바로 IN_PROGRESS 로 돌아오고 FE 는 GET /checkouts/{checkoutId} 를 끝날 때까지 다시 읽는다. 승인 직전에 결제 권한을 다시 본다. 초안의 passkeyRequired 가 true 면 X-Step-Up-Token 이 필요하고, 토큰은 확인하면서 쓰므로 승인이 실패하면 다시 받아야 한다.
+         */
+        post: operations["approveCheckout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/checkouts/{checkoutId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 주문 진행 상태
+         * @description 결제 진행 화면이 승인 뒤 1~2초 간격으로 다시 읽는다. IN_PROGRESS · COMPENSATING · CANCELLING 이면 진행 중, COMPLETED 면 예약 완료, COMPENSATED 면 실패해 모두 되돌렸고(failureCode 에 원인), NEEDS_MANUAL_REVIEW 면 자동으로 마무리하지 못해 운영자가 확인한다. COMPLETED 뒤에도 결제가 결제사에서 취소되면 NEEDS_MANUAL_REVIEW(failureCode CHECKOUT409_6)로 바뀔 수 있다. 예약을 취소하면 CANCELLING 을 거쳐 CANCELLED 가 된다. 판매자가 거절하면 COMPLETED 로 돌아오고 cancellation.errorCode 에 까닭이 있다. 취소를 끝내지 못하면 NEEDS_MANUAL_REVIEW(failureCode CHECKOUT500_3)다. 상품 이름과 판매자 이름은 오지 않는다(초안의 items 에만 있다).
+         */
+        get: operations["getCheckout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/checkouts/{checkoutId}/cancellation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 예약 취소 환불 견적
+         * @description 지금 취소하면 돌려받을 금액을 판매자에게 물어 준다. 아무것도 바뀌지 않는다. 항공과 숙소를 함께 취소하며, 출발 전날(한국 날짜)까지 할 수 있다.
+         */
+        get: operations["getCheckoutCancellation"];
+        put?: never;
+        /**
+         * 예약 취소 · 환불 시작
+         * @description 재확인 토큰(action BOOKING_CANCEL, targetId = checkoutId)이 언제나 필요하다. 응답은 CANCELLING 상태의 주문이고 취소는 서버 뒤에서 이어진다. 지금 돌려받을 금액이 refundAmount 보다 적으면 취소하지 않고 CHECKOUT409_8 이다(재확인 토큰은 쓰지 않은 상태다).
+         */
+        post: operations["cancelCheckout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 여행 목록
+         * @description 예약이 끝난 여행을 다가오는 여행(여행 중 포함, 출발이 빠른 순)과 지난 여행(최근 순)으로 나눠 준다. 취소한 여행은 날짜와 관계없이 cancelled 에 최근에 취소한 순으로 준다. 취소하는 중(CANCELLING)인 여행은 아직 upcoming 에 있다. 없으면 빈 배열이다. 완료된 뒤 결제가 결제사에서 취소된 주문은 status = UNDER_REVIEW 로 남는다. phase 와 daysUntilDeparture 는 한국 날짜로 센다.
+         */
+        get: operations["listTrips"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{tripId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 여행 상세(일정 · 결제 요약)
+         * @description tripId 는 주문 ID(checkoutId)다. 내용은 주문할 때의 값이라 검색에서 조합을 바꿔도 달라지지 않는다. schedule 은 날짜별 일정의 종류만 주고 자세한 값은 flight · stay · places 에서 읽는다. 항공 시각은 공항 현지 시각이다. 체크인 · 체크아웃은 날짜만 준다(시각은 없다). 영수증 · 확정서는 GET /trips/{tripId}/documents 로 받는다.
+         */
+        get: operations["getTrip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 결제 내역
+         * @description 내가 결제한 주문을 최근 순으로 size 건 준다. 예약에 실패해 돌려준 결제와 취소한 예약도 나온다(내 여행에는 없을 수 있다). 결제하기 전에 끝난 주문은 나오지 않는다. 다음 쪽은 nextBefore 를 before 에 넣어 읽는다.
+         */
+        get: operations["listPayments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 알림
+         * @description 최근 순으로 size 건 준다. 다음 쪽은 nextBefore 를 before 에 넣어 읽는다. 읽어도 읽음으로 바뀌지 않으므로, 목록을 보여 준 뒤 POST /notifications/read 를 부른다.
+         */
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 읽지 않은 알림 수
+         * @description 화면 위 종에 표시한다. 화면을 옮길 때마다 읽는다.
+         */
+        get: operations["getUnreadCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 알림 읽음
+         * @description upTo 와 그 전 알림을 모두 읽은 것으로 하고 남은 수를 준다. 목록을 보는 동안 새로 온 알림은 읽음이 되지 않는다.
+         */
+        post: operations["readNotifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{tripId}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 여행 문서함(문서 목록 · 메일 상태)
+         * @description 결제 영수증(RECEIPT) · 항공 예약 확정서(FLIGHT) · 숙소 예약 확정서(STAY). 예약이 확정되면 세 문서를 붙인 메일 한 통을 가입 이메일로 보낸다. mail 은 가장 최근에 요청한 메일이고 보낸 적이 없으면 null 이다. 확인 중(UNDER_REVIEW)이거나 취소하는 중(CANCELLING)이면 documents 가 빈 목록이다. 취소한 여행(CANCELLED)이면 환불 내역이 적힌 영수증만 있고, 취소 메일 한 통을 보낸다.
+         */
+        get: operations["listTripDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{tripId}/documents/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 여행 문서 PDF 내려받기
+         * @description type 이 없으면 모든 문서를 한 파일에 담는다. 성공하면 ApiResponse 로 감싸지 않은 PDF 이고, 실패하면 다른 API 처럼 JSON 이다. Authorization 헤더가 필요해 링크로 바로 열 수 없다(받아서 blob 으로 저장한다). 파일 이름은 문서함의 fileName 을 쓴다 (Content-Disposition 은 CORS 로 열려 있지 않아 읽을 수 없다).
+         */
+        get: operations["downloadTripDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{tripId}/documents/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 예약 확정 메일 다시 보내기
+         * @description 가입 이메일로 다시 보낸다. 요청 본문은 없다. 대기열에 넣고 바로 답하므로 status 는 PENDING 이고, 결과는 문서함을 다시 읽어 본다. 이미 보내는 중이면 새로 넣지 않고 그 메일을 돌려준다. 여행마다 24시간에 5번까지다.
+         */
+        post: operations["resendTripMail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/searches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 최근 검색 — 새 검색 화면의 [최근 검색]
+         * @description 내 검색을 최근에 한 것부터 limit 건 준다. 검색마다 한 줄이고, 줄의 versionNo 는 다시 열 버전(COMPLETED · IN_PROGRESS 인 버전 중 가장 최신)이다. COMPLETED 면 결과 화면으로, IN_PROGRESS 면 검색 중 화면으로 연다. 실패 · 취소한 버전만 있는 검색은 나오지 않는다. 백엔드 develop 의 SearchController.recent · SearchResDTO.RecentSearch 와 맞췄다.
+         */
+        get: operations["listRecentSearches"];
         put?: never;
         /**
          * 검색 시작 (비동기)
@@ -373,83 +930,18 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/trip-requests": {
+    "/searches/{searchId}/versions/{versionNo}/places/map-info": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        /** 자연어 여행 요청 생성 */
-        post: operations["createTripRequest"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/trip-requests/{requestId}/packages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** AI 가 만든 패키지 후보 조회 */
-        get: operations["getPackageOptions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/checkouts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 선택한 패키지로 체크아웃 생성 */
-        post: operations["createCheckout"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/checkouts/{checkoutId}/mandate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 패스키(WebAuthn) 서명 결과(AP2 Mandate) 제출 */
-        post: operations["submitMandate"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/checkouts/{checkoutId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 체크아웃(Saga) 진행 상태 조회 — FE 가 폴링한다 */
-        get: operations["getCheckoutStatus"];
+        /**
+         * 추천 장소의 평점과 실제 도보 시간 (Google Maps)
+         * @description 가장 최근 추천의 장소마다 Google Maps 평점과 실제 길로 걸어가는 시간을 준다. 유료이고 저장할 수 없는 값이라 추천 응답과 나눴다. 추천을 화면에 띄운 뒤 한 번 부르고, 화면을 벗어나면 버린다(브라우저 저장소에도 두지 않는다). 값을 보여 주는 곳에는 attribution 을, 도보 시간을 보여 주면 walkNotice 도 함께 보여야 하고, Google 지도가 아닌 지도와 같이 쓰지 않는다. 지도 서비스가 실패하거나 한도가 차도 200 이고 못 찾은 값은 없다. 그때는 추천 응답의 어림값을 그대로 쓴다.
+         */
+        get: operations["getPlaceMapInfo"];
         put?: never;
         post?: never;
         delete?: never;
@@ -494,16 +986,99 @@ export interface components {
              */
             sessionExpiresIn?: number;
         };
+        /** @description 내 정보. GET /users/me 와 로그인 응답의 user 가 이 형식이다. */
         Me: {
             /** Format: int64 */
             userId?: number;
             email?: string;
-            /** @description Google 계정의 이름 */
-            name?: string;
-            /** @description Google 계정의 프로필 사진 주소 */
-            pictureUrl?: string;
+            /** @description Google 계정의 이름. 없을 수 있다 */
+            name?: string | null;
+            /** @description Google 계정의 프로필 사진 주소. 없을 수 있다 */
+            pictureUrl?: string | null;
+            /** @description 닉네임. 회원 정보 입력 전에는 null */
+            nickname?: string | null;
+            /**
+             * Format: int32
+             * @description 출생 연도. 회원 정보 입력 전에는 null
+             */
+            birthYear?: number | null;
+            /** @description 성별. 고르지 않았으면 null */
+            gender?: components["schemas"]["Gender"] | null;
+            /** @description 여행 관심사(0~3개) */
+            interests?: components["schemas"]["TravelInterest"][];
+            agreements?: components["schemas"]["AgreementStatus"];
+            /** @description 회원 정보 입력을 마쳤는가. false 면 회원 정보 입력(/signup)으로 보낸다 */
+            profileCompleted?: boolean;
             /** Format: date-time */
             createdAt?: string;
+        };
+        /**
+         * @description 성별(여성 · 남성). 회원 정보에서는 선택 항목이라 "선택 안 함"이면 null 이다
+         * @enum {string}
+         */
+        Gender: "FEMALE" | "MALE";
+        /**
+         * @description 여행 관심사. 화면 문구는 FE 가 정한다(미식 · 맛집, 관광 · 명소, …)
+         * @enum {string}
+         */
+        TravelInterest: "FOOD" | "SIGHTSEEING" | "SHOPPING" | "RELAXATION" | "CULTURE" | "ARCHITECTURE" | "NATURE" | "THEME_PARK";
+        /**
+         * @description 약관. TERMS_OF_SERVICE · PRIVACY_COLLECTION 은 필수, MARKETING 은 선택
+         * @enum {string}
+         */
+        TermsType: "TERMS_OF_SERVICE" | "PRIVACY_COLLECTION" | "MARKETING";
+        /** @description 약관 동의 여부. 요청(Agreements)과 같은 모양에 마케팅 수신 동의 시각과 약관 판 확인을 더했다 */
+        AgreementStatus: {
+            termsOfService?: boolean;
+            privacyCollection?: boolean;
+            marketing?: boolean;
+            /**
+             * Format: date-time
+             * @description 지금 유지 중인 마케팅(여행 혜택 · 알림) 수신 동의를 한 시각. 동의하지 않았으면 null
+             */
+            marketingAgreedAt?: string | null;
+            /** @description 동의는 했지만 지금 판이 아닌 판에 동의한 약관. 없으면 빈 배열 */
+            outdated?: components["schemas"]["TermsType"][];
+            /** @description 회원 정보 입력을 마친 회원의 필수 약관 중 하나라도 outdated 면 true. 회원 정보 입력 전이면 false */
+            reconsentRequired?: boolean;
+        };
+        /** @description 회원 정보 입력 · 수정. 이메일은 Google 계정의 것이라 받지 않는다 */
+        Profile: {
+            /**
+             * @description 닉네임. 앞뒤 공백은 지운다. 2~12자, 제어 문자 불가
+             * @example 도쿄여행자
+             */
+            nickname: string;
+            /**
+             * Format: int32
+             * @description 출생 연도. 1900년부터 올해까지
+             * @example 1994
+             */
+            birthYear: number;
+            /** @description 성별. "선택 안 함"이면 보내지 않거나 null */
+            gender?: components["schemas"]["Gender"] | null;
+            /** @description 여행 관심사. 0~3개. 빠뜨리면 빈 목록으로 본다 */
+            interests?: components["schemas"]["TravelInterest"][];
+            agreements: components["schemas"]["Agreements"];
+        };
+        /** @description 약관 동의. termsOfService · privacyCollection 은 true 여야 한다 */
+        Agreements: {
+            /** @description (필수) Trupass 이용약관 */
+            termsOfService: boolean;
+            /** @description (필수) 개인정보 수집 · 이용 */
+            privacyCollection: boolean;
+            /** @description (선택) 여행 혜택 · 알림 수신. 보내지 않으면 false */
+            marketing?: boolean;
+        };
+        /** @description 약관 하나의 지금 판 */
+        TermsInfo: {
+            type?: components["schemas"]["TermsType"];
+            required?: boolean;
+            /**
+             * @description 지금 약관의 판(예 v1). 바뀌면 이전 판에 동의한 회원은 다시 동의해야 한다
+             * @example v1
+             */
+            version?: string;
         };
         Login: {
             tokens?: components["schemas"]["Tokens"];
@@ -528,6 +1103,12 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["Me"];
+        };
+        ApiResponseListTermsInfo: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["TermsInfo"][];
         };
         ApiResponseVoid: {
             isSuccess?: boolean;
@@ -575,6 +1156,28 @@ export interface components {
         PasskeyList: {
             passkeys: components["schemas"]["Passkey"][];
         };
+        /**
+         * @description NONE 요청 없음 · WAITING 기다리는 중(availableAt 부터 가능) · READY 지금 끝낼 수 있음(expiresAt 까지)
+         * @enum {string}
+         */
+        PasskeyResetStatus: "NONE" | "WAITING" | "READY";
+        PasskeyReset: {
+            /** @description 이 서버에서 초기화를 요청할 수 있는가. false 면 버튼을 두지 않는다 */
+            available: boolean;
+            status: components["schemas"]["PasskeyResetStatus"];
+            /** Format: date-time */
+            requestedAt: string | null;
+            /**
+             * Format: date-time
+             * @description 이때부터 끝낼 수 있다
+             */
+            availableAt: string | null;
+            /**
+             * Format: date-time
+             * @description 이때까지 끝내지 않으면 요청이 사라진다
+             */
+            expiresAt: string | null;
+        };
         PasskeyRegistrationOptions: {
             /** @description PublicKeyCredentialCreationOptionsJSON. 값이 없는 선택 필드는 키가 빠진다(null 을 내지 않는다). FE 는 고치지 않고 브라우저에 넘긴다 */
             publicKey: {
@@ -594,14 +1197,14 @@ export interface components {
             };
         };
         /**
-         * @description 재확인이 보호하는 동작. USER_WITHDRAW(회원 탈퇴) · PAYMENT_METHOD_REGISTER(결제수단 등록) · PAYMENT_METHOD_DELETE(결제수단 삭제) · PASSKEY_REGISTER(패스키 추가) · PASSKEY_DELETE(패스키 삭제)
+         * @description 재확인이 보호하는 동작. USER_WITHDRAW(회원 탈퇴) · PAYMENT_METHOD_REGISTER(결제수단 등록) · PAYMENT_METHOD_DELETE(결제수단 삭제) · PASSKEY_REGISTER(패스키 추가) · PASSKEY_DELETE(패스키 삭제) · CHECKOUT_APPROVE(주문 승인) · BOOKING_CANCEL(예약 취소)
          * @enum {string}
          */
-        StepUpAction: "USER_WITHDRAW" | "PAYMENT_METHOD_REGISTER" | "PAYMENT_METHOD_DELETE" | "PASSKEY_REGISTER" | "PASSKEY_DELETE";
+        StepUpAction: "USER_WITHDRAW" | "PAYMENT_METHOD_REGISTER" | "PAYMENT_METHOD_DELETE" | "PASSKEY_REGISTER" | "PASSKEY_DELETE" | "CHECKOUT_APPROVE" | "BOOKING_CANCEL";
         StepUpOptionsBody: {
             action: components["schemas"]["StepUpAction"];
             /**
-             * @description 대상의 id(십진 표기). PAYMENT_METHOD_DELETE · PASSKEY_DELETE 에만 넣는다. 그 밖의 action 에 넣거나, 이 둘에 빼면 400 이다
+             * @description 대상의 id(십진 표기). PAYMENT_METHOD_DELETE · PASSKEY_DELETE · CHECKOUT_APPROVE(checkoutId) · BOOKING_CANCEL(checkoutId)에만 넣는다. 그 밖의 action 에 넣거나, 이 넷에 빼면 400 이다
              * @example 42
              */
             targetId?: string | null;
@@ -634,6 +1237,12 @@ export interface components {
             message?: string;
             result?: components["schemas"]["PasskeyList"];
         };
+        ApiResponsePasskeyReset: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["PasskeyReset"];
+        };
         ApiResponsePasskey: {
             isSuccess?: boolean;
             code?: string;
@@ -657,6 +1266,1064 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["StepUpToken"];
+        };
+        /** @description 여행자 등록. 기본 정보와, 있으면 여권 정보를 함께 보낸다 */
+        CreateTraveler: {
+            /** @description 회원 본인인지. 한 명만 본인일 수 있다. 보내지 않으면 false */
+            self?: boolean;
+            /**
+             * @description 한글 이름(선택). 화면 표시용. 비우면 null 로 저장된다
+             * @example 홍길동
+             */
+            nameKo?: string | null;
+            /**
+             * @description 영문 성(여권의 Surname). 영문 · 공백 · 하이픈. 대문자로 바꿔 저장한다
+             * @example HONG
+             */
+            familyName: string;
+            /**
+             * @description 영문 이름(여권의 Given names). 영문 · 공백 · 하이픈. 대문자로 바꿔 저장한다
+             * @example GILDONG
+             */
+            givenName: string;
+            /**
+             * Format: date
+             * @description 생년월일. 1900-01-01부터 오늘(한국 날짜)까지
+             * @example 1994-03-22
+             */
+            birthDate: string;
+            gender: components["schemas"]["Gender"];
+            /**
+             * @description 국적. 두 글자 국가 코드(ISO 3166-1 alpha-2). 없는 코드는 COMMON400_1
+             * @example KR
+             */
+            nationality: string;
+            /** @description 여권 정보(선택) */
+            passport?: components["schemas"]["TravelerPassport"] | null;
+        };
+        /** @description 여행자 기본 정보 수정. 여권 정보는 바뀌지 않는다 */
+        UpdateTraveler: {
+            /** @description 회원 본인인지. 한 명만 본인일 수 있다. 보내지 않으면 false */
+            self?: boolean;
+            /** @description 한글 이름(선택). 비우면 null 로 저장된다 */
+            nameKo?: string | null;
+            /** @description 영문 성(여권의 Surname) */
+            familyName: string;
+            /** @description 영문 이름(여권의 Given names) */
+            givenName: string;
+            /**
+             * Format: date
+             * @description 생년월일. 1900-01-01부터 오늘(한국 날짜)까지
+             */
+            birthDate: string;
+            gender: components["schemas"]["Gender"];
+            /** @description 국적. 두 글자 국가 코드 */
+            nationality: string;
+        };
+        /** @description 여권 정보. 등록할 때와 PUT /travelers/{travelerId}/passport 에 쓴다 */
+        TravelerPassport: {
+            /**
+             * @description 여권번호. 영문 · 숫자 6~20자. 대문자로 바꿔 암호화해 저장한다
+             * @example M12345678
+             */
+            number: string;
+            /**
+             * Format: date
+             * @description 여권 만료일. 오늘(한국 날짜) 이후여야 한다(당일까지 유효)
+             * @example 2032-05-31
+             */
+            expiresOn: string;
+            /**
+             * @description 발급 국가. 두 글자 국가 코드
+             * @example KR
+             */
+            issuingCountry: string;
+        };
+        /** @description 여행자 한 명. 여권번호는 끝 4자리만 보인다 */
+        TravelerInfo: {
+            /** Format: int64 */
+            travelerId?: number;
+            /** @description 회원 본인인지 */
+            self?: boolean;
+            /** @description 한글 이름. 없으면 null */
+            nameKo?: string | null;
+            /** @description 영문 성(대문자) */
+            familyName?: string;
+            /** @description 영문 이름(대문자) */
+            givenName?: string;
+            /** Format: date */
+            birthDate?: string;
+            gender?: components["schemas"]["Gender"];
+            /** @description 국적. 두 글자 국가 코드 */
+            nationality?: string;
+            /** @description 여권 정보. 등록하지 않았으면 null(화면의 "여권 정보 입력됨"은 null 이 아닐 때) */
+            passport?: components["schemas"]["PassportInfo"] | null;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        /** @description 등록한 여권 정보. 번호 전체는 주지 않는다 */
+        PassportInfo: {
+            /**
+             * @description 끝 4자리만 남기고 가린 여권번호
+             * @example *****5678
+             */
+            numberMasked?: string;
+            /** Format: date */
+            expiresOn?: string;
+            /** @description 발급 국가. 두 글자 국가 코드 */
+            issuingCountry?: string;
+        };
+        Travelers: {
+            /**
+             * Format: int32
+             * @description 등록할 수 있는 최대 인원. 다 채우면 [추가] 버튼을 막는다
+             */
+            maxCount?: number;
+            /** @description 본인이 맨 앞이고 나머지는 등록 순. 없으면 빈 배열 */
+            travelers?: components["schemas"]["TravelerInfo"][];
+        };
+        ApiResponseTravelers: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["Travelers"];
+        };
+        ApiResponseTravelerInfo: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["TravelerInfo"];
+        };
+        /** @description 등록한 카드 한 건 */
+        PaymentMethod: {
+            /**
+             * Format: int64
+             * @example 7
+             */
+            paymentMethodId: number;
+            /**
+             * @description 카드사
+             * @example 목업카드
+             */
+            cardCompany: string;
+            /**
+             * @description CREDIT(신용) · CHECK(체크)
+             * @enum {string}
+             */
+            cardType: "CREDIT" | "CHECK";
+            /**
+             * @description 카드 번호 끝 4자리. PG 가 가린 자리는 * 로 온다
+             * @example 1234
+             */
+            cardLast4: string;
+            /**
+             * Format: int32
+             * @description 유효기간 월. PG 가 주지 않으면 null (키는 항상 있다)
+             * @example 12
+             */
+            expiryMonth: number | null;
+            /**
+             * Format: int32
+             * @description 유효기간 연(4자리). PG 가 주지 않으면 null (키는 항상 있다)
+             * @example 2029
+             */
+            expiryYear: number | null;
+            /** @enum {string} */
+            status: "ACTIVE" | "DELETED";
+            /** @description 유효한 결제 권한에 묶여 있는가. 유효기간이 지난 권한은 묶이지 않은 것으로 본다. 묶인 카드는 삭제할 수 없다 */
+            linkedToMandate: boolean;
+            /**
+             * Format: date-time
+             * @description 등록 시각
+             * @example 2026-12-13T03:04:05Z
+             */
+            createdAt: string;
+        };
+        PaymentMethodList: {
+            /**
+             * @description PG 카드 등록창에 넘기는 고객 키
+             * @example tp_cus_3f2b8c
+             */
+            customerKey: string;
+            paymentMethods: components["schemas"]["PaymentMethod"][];
+        };
+        ApiResponsePaymentMethodList: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["PaymentMethodList"];
+        };
+        RegisterPaymentMethodBody: {
+            /** @description 카드 등록창이 성공 주소로 돌려준 인증 키. 한 번만 쓸 수 있다 */
+            authKey: string;
+            /**
+             * @description 카드 등록창을 열 때 쓴 고객 키 (GET /payment-methods 의 customerKey)
+             * @example tp_cus_3f2b8c
+             */
+            customerKey: string;
+        };
+        ApiResponsePaymentMethod: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["PaymentMethod"];
+        };
+        /**
+         * @description 유효기간 종류. SIX_MONTHS(6개월) · ONE_YEAR(1년) · CUSTOM(끝 날짜를 직접 정함)
+         * @enum {string}
+         */
+        MandateTermType: "SIX_MONTHS" | "ONE_YEAR" | "CUSTOM";
+        /**
+         * @description 결제할 때의 승인 방식. PASSKEY_EVERY_PAYMENT(결제마다 패스키로 확인) · AUTO_WITHIN_LIMIT(한도 안이면 확인 없이 진행)
+         * @enum {string}
+         */
+        MandateApprovalMode: "PASSKEY_EVERY_PAYMENT" | "AUTO_WITHIN_LIMIT";
+        MandateSigningBody: {
+            /**
+             * Format: int64
+             * @description 결제 권한에 묶을 카드
+             * @example 7
+             */
+            paymentMethodId: number;
+            /**
+             * Format: int64
+             * @description 1회 한도(원)
+             * @example 2000000
+             */
+            perPaymentLimit: number;
+            /**
+             * Format: int64
+             * @description 월 누적 한도(원). 1회 한도 이상이어야 한다
+             * @example 5000000
+             */
+            monthlyLimit: number;
+            /** @description 항공권 결제를 허용하는가. 세 항목 중 하나는 true 여야 한다 */
+            allowFlight: boolean;
+            allowStay: boolean;
+            allowExperience: boolean;
+            termType: components["schemas"]["MandateTermType"];
+            /**
+             * Format: date
+             * @description 유효기간 끝(그날 포함). termType 이 CUSTOM 일 때만 보낸다. 오늘부터 1년 이내
+             * @example 2027-06-30
+             */
+            validUntil?: string;
+            approvalMode: components["schemas"]["MandateApprovalMode"];
+        };
+        /** @description 권한 증명서. 서명하기 전에 화면에 보여 준다 */
+        MandateDocument: {
+            /**
+             * @description 발급 대상 이름(Google 계정 이름. 없으면 닉네임, 그것도 없으면 이메일)
+             * @example 여행자
+             */
+            holderName: string;
+            email: string;
+            /** @example 목업카드 */
+            cardCompany: string;
+            /**
+             * @description 카드 번호 끝 4자리. PG 가 가린 자리는 * 로 온다
+             * @example 1234
+             */
+            cardLast4: string;
+            /** Format: int64 */
+            perPaymentLimit: number;
+            /** Format: int64 */
+            monthlyLimit: number;
+            allowedItems: ("FLIGHT" | "STAY" | "EXPERIENCE")[];
+            /**
+             * Format: date
+             * @description 유효기간 시작(오늘, 한국 날짜)
+             * @example 2026-12-14
+             */
+            validFrom: string;
+            /**
+             * Format: date
+             * @description 유효기간 끝(그날 포함, 한국 날짜)
+             * @example 2027-12-13
+             */
+            validUntil: string;
+            approvalMode: components["schemas"]["MandateApprovalMode"];
+        };
+        MandateSigning: {
+            /**
+             * @description 결제 권한 등록(POST /mandates)에 그대로 보낸다
+             * @example msr_AAAAAAAAAAAAAAAAAAAAAA
+             */
+            signingRequestId: string;
+            document: components["schemas"]["MandateDocument"];
+            /** @description 서명 원문(키를 알파벳 순으로 적은 JSON) */
+            signedPayload: string;
+            /** @description PublicKeyCredentialRequestOptionsJSON. FE 는 고치지 않고 브라우저에 넘긴다 */
+            publicKey: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: date-time
+             * @description 이 서명 요청이 만료되는 시각. 지나면 서명 준비부터 다시 한다
+             */
+            expiresAt: string;
+        };
+        ApiResponseMandateSigning: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["MandateSigning"];
+        };
+        RegisterMandateBody: {
+            /**
+             * @description 서명 준비가 준 값
+             * @example msr_AAAAAAAAAAAAAAAAAAAAAA
+             */
+            signingRequestId: string;
+            /** @description startAuthentication() 이 돌려준 AuthenticationResponseJSON 그대로 */
+            credential: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * @description 결제 권한의 상태. ACTIVE(유효) · EXPIRED(유효기간이 지남) · REVOKED(폐기함)
+         * @enum {string}
+         */
+        MandateStatus: "ACTIVE" | "EXPIRED" | "REVOKED";
+        /** @description 결제 권한에 묶인 카드. 서명할 때의 값이다 */
+        MandatePaymentMethod: {
+            /**
+             * Format: int64
+             * @example 7
+             */
+            paymentMethodId: number;
+            /** @example 목업카드 */
+            cardCompany: string;
+            /**
+             * @description 카드 번호 끝 4자리. PG 가 가린 자리는 * 로 온다
+             * @example 1234
+             */
+            cardLast4: string;
+        };
+        /** @description 결제 권한 */
+        Mandate: {
+            /**
+             * Format: int64
+             * @example 2
+             */
+            mandateId: number;
+            /**
+             * @description 화면에 보여 줄 권한 번호. TP-M-{서명한 날 yyMMdd}{id, 두 자리 이상}
+             * @example TP-M-26121402
+             */
+            mandateNo: string;
+            /** @example 여행자 */
+            holderName: string;
+            paymentMethod: components["schemas"]["MandatePaymentMethod"];
+            /**
+             * Format: int64
+             * @description 1회 한도(원)
+             */
+            perPaymentLimit: number;
+            /**
+             * Format: int64
+             * @description 월 누적 한도(원)
+             */
+            monthlyLimit: number;
+            allowFlight: boolean;
+            allowStay: boolean;
+            allowExperience: boolean;
+            termType: components["schemas"]["MandateTermType"];
+            /**
+             * Format: date
+             * @description 유효기간 시작(한국 날짜)
+             * @example 2026-12-14
+             */
+            validFrom: string;
+            /**
+             * Format: date
+             * @description 유효기간 끝(그날 포함, 한국 날짜)
+             * @example 2027-12-13
+             */
+            validUntil: string;
+            approvalMode: components["schemas"]["MandateApprovalMode"];
+            status: components["schemas"]["MandateStatus"];
+            /** Format: date-time */
+            signedAt: string;
+            /**
+             * Format: date-time
+             * @description 폐기 시각. 폐기하지 않았으면 null
+             */
+            revokedAt?: string | null;
+            /**
+             * Format: int64
+             * @description 이번 달(한국 날짜) 이 권한으로 결제한 누적 금액(원). 결제 기능 전까지는 0
+             * @example 0
+             */
+            monthlyUsedAmount: number;
+        };
+        ApiResponseMandate: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["Mandate"];
+        };
+        MandateCertificate: components["schemas"]["Mandate"] & {
+            /** @description 서명에 쓴 패스키의 기기 이름. 패스키에 이름을 저장하지 않아 지금은 항상 null */
+            passkeyDeviceName?: string | null;
+            /** @description 서명한 권한 내용 원문(정규화한 JSON). 서명 준비 응답의 signedPayload 와 같다 */
+            signedPayload: string;
+        };
+        MandateRevoked: {
+            /** Format: int64 */
+            mandateId: number;
+            /** @description 폐기한 뒤의 상태. 항상 REVOKED */
+            status: components["schemas"]["MandateStatus"];
+            /**
+             * Format: date-time
+             * @description 폐기 시각
+             */
+            revokedAt: string;
+        };
+        ApiResponseMandateRevoked: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["MandateRevoked"];
+        };
+        ApiResponseMandateCertificate: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["MandateCertificate"];
+        };
+        MandateMe: {
+            /** @description 지금 유효한 결제 권한이 있는가 */
+            registered: boolean;
+            /** @description 유효한 결제 권한. 없으면(미등록 · 만료 · 폐기) null */
+            mandate?: components["schemas"]["Mandate"] | null;
+        };
+        ApiResponseMandateMe: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["MandateMe"];
+        };
+        /**
+         * @description 주문 항목의 종류. EXPERIENCE 는 백엔드 enum 에 있지만 지금 주문에는 FLIGHT · STAY 만 들어온다
+         * @enum {string}
+         */
+        OfferCategory: "FLIGHT" | "STAY" | "EXPERIENCE";
+        CreateCheckoutBody: {
+            /**
+             * Format: int64
+             * @example 12
+             */
+            searchId: number;
+            /**
+             * Format: int32
+             * @description 이 버전에서 지금 고른 조합을 주문한다
+             * @example 1
+             */
+            versionNo: number;
+            /**
+             * @description 탑승객 · 투숙객으로 넣을 여행자. 검색 인원과 같은 수, 중복 없이. 모두 여권 정보가 있어야 한다
+             * @example [
+             *       3,
+             *       4
+             *     ]
+             */
+            travelerIds: number[];
+            /**
+             * @description 판매자(항공사 · 숙소)에게 여행자 개인정보를 제공하는 데 동의. true 여야 주문할 수 있다
+             * @example true
+             */
+            personalInfoAgreed: boolean;
+        };
+        /** @description 주문 항목 하나 (판매자마다 하나) */
+        CheckoutDraftItem: {
+            /**
+             * @description 판매자. 값의 뜻(어느 판매자가 항공인지)은 정해져 있지 않다. category 로 구분한다
+             * @example A
+             */
+            merchantId: string;
+            category: components["schemas"]["OfferCategory"];
+            /** @example 대한항공 KE723 · KE724 (2명) */
+            title: string;
+            /**
+             * Format: int64
+             * @description 판매자 견적 금액 (전체 인원 · 전체 기간)
+             */
+            amount: number;
+            /**
+             * Format: int64
+             * @description 검색에서 본 금액
+             */
+            searchedAmount: number;
+        };
+        /** @description 결제할 카드 (결제 권한에 연결된 카드) */
+        CheckoutCard: {
+            cardCompany: string;
+            cardLast4: string;
+        };
+        /** @description 주문에 넣은 여행자. 여권번호는 끝 4자리만 보인다 */
+        CheckoutDraftTraveler: {
+            /** Format: int64 */
+            travelerId: number;
+            nameKo?: string | null;
+            familyName: string;
+            givenName: string;
+            passportNumberMasked?: string | null;
+            /** @description 해외 여행인데 입국일부터 6개월 안에 여권이 만료되는지. true 면 목적지의 입국 조건을 확인하라고 알린다. 결제는 막지 않는다 */
+            passportExpiresSoon?: boolean;
+        };
+        /** @description 승인 화면. 판매자별 금액 · 항목을 보여 주고 한 번 승인받는다 */
+        CheckoutDraft: {
+            /** Format: int64 */
+            checkoutId: number;
+            /** @enum {string} */
+            status: "DRAFT";
+            /** @example 대한항공 항공권 · 도쿄 신주쿠 호텔 2박 */
+            orderName: string;
+            items: components["schemas"]["CheckoutDraftItem"][];
+            /**
+             * Format: int64
+             * @description 결제 합계 (판매자 견적의 합). 서버가 계산한다
+             */
+            totalAmount: number;
+            /** @example KRW */
+            currency: string;
+            /** @description 검색에서 본 금액과 견적이 다른 항목이 있는가 */
+            priceChanged: boolean;
+            /** @description 승인할 때 패스키 재확인이 필요한가 (결제 권한의 승인 방식이 결제마다 패스키) */
+            passkeyRequired: boolean;
+            /**
+             * Format: date-time
+             * @description 이 시각까지 승인해야 한다 (판매자 견적 만료, 보통 10분)
+             */
+            expiresAt: string;
+            card: components["schemas"]["CheckoutCard"];
+            travelers: components["schemas"]["CheckoutDraftTraveler"][];
+        };
+        /**
+         * @description IN_PROGRESS · COMPENSATING · CANCELLING 이면 진행 중이라 다시 읽는다
+         * @enum {string}
+         */
+        CheckoutStatus: "DRAFT" | "IN_PROGRESS" | "COMPENSATING" | "CANCELLING" | "COMPLETED" | "COMPENSATED" | "CANCELLED" | "NEEDS_MANUAL_REVIEW";
+        /**
+         * @description HOLD(자리 · 객실 확보) · COLLECT(내 카드 결제) · PAY(판매자에게 결제) · CONFIRM(예약 확정)
+         * @enum {string}
+         */
+        CheckoutStepType: "HOLD" | "COLLECT" | "PAY" | "CONFIRM";
+        /** @enum {string} */
+        CheckoutStepStatus: "PENDING" | "SUCCEEDED" | "FAILED" | "COMPENSATED" | "COMPENSATION_FAILED";
+        CheckoutProgressStep: {
+            type: components["schemas"]["CheckoutStepType"];
+            /**
+             * @description 판매자. COLLECT(내 카드 결제)는 trupass
+             * @example A
+             */
+            merchantId: string;
+            status: components["schemas"]["CheckoutStepStatus"];
+            errorCode?: string | null;
+        };
+        /** @description 주문 진행 상태. 단계별 시각과 상품 · 판매자 이름은 오지 않는다 */
+        CheckoutProgress: {
+            /** Format: int64 */
+            checkoutId: number;
+            status: components["schemas"]["CheckoutStatus"];
+            /** Format: int64 */
+            totalAmount: number;
+            /** @example KRW */
+            currency: string;
+            /** @description 실패한 단계의 에러 코드 (예 PAYMENT422_1 카드 거절, MERCHANT409_1 품절) */
+            failureCode?: string | null;
+            steps: components["schemas"]["CheckoutProgressStep"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            approvedAt?: string | null;
+            /** Format: date-time */
+            finishedAt?: string | null;
+            /** @description 마지막 예약 취소 요청. 취소를 요청한 적이 없으면 null */
+            cancellation?: components["schemas"]["CheckoutCancellation"] | null;
+        };
+        /** @description 예약 취소 요청의 진행과 결과 */
+        CheckoutCancellation: {
+            /** Format: date-time */
+            requestedAt: string;
+            /**
+             * Format: int64
+             * @description 요청할 때 확인한 환불 금액
+             */
+            agreedRefundAmount: number;
+            /**
+             * Format: int64
+             * @description 실제로 돌려준 금액. 아직이면 null
+             */
+            refundedAmount?: number | null;
+            /**
+             * Format: date-time
+             * @description 취소가 끝난 시각. CANCELLED 가 아니면 null
+             */
+            cancelledAt?: string | null;
+            /** @description 취소하지 못한 까닭. status 가 COMPLETED 면 판매자가 거절해 예약이 그대로 남은 것이고, NEEDS_MANUAL_REVIEW 면 운영자가 확인한다 */
+            errorCode?: string | null;
+        };
+        /** @description 지금 취소하면 돌려받을 금액 */
+        CheckoutCancellationQuote: {
+            /** Format: int64 */
+            checkoutId: number;
+            /**
+             * Format: int64
+             * @description 결제한 금액
+             */
+            totalAmount: number;
+            /**
+             * Format: int64
+             * @description 돌려받을 금액. 취소를 요청할 때 그대로 보낸다
+             */
+            refundAmount: number;
+            /**
+             * Format: int64
+             * @description 판매자 취소 수수료 합계
+             */
+            feeAmount: number;
+            /** @example KRW */
+            currency: string;
+            items: components["schemas"]["CheckoutCancellationItem"][];
+        };
+        /** @description 항목별 환불 예상 */
+        CheckoutCancellationItem: {
+            category: components["schemas"]["OfferCategory"];
+            title: string;
+            /**
+             * Format: int64
+             * @description 결제한 금액
+             */
+            amount: number;
+            /** Format: int64 */
+            refundAmount: number;
+            /**
+             * Format: int64
+             * @description 판매자 취소 수수료
+             */
+            feeAmount: number;
+        };
+        CancelCheckoutBody: {
+            /**
+             * Format: int64
+             * @description 견적에서 본 환불 금액 그대로
+             */
+            refundAmount: number;
+        };
+        ApiResponseCheckoutCancellationQuote: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["CheckoutCancellationQuote"];
+        };
+        ApiResponseCheckoutDraft: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["CheckoutDraft"];
+        };
+        ApiResponseCheckoutProgress: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["CheckoutProgress"];
+        };
+        /**
+         * @description 결제가 지금 어떤 상태인가. PROCESSING 결제했고 예약하는 중 · PAID 결제 완료 · REFUNDING 돌려주는 중 · REFUNDED 모두 돌려줌 · PARTIALLY_REFUNDED 취소 수수료를 떼고 돌려줌(수수료가 전액이면 refundedAmount 가 0) · UNDER_REVIEW 운영자가 확인 중
+         * @enum {string}
+         */
+        PaymentHistoryStatus: "PROCESSING" | "PAID" | "REFUNDING" | "REFUNDED" | "PARTIALLY_REFUNDED" | "UNDER_REVIEW";
+        /** @description 결제 내역 */
+        PaymentPage: {
+            /** @description 최근 주문 순 */
+            items: components["schemas"]["PaymentRow"][];
+            /**
+             * Format: int64
+             * @description 다음 쪽을 읽을 때 before 에 넣는 값. 더 없으면 null
+             */
+            nextBefore?: number | null;
+        };
+        /** @description 결제 한 건(주문 한 건) */
+        PaymentRow: {
+            /** Format: int64 */
+            checkoutId: number;
+            /** @example TP-20261110-0417 */
+            orderNo: string;
+            /**
+             * @description 주문 이름
+             * @example 도쿄 3박 4일
+             */
+            orderName: string;
+            status: components["schemas"]["PaymentHistoryStatus"];
+            /**
+             * Format: int64
+             * @description 결제 금액
+             */
+            amount: number;
+            /**
+             * Format: int64
+             * @description 돌려준 금액. 없으면 0
+             */
+            refundedAmount: number;
+            /** @example KRW */
+            currency: string;
+            cardCompany?: string | null;
+            cardLast4?: string | null;
+            /**
+             * Format: date-time
+             * @description 결제 시각. 결제됐는지 확인 중이면 null
+             */
+            paidAt?: string | null;
+            /**
+             * Format: date-time
+             * @description 마지막으로 돌려준 시각
+             */
+            refundedAt?: string | null;
+            /**
+             * Format: int64
+             * @description 내 여행 ID. 예약이 끝난 적 없는 주문이면 null. 있으면 여행 상세와 영수증을 볼 수 있다
+             */
+            tripId?: number | null;
+        };
+        ApiResponsePaymentPage: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["PaymentPage"];
+        };
+        /**
+         * @description 알림 종류. BOOKING_CONFIRMED 예약 확정 · BOOKING_FAILED 예약하지 못함(결제했으면 모두 돌려줬다) · BOOKING_UNDER_REVIEW 운영자가 확인 중 · BOOKING_CANCELLED 취소와 환불이 끝남 · CANCELLATION_REJECTED 판매자가 취소를 거절해 예약이 그대로 · PASSKEY_RESET_REQUESTED 패스키 초기화를 요청함 · PASSKEY_RESET_COMPLETED 패스키를 초기화함
+         * @enum {string}
+         */
+        NotificationType: "BOOKING_CONFIRMED" | "BOOKING_FAILED" | "BOOKING_UNDER_REVIEW" | "BOOKING_CANCELLED" | "CANCELLATION_REJECTED" | "PASSKEY_RESET_REQUESTED" | "PASSKEY_RESET_COMPLETED";
+        /** @description 알림 목록 */
+        NotificationPage: {
+            /** @description 최근 순 */
+            items: components["schemas"]["NotificationItem"][];
+            /**
+             * Format: int64
+             * @description 읽지 않은 알림 수(이 쪽에 없는 것도 센다)
+             */
+            unreadCount: number;
+            /**
+             * Format: int64
+             * @description 다음 쪽을 읽을 때 before 에 넣는 값. 더 없으면 null
+             */
+            nextBefore?: number | null;
+        };
+        /** @description 알림 한 건. 문장은 화면이 type 으로 만든다 */
+        NotificationItem: {
+            /** Format: int64 */
+            notificationId: number;
+            type: components["schemas"]["NotificationType"];
+            /**
+             * @description 무엇에 대한 알림인지(주문 이름, 패스키 알림이면 "패스키 초기화")
+             * @example 도쿄 3박 4일
+             */
+            subject: string;
+            /**
+             * Format: int64
+             * @description 주문 ID. 내 여행의 tripId 와 같다. PASSKEY_RESET_ 으로 시작하는 알림은 null
+             */
+            checkoutId?: number | null;
+            /** Format: date-time */
+            createdAt: string;
+            read: boolean;
+        };
+        ReadNotifications: {
+            /**
+             * Format: int64
+             * @description 화면에 보인 가장 최근 알림의 notificationId. 이 알림과 그 전 알림을 모두 읽은 것으로 한다
+             */
+            upTo: number;
+        };
+        /** @description 읽지 않은 알림 수 */
+        UnreadCount: {
+            /** Format: int64 */
+            unreadCount: number;
+        };
+        ApiResponseNotificationPage: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["NotificationPage"];
+        };
+        ApiResponseUnreadCount: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["UnreadCount"];
+        };
+        /**
+         * @description 여행이 언제인가 (한국 날짜 기준)
+         * @enum {string}
+         */
+        TripPhase: "UPCOMING" | "ONGOING" | "PAST";
+        /**
+         * @description 예약 상태. UNDER_REVIEW 는 결제가 결제사에서 취소됐거나 예약 취소를 끝내지 못해 운영자가 확인 중 · CANCELLING 은 취소하는 중 · CANCELLED 는 취소와 환불이 끝났다
+         * @enum {string}
+         */
+        TripStatus: "CONFIRMED" | "UNDER_REVIEW" | "CANCELLING" | "CANCELLED";
+        /**
+         * @description 일정 한 줄의 종류
+         * @enum {string}
+         */
+        TripScheduleType: "OUTBOUND_FLIGHT" | "CHECK_IN" | "FREE" | "CHECK_OUT" | "INBOUND_FLIGHT";
+        /** @description 내 여행 */
+        MyTrips: {
+            upcoming: components["schemas"]["TripSummary"][];
+            past: components["schemas"]["TripSummary"][];
+            /** @description 취소한 여행. 날짜와 관계없이 최근에 취소한 순 */
+            cancelled: components["schemas"]["TripSummary"][];
+        };
+        /** @description 여행 한 건 요약 */
+        TripSummary: {
+            /**
+             * Format: int64
+             * @description 여행 ID. 주문 ID(checkoutId)와 같다
+             */
+            tripId: number;
+            /**
+             * @description 주문번호
+             * @example TP-20261110-0417
+             */
+            orderNo: string;
+            /** @example 도쿄 3박 4일 */
+            title: string;
+            status: components["schemas"]["TripStatus"];
+            phase: components["schemas"]["TripPhase"];
+            /**
+             * Format: int64
+             * @description 출발까지 남은 날. 출발일이 오늘이거나 지났으면 0
+             */
+            daysUntilDeparture: number;
+            /**
+             * @description 도착 도시 이름
+             * @example 도쿄
+             */
+            destinationName?: string | null;
+            /**
+             * Format: date
+             * @description 가는 편이 출발하는 날
+             */
+            startDate: string;
+            /**
+             * Format: date
+             * @description 여행이 끝나는 날(오는 편 도착일. 편도면 체크아웃 날)
+             */
+            endDate: string;
+            /** Format: int32 */
+            nights: number;
+            /** Format: int32 */
+            travelerCount: number;
+            airlineName: string;
+            hotelName: string;
+            /** Format: int64 */
+            totalAmount: number;
+            /** @example KRW */
+            currency: string;
+        };
+        /** @description 항공 한 구간 */
+        TripFlightLeg: {
+            /**
+             * @description 편명. 경유면 쉼표로 잇는다
+             * @example KE 703
+             */
+            flightNo?: string | null;
+            /** @example ICN */
+            origin: string;
+            /**
+             * @description 공항 이름. 모르면 null
+             * @example 인천
+             */
+            originName?: string | null;
+            /** @example NRT */
+            destination: string;
+            /** @example 나리타 */
+            destinationName?: string | null;
+            /**
+             * @description 공항 현지 시각. 시간대가 없다
+             * @example 2026-11-10T09:05:00
+             */
+            departingAt: string;
+            /**
+             * @description 공항 현지 시각. 시간대가 없다
+             * @example 2026-11-10T11:30:00
+             */
+            arrivingAt: string;
+            /** Format: int32 */
+            durationMinutes?: number | null;
+            /** Format: int32 */
+            stops: number;
+        };
+        /** @description 항공. 시각은 공항 현지 시각이다 */
+        TripFlight: {
+            airlineName: string;
+            /** @example ECONOMY */
+            cabinClass: string;
+            /** @description 항공 예약번호 */
+            bookingNo?: string | null;
+            outbound: components["schemas"]["TripFlightLeg"];
+            /** @description 오는 편. 편도면 null */
+            inbound?: components["schemas"]["TripFlightLeg"] | null;
+        };
+        /** @description 숙소. 체크인 · 체크아웃 시각은 숙소 공급사가 주지 않아 날짜만 있다 */
+        TripStay: {
+            hotelName: string;
+            roomType?: string | null;
+            address?: string | null;
+            /** Format: double */
+            latitude?: number | null;
+            /** Format: double */
+            longitude?: number | null;
+            breakfastIncluded: boolean;
+            /** Format: date */
+            checkIn: string;
+            /** Format: date */
+            checkOut: string;
+            /** Format: int32 */
+            nights: number;
+            /** @description 숙소 예약번호 */
+            bookingNo?: string | null;
+        };
+        /** @description 하루 일정. 자유 일정은 이어진 날을 하나로 묶는다 */
+        TripDay: {
+            /** Format: date */
+            date: string;
+            /**
+             * Format: date
+             * @description 묶은 마지막 날. 하루면 date 와 같다
+             */
+            endDate: string;
+            items: components["schemas"]["TripScheduleType"][];
+        };
+        /** @description 숙소 주변 추천 장소 */
+        TripPlaces: {
+            /** Format: int64 */
+            searchId: number;
+            /** Format: int32 */
+            versionNo: number;
+            /**
+             * Format: int32
+             * @description 예약한 숙소로 받은 추천 장소 수. 추천을 받지 않았거나 다른 숙소로 받았으면 0
+             */
+            count: number;
+        };
+        /** @description 결제 항목 */
+        TripPaymentItem: {
+            category: components["schemas"]["OfferCategory"];
+            title: string;
+            /** Format: int64 */
+            amount: number;
+        };
+        /** @description 결제 요약 */
+        TripPayment: {
+            /** Format: int64 */
+            totalAmount: number;
+            currency: string;
+            items: components["schemas"]["TripPaymentItem"][];
+            cardCompany: string;
+            cardLast4: string;
+            /**
+             * Format: date-time
+             * @description 결제한 시각
+             */
+            paidAt?: string | null;
+        };
+        /** @description 여행 상세 */
+        TripDetail: {
+            summary: components["schemas"]["TripSummary"];
+            flight: components["schemas"]["TripFlight"];
+            stay: components["schemas"]["TripStay"];
+            schedule: components["schemas"]["TripDay"][];
+            places: components["schemas"]["TripPlaces"];
+            payment: components["schemas"]["TripPayment"];
+            /** @description 지금 예약을 취소할 수 있는가. 확정된 예약이고 출발 전날(한국 날짜)까지다 */
+            cancellable: boolean;
+            /** @description 취소와 환불의 결과. 취소가 끝난 여행에만 있다 */
+            cancellation?: components["schemas"]["TripCancellation"] | null;
+        };
+        /** @description 끝난 취소 */
+        TripCancellation: {
+            /** Format: date-time */
+            cancelledAt: string;
+            /**
+             * Format: int64
+             * @description 돌려준 금액. 0원일 수 있다
+             */
+            refundedAmount: number;
+            /**
+             * Format: int64
+             * @description 판매자 취소 수수료
+             */
+            feeAmount: number;
+        };
+        ApiResponseMyTrips: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["MyTrips"];
+        };
+        ApiResponseTripDetail: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["TripDetail"];
+        };
+        /**
+         * @description 여행 문서. RECEIPT(결제 영수증) · FLIGHT(항공 예약 확정서) · STAY(숙소 예약 확정서)
+         * @enum {string}
+         */
+        DocumentType: "RECEIPT" | "FLIGHT" | "STAY";
+        /**
+         * @description 메일 발송 상태. PENDING(보내는 중 · 다시 시도 중) · SENT(발송 서비스가 받음. 받은편지함에 닿았다는 뜻은 아니다) · SIMULATED(서버의 메일 연동이 mock 이라 실제로 보내지 않음. 보냈다고 쓰지 않는다) · FAILED(못 보내고 포기함)
+         * @enum {string}
+         */
+        MailStatus: "PENDING" | "SENT" | "SIMULATED" | "FAILED";
+        /** @description 받을 수 있는 문서 한 건 */
+        TripDocument: {
+            type: components["schemas"]["DocumentType"];
+            /** @example 결제 영수증 */
+            title: string;
+            /** @example trupass-TP-20261130-0417-receipt.pdf */
+            fileName: string;
+        };
+        /** @description 예약 확정 메일의 상태 */
+        TripMail: {
+            status: components["schemas"]["MailStatus"];
+            /**
+             * Format: date-time
+             * @description 보내 달라고 한 시각
+             */
+            requestedAt: string;
+            /**
+             * Format: date-time
+             * @description 실제로 보낸 시각. SENT 가 아니면 null
+             */
+            sentAt?: string | null;
+        };
+        /** @description 여행 문서함 */
+        TripDocuments: {
+            /** @description 받을 수 있는 문서. 확인 중이거나 취소하는 중이면 빈 목록이고, 취소한 여행이면 영수증만 */
+            documents: components["schemas"]["TripDocument"][];
+            /** @description 가장 최근에 요청한 메일. 보낸 적이 없으면 null */
+            mail?: components["schemas"]["TripMail"] | null;
+        };
+        ApiResponseTripDocuments: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["TripDocuments"];
+        };
+        ApiResponseTripMail: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["TripMail"];
         };
         CreateSearchBody: {
             /**
@@ -1010,6 +2677,49 @@ export interface components {
             /** Format: date-time */
             completedAt?: string | null;
         };
+        /** @description 최근 검색 한 줄. 문장 해석이 끝나기 전에는 destinationText · 일정 · 인원이 null 이다 */
+        RecentSearch: {
+            /** Format: int64 */
+            searchId: number;
+            /**
+             * Format: int32
+             * @description 다시 열 버전 (COMPLETED · IN_PROGRESS 인 버전 중 가장 최신)
+             */
+            versionNo: number;
+            /** @description COMPLETED 또는 IN_PROGRESS */
+            status: components["schemas"]["SearchStatus"];
+            flightSentence: string;
+            /** @description 적지 않았으면 빈 문자열 */
+            staySentence: string;
+            /** @description 적지 않았으면 빈 문자열 */
+            experienceSentence: string;
+            /**
+             * @description 해석한 목적지
+             * @example 도쿄
+             */
+            destinationText?: string | null;
+            /**
+             * Format: date
+             * @description 가는 날
+             * @example 2026-12-18
+             */
+            departureDate?: string | null;
+            /**
+             * Format: date
+             * @description 오는 날
+             * @example 2026-12-21
+             */
+            returnDate?: string | null;
+            /** Format: int32 */
+            nights?: number | null;
+            /** Format: int32 */
+            adultCount?: number | null;
+            /**
+             * Format: date-time
+             * @description 다시 열 버전을 시작한 시각
+             */
+            searchedAt: string;
+        };
         /** @description 편도 하나. 시각은 공항 현지 시각(오프셋 없음) */
         FlightLeg: {
             /**
@@ -1299,6 +3009,12 @@ export interface components {
             message?: string;
             result?: components["schemas"]["SearchVersionSummary"][];
         };
+        ApiResponseRecentSearchList: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["RecentSearch"][];
+        };
         /** @description 비워도 된다(처음 추천도 비워서 보낸다) */
         RecommendPlacesBody: {
             /**
@@ -1306,6 +3022,61 @@ export interface components {
              * @example 조용한 곳 위주로, 라멘집도 넣어 줘
              */
             revisionRequest?: string | null;
+        };
+        /** @description 추천 장소의 평점과 실제 도보 시간(Google Maps). 화면에 보여 줄 때마다 받고 저장하지 않는다 */
+        PlaceMapInfo: {
+            /**
+             * Format: int32
+             * @description 어느 추천의 장소인지. 지금 보고 있는 추천의 recommendationNo 와 다르면 버린다
+             */
+            recommendationNo: number;
+            /**
+             * @description 평점 · 도보 시간 옆에 그대로 보여야 하는 출처
+             * @example Google Maps
+             */
+            attribution: string;
+            /** @description 도보 시간을 하나라도 보여 주면 함께 보여야 하는 안내. 도보 시간이 없으면 null */
+            walkNotice: string | null;
+            places: components["schemas"]["PlaceMapInfoItem"][];
+        };
+        /** @description 장소 한 곳의 평점과 도보 시간. 못 찾은 값은 null 이고, 그때는 추천 응답의 어림값을 쓴다 */
+        PlaceMapInfoItem: {
+            /**
+             * Format: int32
+             * @description 추천 응답의 places[].no
+             */
+            no: number;
+            /**
+             * Format: double
+             * @description 평점(1.0 ~ 5.0)
+             * @example 4.5
+             */
+            rating: number | null;
+            /**
+             * Format: int32
+             * @description 평점을 준 사람 수
+             */
+            ratingCount: number | null;
+            /** @description Google Maps 의 그 장소 주소 */
+            ratingUrl: string | null;
+            /**
+             * Format: int32
+             * @description 실제 길로 걸어가는 시간(분, 올림)
+             */
+            walkMinutes: number | null;
+            /** @example 도보 8분 */
+            walk: string | null;
+            /**
+             * @description 실제 길의 거리
+             * @example 652m
+             */
+            distance: string | null;
+        };
+        ApiResponsePlaceMapInfo: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["PlaceMapInfo"];
         };
         /** @description 숙소 위치와 추천 장소 화면 한 장 */
         PlaceRecommendation: {
@@ -1415,7 +3186,10 @@ export interface components {
             distance: string;
             /** Format: int32 */
             walkMinutes: number;
-            /** @example 도보 6분 */
+            /**
+             * @description 직선거리로 어림한 시간. 실제 길로 잰 시간은 map-info 가 준다
+             * @example 도보 약 6분
+             */
             walk: string;
             website: string | null;
             /** @description 구글 지도 검색 링크 */
@@ -1481,80 +3255,26 @@ export interface components {
             message?: string;
             result?: components["schemas"]["PlaceRecommendation"];
         };
-        CreateTripRequestBody: {
-            /** @example 다음 달에 오사카 2박 3일 다녀오고 싶어 */
-            message: string;
-        };
-        CreateTripRequestResponse: {
-            requestId: string;
-        };
-        /**
-         * @description ISO 4217 통화 코드
-         * @example KRW
-         */
-        Currency: string;
-        /** @enum {string} */
-        OfferType: "FLIGHT" | "STAY" | "EXPERIENCE";
-        PackageItem: {
-            offerId: string;
-            /** @description 판매자 식별자/이름 */
-            merchant: string;
-            type: components["schemas"]["OfferType"];
-            name: string;
-            /**
-             * Format: int64
-             * @description 판매자별 금액 (백엔드 계산 값, 최소 화폐 단위)
-             */
-            amount: number;
-        };
-        PackageOption: {
-            packageId: string;
-            title: string;
-            /**
-             * Format: int64
-             * @description 총액 (백엔드 계산 값. FE 는 계산하지 않는다)
-             */
-            totalAmount: number;
-            currency: components["schemas"]["Currency"];
-            items: components["schemas"]["PackageItem"][];
-        };
-        CreateCheckoutBody: {
-            packageId: string;
-        };
-        CreateCheckoutResponse: {
-            checkoutId: string;
-        };
-        /** @description TODO: 패스키(WebAuthn) 서명 결과 형식은 백엔드 WebAuthn 라이브러리 확정 후 정의한다. */
-        SubmitMandateBody: {
-            [key: string]: unknown;
-        };
-        /** @enum {string} */
-        CheckoutStatus: "SIGNED" | "IN_PROGRESS" | "COMPLETED" | "COMPENSATING" | "FAILED" | "NEEDS_MANUAL_REVIEW";
-        /** @enum {string} */
-        SagaStep: "HOLD" | "COLLECT" | "PAY" | "CONFIRM";
-        /** @enum {string} */
-        StepState: "PENDING" | "SUCCEEDED" | "FAILED" | "COMPENSATED";
-        CheckoutStepStatus: {
-            merchant: string;
-            step: components["schemas"]["SagaStep"];
-            state: components["schemas"]["StepState"];
-        };
-        CheckoutStatusResponse: {
-            status: components["schemas"]["CheckoutStatus"];
-            steps: components["schemas"]["CheckoutStepStatus"][];
-        };
     };
     responses: never;
     parameters: {
-        RequestId: string;
-        CheckoutId: string;
+        /** @description 이 번호보다 앞선 것만. 첫 쪽이면 넣지 않는다 */
+        PageBefore: number;
+        /** @description 한 쪽에 받을 수 (기본 20) */
+        PageSize: number;
         SearchId: number;
         VersionNo: number;
         PasskeyId: number;
-        /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId})도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
+        PaymentMethodId: number;
+        TravelerId: number;
+        MandateId: number;
+        CheckoutId: number;
+        /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId} · POST /checkouts/{checkoutId}/approve)도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
         StepUpToken: string;
         /** @description 재확인 토큰. 패스키가 이미 1개 이상일 때만 필요하다(StepUpToken 과 같은 값). */
         StepUpTokenOptional: string;
+        /** @description 재확인 토큰(action CHECKOUT_APPROVE, targetId = checkoutId). 초안의 passkeyRequired 가 true 일 때만 필요하다. */
+        StepUpTokenForCheckout: string;
     };
     requestBodies: never;
     headers: never;
@@ -1670,7 +3390,295 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponseMe"];
                 };
             };
-            /** @description COMMON401(토큰 없음) · COMMON401_1(토큰이 틀렸거나 만료됨) · USER404_1 */
+            /** @description COMMON401(토큰 없음) · COMMON401_1(토큰이 틀렸거나 만료됨 · 폐기됨) · USER401_1(탈퇴한 회원) · USER404_1 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    withdraw: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 재확인 토큰. 패스키가 이미 1개 이상일 때만 필요하다(StepUpToken 과 같은 값). */
+                "X-Step-Up-Token"?: components["parameters"]["StepUpTokenOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 탈퇴했다. result 는 없다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+            /** @description PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 없거나 만료됐거나 이미 썼거나 다른 동작의 것) · PASSKEY403_6(패스키가 없고 10분 이내의 검증된 로그인이 아님) · PASSKEY503_1 · PASSKEY503_2 · USER401_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    updateProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Profile"];
+            };
+        };
+        responses: {
+            /** @description 저장한 뒤의 내 정보 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMe"];
+                };
+            };
+            /** @description COMMON400_1(입력값 오류. result 에 칸별 메시지) · USER400_1(출생 연도가 올해보다 뒤) · USER401_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getTerms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 약관마다 지금 판 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseListTermsInfo"];
+                };
+            };
+            /** @description 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listTravelers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 최대 인원과 여행자들 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTravelers"];
+                };
+            };
+            /** @description 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    createTraveler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTraveler"];
+            };
+        };
+        responses: {
+            /** @description 등록한 여행자 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTravelerInfo"];
+                };
+            };
+            /** @description COMMON400_1(칸 오류. result 에 {칸 경로: 메시지}) · TRAVELER400_1(생년월일이 1900-01-01 앞이거나 오늘 뒤) · TRAVELER400_2(여권 만료일이 오늘 앞) · TRAVELER409_1(이미 본인이 있음) · TRAVELER409_2(최대 인원) · USER401_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    updateTraveler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                travelerId: components["parameters"]["TravelerId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTraveler"];
+            };
+        };
+        responses: {
+            /** @description 고친 여행자 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTravelerInfo"];
+                };
+            };
+            /** @description TRAVELER404_1(없거나 내 여행자가 아님) · COMMON400_1 · TRAVELER400_1 · TRAVELER409_1(다른 여행자가 이미 본인. 기존 본인을 먼저 self = false 로 고친다) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteTraveler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                travelerId: components["parameters"]["TravelerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지웠다. result 는 없다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+            /** @description TRAVELER404_1(없거나 내 여행자가 아님) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    updateTravelerPassport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                travelerId: components["parameters"]["TravelerId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TravelerPassport"];
+            };
+        };
+        responses: {
+            /** @description 여권을 넣은 여행자 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTravelerInfo"];
+                };
+            };
+            /** @description TRAVELER404_1 · COMMON400_1 · TRAVELER400_2(만료일이 오늘 앞) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteTravelerPassport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                travelerId: components["parameters"]["TravelerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 여권을 지운 여행자 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTravelerInfo"];
+                };
+            };
+            /** @description TRAVELER404_1 · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1775,11 +3783,127 @@ export interface operations {
             };
         };
     };
+    getPasskeyReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePasskeyReset"];
+                };
+            };
+            /** @description 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    requestPasskeyReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePasskeyReset"];
+                };
+            };
+            /** @description PASSKEY403_1(등록된 패스키 없음) · PASSKEY403_7(다시 로그인해야 한다) · PASSKEY429_1(하루 3번 초과) · PASSKEY503_3(이 서버에서 닫혀 있음) · PASSKEY503_4(안내 메일을 보내지 못함) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelPasskeyReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePasskeyReset"];
+                };
+            };
+            /** @description 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    completePasskeyReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 패스키와 카드를 지우고 결제 권한을 폐기했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+            /** @description PASSKEY403_7(다시 로그인해야 한다) · PASSKEY404_2(요청이 없거나 기한이 지남) · PASSKEY409_3(아직 기다려야 함) · PASSKEY503_2 · PAYMENT…(카드를 지우지 못함) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     deletePasskey: {
         parameters: {
             query?: never;
             header: {
-                /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId})도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
+                /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId} · POST /checkouts/{checkoutId}/approve)도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
                 "X-Step-Up-Token": components["parameters"]["StepUpToken"];
             };
             path: {
@@ -1865,6 +3989,746 @@ export interface operations {
                 };
             };
             /** @description PASSKEY400_1(challenge 없음 · 만료 · 이미 씀) · PASSKEY400_2(패스키 검증 실패 · 필드 누락) · PASSKEY403_5(이 패스키로는 그 삭제를 승인할 수 없다) · PASSKEY404_1(그사이 삭제할 패스키가 사라짐) · PASSKEY503_1 · PASSKEY503_2 · COMMON400_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listPaymentMethods: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 고객 키와 내 카드들 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePaymentMethodList"];
+                };
+            };
+            /** @description COMMON401(토큰 없음) · COMMON401_1(토큰이 틀렸거나 만료됨) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    registerPaymentMethod: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId} · POST /checkouts/{checkoutId}/approve)도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
+                "X-Step-Up-Token": components["parameters"]["StepUpToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterPaymentMethodBody"];
+            };
+        };
+        responses: {
+            /** @description 등록한 카드. 새 카드는 결제 권한에 묶여 있지 않다 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePaymentMethod"];
+                };
+            };
+            /** @description COMMON400_1(입력값 오류) · PAYMENT400_1(내 고객 키가 아님) · PAYMENT422_3(카드 등록 거절 · 이미 쓴 authKey) · PAYMENT502_1(PG 서버 오류) · PAYMENT504_1(PG 응답 시간 초과) · PASSKEY403_1(등록된 패스키 없음) · PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 유효하지 않음) · PASSKEY503_1 · PASSKEY503_2 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deletePaymentMethod: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId} · POST /checkouts/{checkoutId}/approve)도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
+                "X-Step-Up-Token": components["parameters"]["StepUpToken"];
+            };
+            path: {
+                paymentMethodId: components["parameters"]["PaymentMethodId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 삭제했다. result 는 없다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+            /** @description PAYMENT404_2(없거나 내 카드가 아니거나 이미 삭제함) · PAYMENT409_1(결제 권한에 묶인 카드) · PAYMENT502_1(PG 서버 오류) · PAYMENT504_1(PG 응답 시간 초과) · PASSKEY403_1(등록된 패스키 없음) · PASSKEY403_2(재확인 헤더 없음) · PASSKEY403_3(재확인 토큰이 유효하지 않음) · PASSKEY503_1 · PASSKEY503_2 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    registerMandate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterMandateBody"];
+            };
+        };
+        responses: {
+            /** @description 등록한 결제 권한 (code = COMMON201) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMandate"];
+                };
+            };
+            /** @description COMMON400_1(필수 값 누락) · MANDATE400_1(서명 준비 뒤 날짜가 바뀌어 유효기간이 이미 지남) · MANDATE400_2(credential 형식이 틀렸거나 서명을 확인하지 못함) · MANDATE410_1(서명 요청이 만료됐거나 이미 썼거나 새 요청으로 바뀌었거나 다른 로그인 세션임) · PAYMENT404_2(서명 준비 뒤에 카드를 삭제함) · MANDATE500_1(서명 원본 보관 실패) · MANDATE503_1(서명 요청 저장소 장애) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getMyMandate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 유효한 결제 권한 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMandateMe"];
+                };
+            };
+            /** @description 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getMandateCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandateId: components["parameters"]["MandateId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 권한 증명서 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMandateCertificate"];
+                };
+            };
+            /** @description MANDATE404_1(없거나 남의 권한) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    revokeMandate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandateId: components["parameters"]["MandateId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 폐기했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMandateRevoked"];
+                };
+            };
+            /** @description MANDATE404_1(없거나 남의 권한) · MANDATE409_1(이미 폐기했거나 유효기간이 지남) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    prepareMandateSigning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MandateSigningBody"];
+            };
+        };
+        responses: {
+            /** @description 권한 증명서와 서명 옵션 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMandateSigning"];
+                };
+            };
+            /** @description COMMON400(읽을 수 없는 본문 · 모르는 값) · COMMON400_1(필수 값 누락 · 0 이하 한도 · 월 한도 < 1회 한도 · 허용 항목 없음 · validUntil 과 termType 불일치) · MANDATE400_1(직접 정한 유효기간이 오늘 이전이거나 1년을 넘음) · PAYMENT404_2(없거나 내 카드가 아니거나 삭제한 카드) · PASSKEY403_1(등록된 패스키 없음) · PASSKEY503_2 · MANDATE503_1(서명 요청 저장소 장애) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    createCheckout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCheckoutBody"];
+            };
+        };
+        responses: {
+            /** @description 만든 초안 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCheckoutDraft"];
+                };
+            };
+            /** @description COMMON400_1(칸이 틀리거나 동의하지 않음) · CHECKOUT400_2(여행자 수가 검색 인원과 다름) · CHECKOUT400_3(여권 없는 여행자) · CHECKOUT400_4(해외 여행이 끝나기 전에 만료되는 여권) · TRAVELER404_1(내 여행자가 아님) · SEARCH404_1 · SEARCH404_2 · COMBINATION404_1(고른 조합 없음) · MANDATE404_2(유효한 결제 권한 없음) · MANDATE422_1(허용하지 않은 항목) · MANDATE422_2(1회 한도 초과) · MANDATE422_3(월 한도 초과) · MERCHANT404_1(요금 만료 · 상품 없음) · MERCHANT409_1(품절) · MERCHANT422_2(앱에서 바로 예약할 수 없는 상품) · MERCHANT502_1(판매자 오류) · MERCHANT504_1(판매자 시간 초과) · CHECKOUT503_1(지금 결제를 시작할 수 없음) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    approveCheckout: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 재확인 토큰(action CHECKOUT_APPROVE, targetId = checkoutId). 초안의 passkeyRequired 가 true 일 때만 필요하다. */
+                "X-Step-Up-Token"?: components["parameters"]["StepUpTokenForCheckout"];
+            };
+            path: {
+                checkoutId: components["parameters"]["CheckoutId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 승인했다. 지금 진행 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCheckoutProgress"];
+                };
+            };
+            /** @description CHECKOUT404_1(없거나 남의 주문) · CHECKOUT409_1(이미 승인함) · CHECKOUT409_3(진행 중인 다른 주문이 있음) · CHECKOUT409_4(견적 만료. 주문을 다시 만든다) · CHECKOUT409_5(결제 권한이 바뀜. 주문을 다시 만든다) · MANDATE404_2 · MANDATE422_1 · MANDATE422_2 · MANDATE422_3 · PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 · CHECKOUT503_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getCheckout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                checkoutId: components["parameters"]["CheckoutId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 진행 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCheckoutProgress"];
+                };
+            };
+            /** @description CHECKOUT404_1(없거나 남의 주문) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getCheckoutCancellation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                checkoutId: components["parameters"]["CheckoutId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 환불 견적 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCheckoutCancellationQuote"];
+                };
+            };
+            /** @description CHECKOUT404_1(없거나 남의 주문) · CHECKOUT409_1(완료된 주문이 아니다. 이미 취소하는 중이거나 취소됐다) · CHECKOUT409_7(출발일이 됐다) · CHECKOUT503_2(지금 결제사 설정으로 환불할 수 없다) · MERCHANT422_1 · MERCHANT502_1 · MERCHANT504_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelCheckout: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 재확인 토큰. POST /step-up/verify 가 준 값을 그대로 붙인다(43자, 수명 300초, 한 번만 쓸 수 있다). 사용자 · action · targetId · 세션 · 인증에 쓴 패스키에 묶인다. 민감한 요청(DELETE /users/me · POST /payment-methods · DELETE /payment-methods/{paymentMethodId} · POST /checkouts/{checkoutId}/approve)도 같은 헤더를 요구하고 PASSKEY403_1 · PASSKEY403_2 · PASSKEY403_3 · PASSKEY503_1 · PASSKEY503_2 를 낼 수 있다. DELETE /users/me 는 패스키가 0개면 헤더 없이도 검증된 최근 로그인(10분 이내)으로 통과하고, 아니면 PASSKEY403_1 대신 PASSKEY403_6 을 낸다. */
+                "X-Step-Up-Token": components["parameters"]["StepUpToken"];
+            };
+            path: {
+                checkoutId: components["parameters"]["CheckoutId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelCheckoutBody"];
+            };
+        };
+        responses: {
+            /** @description 취소를 시작했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCheckoutProgress"];
+                };
+            };
+            /** @description 견적과 같은 코드 · CHECKOUT409_8(돌려받을 금액이 견적보다 줄었다) · PASSKEY403_1(등록된 패스키가 없다) · PASSKEY403_2 · PASSKEY403_3 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listTrips: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 내 여행 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMyTrips"];
+                };
+            };
+            /** @description 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 여행 상세 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTripDetail"];
+                };
+            };
+            /** @description TRIP404_1(없거나 남의 여행이거나 예약이 끝나지 않은 주문) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listPayments: {
+        parameters: {
+            query?: {
+                /** @description 이 번호보다 앞선 것만. 첫 쪽이면 넣지 않는다 */
+                before?: components["parameters"]["PageBefore"];
+                /** @description 한 쪽에 받을 수 (기본 20) */
+                size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 결제 내역 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePaymentPage"];
+                };
+            };
+            /** @description COMMON400_1(size · before 가 범위를 벗어남) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: {
+                /** @description 이 번호보다 앞선 것만. 첫 쪽이면 넣지 않는다 */
+                before?: components["parameters"]["PageBefore"];
+                /** @description 한 쪽에 받을 수 (기본 20) */
+                size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 알림 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseNotificationPage"];
+                };
+            };
+            /** @description COMMON400_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getUnreadCount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 읽지 않은 알림 수 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseUnreadCount"];
+                };
+            };
+            /** @description 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    readNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadNotifications"];
+            };
+        };
+        responses: {
+            /** @description 남은 읽지 않은 알림 수 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseUnreadCount"];
+                };
+            };
+            /** @description COMMON400_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listTripDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 문서함 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTripDocuments"];
+                };
+            };
+            /** @description TRIP404_1(없거나 남의 여행이거나 예약이 끝나지 않은 주문) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadTripDocuments: {
+        parameters: {
+            query?: {
+                type?: components["schemas"]["DocumentType"];
+            };
+            header?: never;
+            path: {
+                tripId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PDF 파일 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description TRIP404_1 · DOCUMENT409_1(확인 중인 예약) · DOCUMENT409_2(취소하는 중) · DOCUMENT409_3(취소한 여행의 확정서) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    resendTripMail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 다시 보내는 메일의 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTripMail"];
+                };
+            };
+            /** @description TRIP404_1 · DOCUMENT409_1(확인 중인 예약) · DOCUMENT409_2(취소하는 중) · DOCUMENT429_1(24시간에 5번) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listRecentSearches: {
+        parameters: {
+            query?: {
+                /** @description 가져올 건수 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 최근 검색 목록 (최근에 시작한 것이 맨 앞) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseRecentSearchList"];
+                };
+            };
+            /** @description COMMON400_1(limit 이 1–20 을 벗어남) · COMMON401 */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2238,118 +5102,34 @@ export interface operations {
             };
         };
     };
-    createTripRequest: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateTripRequestBody"];
-            };
-        };
-        responses: {
-            /** @description 생성됨 */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CreateTripRequestResponse"];
-                };
-            };
-        };
-    };
-    getPackageOptions: {
+    getPlaceMapInfo: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                requestId: components["parameters"]["RequestId"];
+                searchId: components["parameters"]["SearchId"];
+                versionNo: components["parameters"]["VersionNo"];
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 패키지 후보 목록 (2~3안) */
+            /** @description 값을 하나라도 찾은 장소만 들어 있다 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PackageOption"][];
+                    "application/json": components["schemas"]["ApiResponsePlaceMapInfo"];
                 };
             };
-        };
-    };
-    createCheckout: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateCheckoutBody"];
-            };
-        };
-        responses: {
-            /** @description 생성됨 */
-            201: {
+            /** @description PLACE404_2(추천이 없다) · 401 등 */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreateCheckoutResponse"];
-                };
-            };
-        };
-    };
-    submitMandate: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                checkoutId: components["parameters"]["CheckoutId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SubmitMandateBody"];
-            };
-        };
-        responses: {
-            /** @description 서명 접수됨 */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    getCheckoutStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                checkoutId: components["parameters"]["CheckoutId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 현재 상태 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CheckoutStatusResponse"];
+                    "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
         };

@@ -630,6 +630,31 @@ describe('검색 결과: 더 본 항공권 · 숙소', () => {
     }
   });
 
+  it('모르는 요금 조회처가 와도 받은 이름을 그대로 보여 준다', async () => {
+    const search = searchStarted(60_000);
+    server.use(
+      http.get('*/searches/:searchId/versions/:versionNo/offers', () => {
+        const offers = offersOf(search, Date.now());
+        const [best, ...rest] = offers.flights;
+        const [stay, ...stays] = best!.stays;
+        return HttpResponse.json(
+          ok({
+            ...offers,
+            flights: [
+              { ...best!, source: 'Amadeus', stays: [{ ...stay!, source: 'Hotelbeds' }, ...stays] },
+              ...rest,
+            ],
+          }),
+        );
+      }),
+    );
+    renderSearchApp(PATH);
+    const [first, second] = await rowsReady();
+    expect(within(first!).getByText('Amadeus')).toBeInTheDocument();
+    expect(within(first!).getByText('Hotelbeds')).toBeInTheDocument();
+    expect(within(second!).getByText('Duffel')).toBeInTheDocument();
+  });
+
   it('더 본 목록에 깨진 항목이 섞여 와도 추천 결과는 그대로 보이고, 쓸 수 있는 더 본 항공권 · 숙소만 보인다', async () => {
     const search = searchStarted(60_000, 'moreOffers');
     server.use(

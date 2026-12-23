@@ -66,12 +66,14 @@ interface FieldProps {
   /** 이름표 옆의 보조 글 (선택 · 최대 3개 등) */
   opt?: ReactNode;
   hint?: ReactNode;
+  /** 칸의 값이 잘못됐을 때 도움말 대신 보여 줄 말 */
+  error?: string;
   className?: string;
   children: ReactNode;
 }
 
-/** 이름표 + 칸 + 도움말 */
-export function Field({ label, htmlFor, opt, hint, className, children }: FieldProps) {
+/** 이름표 + 칸 + 도움말(또는 에러) */
+export function Field({ label, htmlFor, opt, hint, error, className, children }: FieldProps) {
   const groupId = htmlFor ? undefined : `g-${label.replace(/[^0-9A-Za-z가-힣]+/g, '')}`;
   return (
     <div
@@ -92,9 +94,9 @@ export function Field({ label, htmlFor, opt, hint, className, children }: FieldP
         {opt && <span className="o">{opt}</span>}
       </div>
       {children}
-      {hint && (
-        <span className="hint" id={htmlFor ? `${htmlFor}-h` : undefined}>
-          {hint}
+      {(error || hint) && (
+        <span className={error ? 'hint bad' : 'hint'} id={htmlFor ? `${htmlFor}-h` : undefined}>
+          {error || hint}
         </span>
       )}
     </div>

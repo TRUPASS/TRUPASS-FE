@@ -41,7 +41,7 @@ function Avatar({ user, name }: { user: SessionUser; name: string }) {
   );
 }
 
-/** 로그인한 사람의 계정 단추와 메뉴(이름 · 이메일 · 패스키 관리 · 로그아웃). 데스크톱은 계정 단추, 모바일은 메뉴 단추로 연다 */
+/** 로그인한 사람의 계정 단추와 메뉴(이름 · 이메일 · 설정 · 탑승객 · 투숙객 · 결제수단 관리 · 패스키 관리 · 로그아웃). 데스크톱은 계정 단추, 모바일은 메뉴 단추로 열고 내 여행 · 결제 내역이 더 있다 */
 function SignedIn({ user }: { user: SessionUser }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -103,6 +103,61 @@ function SignedIn({ user }: { user: SessionUser }) {
           <span className="t-md w6">{name}</span>
           <span className="t-xs c3">{user.email}</span>
         </div>
+        {/* 모바일에는 상단 메뉴가 없어 여기에 둔다 */}
+        <button
+          type="button"
+          className="me-it m-only"
+          onClick={() => {
+            setOpen(false);
+            void navigate(routes.trips);
+          }}
+        >
+          <Icon name="baggage-claim" size={16} className="c2" />내 여행
+        </button>
+        <button
+          type="button"
+          className="me-it m-only"
+          onClick={() => {
+            setOpen(false);
+            void navigate(routes.payments);
+          }}
+        >
+          <Icon name="receipt" size={16} className="c2" />
+          결제 내역
+        </button>
+        <button
+          type="button"
+          className="me-it"
+          onClick={() => {
+            setOpen(false);
+            void navigate(routes.account);
+          }}
+        >
+          <Icon name="settings" size={16} className="c2" />
+          설정
+        </button>
+        <button
+          type="button"
+          className="me-it"
+          onClick={() => {
+            setOpen(false);
+            void navigate(routes.travelers);
+          }}
+        >
+          <Icon name="user--multiple" size={16} className="c2" />
+          탑승객 · 투숙객
+        </button>
+        <button
+          type="button"
+          className="me-it"
+          onClick={() => {
+            setOpen(false);
+            void navigate(routes.paymentMethods);
+          }}
+        >
+          <Icon name="wallet" size={16} className="c2" />
+          결제수단 관리
+        </button>
         <button
           type="button"
           className="me-it"

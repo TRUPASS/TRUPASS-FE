@@ -1,9 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http } from 'msw';
+import { http, HttpResponse } from 'msw';
 import type { ReactNode } from 'react';
 import { mockDb } from '@/mocks/db';
-import { placeRecommendationFor } from '@/mocks/fixtures/places';
+import { placeMapInfoFor, placeRecommendationFor } from '@/mocks/fixtures/places';
 import { combinationOf, type SearchScenario } from '@/mocks/fixtures/search';
 import { session } from '@/shared/auth/session';
 import { prompts } from '@/shared/lib/prompts';
@@ -30,12 +30,22 @@ vi.mock('@vis.gl/react-google-maps', () => ({
   useMapsLibrary: () => maps.lib,
 }));
 
+// 아직 답하지 않은 추천 만들기(POST …/places). 목 서버는 잠시 뒤에 답하면서 추천을 저장한다
+const making = new Set<string>();
+
 beforeEach(() => {
   vi.stubEnv('VITE_GOOGLE_MAPS_API_KEY', 'test-maps-key');
+  making.clear();
+  server.events.on('request:start', ({ request, requestId }) => {
+    if (request.method === 'POST' && request.url.endsWith('/places')) making.add(requestId);
+  });
+  server.events.on('request:end', ({ requestId }) => void making.delete(requestId));
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
+  // 끝나기 전에 다음 테스트로 넘어가면 그 테스트의 저장된 추천이 새 번호로 바뀐다
+  await vi.waitFor(() => expect(making.size).toBe(0), { timeout: 5000 });
   maps.lib = null;
   vi.unstubAllEnvs();
   for (const k of ['flight', 'stay', 'exp'] as const) prompts.put(k, '');
@@ -191,6 +201,37 @@ describe('추천 장소 (API)', () => {
     await userEvent.click(within(panel).getByRole('link', { name: '이 조합으로 결제' }));
     expect(await screen.findByText('결제 권한 화면')).toBeInTheDocument();
     expect(where(router)).toBe('/pay/mandate?searchId=1&versionNo=1');
+  });
+
+  it('새 검색 화면의 최근 검색 줄로 다시 열면, 저장된 추천을 그대로 보이고 장소 검색(POST)을 다시 하지 않는다', async () => {
+    const search = searchDone();
+    saveCurrent(search);
+    const sent = spyRecommends();
+    const gets = spyPlaceGets();
+    // 새 브라우저 세션처럼 적어 둔 문장이 없다. 화면은 API 응답만으로 채운다
+    expect(sessionStorage.getItem('tp.prompts')).toBeNull();
+    const router = renderSearchApp('/search');
+
+    const heading = await screen.findByRole('heading', { name: '최근 검색' });
+    await userEvent.click(await within(heading.parentElement!).findByRole('link'));
+    const table = await screen.findByRole('table', { name: '적은 문장과 검색에 적용한 조건' });
+    expect(
+      within(table).getByText('12월 18일 인천에서 도쿄, 아침 출발. 성인 2명'),
+    ).toBeInTheDocument();
+    expect(where(router)).toBe('/results?searchId=1&versionNo=1');
+
+    const [toPlaces] = await screen.findAllByRole('link', { name: '추천 장소 보기' });
+    await userEvent.click(toPlaces!);
+    expect(
+      await screen.findByRole('heading', { name: '맞춤 추천 장소 9곳' }, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(where(router)).toBe(PATH);
+    expect(within(await summary()).getByText('909,000원')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '수정 요청' })).toBeInTheDocument();
+
+    await new Promise((r) => setTimeout(r, 300));
+    expect(gets.length).toBeGreaterThan(0);
+    expect(sent).toEqual([]);
   });
 
   it('수정 요청을 보내면 적은 문장으로 장소만 다시 찾는다', async () => {
@@ -698,5 +739,159 @@ describe('추천 장소 (시안)', () => {
     expect(screen.getAllByText('© OpenStreetMap contributors').length).toBeGreaterThan(0);
     expect(document.querySelector('.map-ctl')).not.toBeNull();
     expect(sent).toEqual([]);
+  });
+});
+
+describe('평점과 실제 도보 시간 (Google Maps)', () => {
+  const MAP_INFO = '*/searches/:searchId/versions/:versionNo/places/map-info';
+  const NOTICE = '도보 경로는 베타 버전이며 보도나 보행자 길이 빠져 있을 수 있습니다.';
+  /** 평점 · 도보 시간 GET(…/places/map-info)을 센다 */
+  function spyMapInfo() {
+    const got: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (new URL(request.url).pathname.endsWith('/places/map-info')) got.push(request.url);
+    });
+    return got;
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 200));
+  const list = () =>
+    screen.findByRole('heading', { name: '맞춤 추천 장소 9곳' }, { timeout: 3000 });
+  /** 장소 목록의 그 번호 줄 */
+  const row = (no: number) => within(document.getElementById(`place-${no}`)!);
+  function savedPlaces() {
+    const search = searchDone();
+    saveCurrent(search);
+    const saved = mockDb.findPlaces(1, 1)!.recommendation;
+    const place = (no: number) => saved.groups.flatMap((g) => g.places).find((p) => p.no === no)!;
+    const real = (no: number) => placeMapInfoFor(saved).places.find((p) => p.no === no)!;
+    return { search, place, real };
+  }
+
+  it('추천을 띄운 뒤 한 번 불러, 찾은 값은 출처와 함께 적고 못 찾은 값은 어림값으로 둔다', async () => {
+    const got = spyMapInfo();
+    const { place, real } = savedPlaces();
+    renderSearchApp(PATH);
+    await list();
+    const both = `${real(1).walk} (${real(1).distance})`;
+    expect(await row(1).findByText(both)).toBeInTheDocument();
+
+    // 1: 평점과 도보 시간. 어림값은 치우고, 평점은 그 장소의 Google 지도로 간다
+    expect(row(1).queryByText(/도보 약/)).toBeNull();
+    const rating = row(1).getByRole('link', { name: /^평점\s*4\.1/ });
+    expect(rating).toHaveTextContent('4.1 (1,137명)');
+    expect(rating).toHaveAttribute('href', 'https://maps.google.com/?cid=1001');
+    expect(rating).toHaveAttribute('rel', 'noopener noreferrer');
+    const by = row(1).getByText('Google Maps');
+    expect(by).toHaveAttribute('translate', 'no');
+    expect(by.parentElement).toContainElement(rating);
+    // 2: 도보 시간만
+    expect(row(2).getByText(`${real(2).walk} (${real(2).distance})`)).toBeInTheDocument();
+    expect(row(2).queryByRole('link', { name: /평점/ })).toBeNull();
+    // 3: 평점만. 도보 시간은 어림값이고 Google 값과 섞지 않는다
+    const guess = row(3).getByText(`${place(3).walk} (${place(3).distance})`);
+    expect(guess).toHaveTextContent(/^도보 약 \d+분/);
+    expect(row(3).getByText('Google Maps').parentElement).not.toContainElement(guess);
+    // 4: 못 찾은 곳. 출처도 적지 않는다
+    expect(row(4).getByText(`${place(4).walk} (${place(4).distance})`)).toBeInTheDocument();
+    expect(document.querySelector('#place-4 .g-facts')).toBeNull();
+
+    // 도보 시간을 보여 주는 두 패널에 안내를 함께 적는다
+    const panelOf = (name: string) =>
+      within(screen.getByRole('heading', { name }).closest('section')!);
+    expect(panelOf('맞춤 추천 장소 9곳').getByText(NOTICE)).toBeInTheDocument();
+    expect(panelOf('추천 활동 3건').getByText(NOTICE)).toBeInTheDocument();
+    expect(panelOf('추천 활동 3건').getByText(both)).toBeInTheDocument();
+
+    await settle();
+    expect(got).toHaveLength(1);
+  });
+
+  it('수정 요청으로 추천이 바뀌면 새 추천으로 한 번 더 부른다', async () => {
+    const got = spyMapInfo();
+    savedPlaces();
+    renderSearchApp(PATH);
+    await list();
+    await waitFor(() => expect(got).toHaveLength(1));
+    await userEvent.type(screen.getByRole('textbox', { name: '수정 요청' }), '건축물 더');
+    await userEvent.click(screen.getByRole('button', { name: '다시 검색' }));
+    await waitFor(() => expect(mockDb.findPlaces(1, 1)?.recommendation.recommendationNo).toBe(2));
+    await waitFor(() => expect(got).toHaveLength(2));
+    expect(await row(1).findByText('Google Maps')).toBeInTheDocument();
+    await settle();
+    expect(got).toHaveLength(2);
+  });
+
+  it('숙소가 바뀐 뒤의 추천으로는 부르지 않고, 새 추천을 받은 뒤에 부른다', async () => {
+    staleSaved();
+    const got = spyMapInfo();
+    renderSearchApp(PATH);
+    expect(await screen.findByText(STALE_BUSY)).toBeInTheDocument();
+    expect(got).toEqual([]);
+    await list();
+    await waitFor(() => expect(got).toHaveLength(1));
+  });
+
+  it('화면을 다시 열어 추천을 다시 읽지 못하면, 캐시에 남은 추천으로 부르지 않는다', async () => {
+    const got = spyMapInfo();
+    const { place } = savedPlaces();
+    const router = renderSearchApp(PATH);
+    await list();
+    await waitFor(() => expect(got).toHaveLength(1));
+    await router.navigate('/pay/mandate');
+    expect(await screen.findByText('결제 권한 화면')).toBeInTheDocument();
+    let asked = 0;
+    server.use(
+      http.get('*/searches/:searchId/versions/:versionNo/places', () => {
+        asked += 1;
+        return new HttpResponse(null, { status: 500 });
+      }),
+    );
+    await router.navigate(PATH);
+    await list();
+    // 한 번 더 시도하고도 실패할 때까지 본다
+    await waitFor(() => expect(asked).toBe(2), { timeout: 4000 });
+    await settle();
+    expect(got).toHaveLength(1);
+    expect(row(1).getByText(`${place(1).walk} (${place(1).distance})`)).toBeInTheDocument();
+  });
+
+  it('지도 키가 없으면(Google 지도를 그리지 않으면) 부르지 않는다', async () => {
+    vi.stubEnv('VITE_GOOGLE_MAPS_API_KEY', '');
+    const got = spyMapInfo();
+    const { place } = savedPlaces();
+    renderSearchApp(PATH);
+    await list();
+    await settle();
+    expect(got).toEqual([]);
+    expect(row(1).getByText(`${place(1).walk} (${place(1).distance})`)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['실패하면', () => new HttpResponse(null, { status: 500 })],
+    ['연결이 끊기면', () => HttpResponse.error()],
+    ['모양이 다르면', () => HttpResponse.json({ isSuccess: true, result: { places: 1 } })],
+  ])('%s 오류를 알리지 않고 어림값 그대로 둔다', async (_name, respond) => {
+    server.use(http.get(MAP_INFO, respond));
+    const got = spyMapInfo();
+    const { place } = savedPlaces();
+    renderSearchApp(PATH);
+    await list();
+    await waitFor(() => expect(got).toHaveLength(1));
+    await settle();
+    expect(got).toHaveLength(1);
+    expect(row(1).getByText(`${place(1).walk} (${place(1).distance})`)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(NOTICE)).toBeNull();
+  });
+
+  it('다른 계정으로 바뀌면 앞 사람의 평점과 도보 시간을 남기지 않는다', async () => {
+    const { real } = savedPlaces();
+    renderSearchApp(PATH);
+    await list();
+    const text = `${real(1).walk} (${real(1).distance})`;
+    await row(1).findByText(text);
+    signInMockElsewhere({ sub: 'other', email: 'other@example.com', name: '다른 사람' });
+    await waitFor(() => expect(screen.queryByText(text)).toBeNull());
+    expect(screen.queryByText(NOTICE)).toBeNull();
   });
 });

@@ -4,7 +4,9 @@ import {
   afterLogin,
   authEntryQuery,
   loginPathFrom,
+  needsConsentFirst,
   needsLogin,
+  needsProfileFirst,
   safeReturnTo,
   startsSearch,
 } from './next';
@@ -20,6 +22,8 @@ describe('safeReturnTo (로그인한 뒤 돌아갈 경로)', () => {
     ['/results?searchId=12&versionNo=1', '/results?searchId=12&versionNo=1'],
     ['/places?searchId=12&versionNo=2', '/places?searchId=12&versionNo=2'],
     ['/trips', '/trips'],
+    ['/payments', '/payments'],
+    ['/notifications', '/notifications'],
     ['/', '/'],
     // 주소의 # 뒤는 싣지 않는다
     ['/results?searchId=1&versionNo=1#top', '/results?searchId=1&versionNo=1'],
@@ -119,12 +123,44 @@ describe('needsLogin (로그인해야 내용이 나오는 화면)', () => {
     },
   );
 
-  it.each([routes.landing, routes.login, routes.signup, routes.search, routes.trips])(
+  it.each([routes.checkout, routes.paying, routes.complete, routes.trips, '/trips/7'])(
+    '%s 는 늘 그렇다 (진행 중인 결제를 이어서 본다)',
+    (path) => {
+      expect(needsLogin(path, '?checkoutId=7')).toBe(true);
+      expect(needsLogin(path, '')).toBe(true);
+    },
+  );
+
+  it.each(['/TRIPS/7', '/Pay/Processing', '/%74rips/7', '/trips/%'])(
+    '%s 도 라우터가 같은 화면으로 맞추므로 그렇다',
+    (path) => {
+      expect(needsLogin(path, '')).toBe(true);
+    },
+  );
+
+  it.each([routes.landing, routes.login, routes.signup, routes.search])(
     '%s 는 아니다 (로그인 없이 보거나, 스스로 로그인 화면으로 보낸다)',
     (path) => {
       expect(needsLogin(path, '?searchId=1&versionNo=1')).toBe(false);
     },
   );
+});
+
+describe('약관 화면은 동의하기 전에도 열어 둔다', () => {
+  it.each([routes.terms, routes.privacy, routes.paymentTerms, routes.marketingTerms, '/Terms/'])(
+    '%s 에서는 회원 정보 입력으로 보내지 않고 재동의 창도 띄우지 않으며, 로그인도 요구하지 않는다',
+    (path) => {
+      expect(needsProfileFirst(path)).toBe(false);
+      expect(needsConsentFirst(path)).toBe(false);
+      expect(needsLogin(path, '')).toBe(false);
+    },
+  );
+
+  it('다른 회원 화면에서는 재동의 창을 띄운다', () => {
+    expect(needsConsentFirst(routes.search)).toBe(true);
+    expect(needsConsentFirst(routes.landing)).toBe(true);
+    expect(needsConsentFirst(routes.signup)).toBe(false);
+  });
 });
 
 describe('startsSearch (열자마자 검색을 시작하는 경로)', () => {

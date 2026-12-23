@@ -244,6 +244,39 @@ const distanceText = (m: number) =>
 /** 목 사진 주소: 앱에 들어 있는 시안 사진을 절대 주소로 (바깥 사진은 걸지 않는다) */
 const photoUrlOf = (file: string) => new URL(asset(`photos/${file}`), location.origin).href;
 
+/**
+ * 추천 장소의 평점과 실제 도보 시간. 백엔드처럼 둘 중 하나만 있거나 둘 다 없는(목록에서 빠지는) 장소도 섞는다:
+ * 번호를 4로 나눈 나머지가 1이면 둘 다, 2면 도보만, 3이면 평점만, 0이면 없다
+ */
+export function placeMapInfoFor(r: PlaceRecommendation): Schemas['PlaceMapInfo'] {
+  const places = r.groups
+    .flatMap((g) => g.places)
+    .filter((p) => p.no % 4 !== 0)
+    .map((p): Schemas['PlaceMapInfoItem'] => {
+      const rated = p.no % 4 !== 2;
+      const walked = p.no % 4 !== 3;
+      const m = Math.round(p.distanceMeters * 1.4);
+      const walkMinutes = Math.max(1, Math.ceil(m / 70));
+      return {
+        no: p.no,
+        rating: rated ? 4 + (p.no % 10) / 10 : null,
+        ratingCount: rated ? 1000 + p.no * 137 : null,
+        ratingUrl: rated ? `https://maps.google.com/?cid=${1000 + p.no}` : null,
+        walkMinutes: walked ? walkMinutes : null,
+        walk: walked ? `도보 ${walkMinutes}분` : null,
+        distance: walked ? distanceText(m) : null,
+      };
+    });
+  return {
+    recommendationNo: r.recommendationNo,
+    attribution: 'Google Maps',
+    walkNotice: places.some((p) => p.walk)
+      ? '도보 경로는 베타 버전이며 보도나 보행자 길이 빠져 있을 수 있습니다.'
+      : null,
+    places,
+  };
+}
+
 /** 목 추천을 만든다. 숙소 좌표가 없으면 null (PLACE422_2) */
 export function placeRecommendationFor(
   s: MockSearch,
@@ -297,7 +330,7 @@ export function placeRecommendationFor(
         distanceMeters: m,
         distance: distanceText(m),
         walkMinutes,
-        walk: `도보 ${walkMinutes}분`,
+        walk: `도보 약 ${walkMinutes}분`,
         website: p.website,
         mapUrl,
         address: null,

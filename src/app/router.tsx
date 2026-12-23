@@ -1,26 +1,29 @@
 import { createBrowserRouter, type RouteObject } from 'react-router';
 import { RequireSession } from '@/features/auth/RequireSession';
 import { SessionEndGate } from '@/features/auth/SessionEndGate';
-import { ApprovalPage } from '@/pages/ApprovalPage';
-import { ChatPage } from '@/pages/ChatPage';
+import { AccountPage } from '@/pages/AccountPage';
 import { CheckoutPage } from '@/pages/CheckoutPage';
-import { CheckoutStatusPage } from '@/pages/CheckoutStatusPage';
 import { CompletePage } from '@/pages/CompletePage';
 import { LandingPage } from '@/pages/LandingPage';
+import { LegalPage } from '@/pages/LegalPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { MandatePage } from '@/pages/MandatePage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
-import { PackagesPage } from '@/pages/PackagesPage';
+import { NotificationsPage } from '@/pages/NotificationsPage';
 import { PasskeysPage } from '@/pages/PasskeysPage';
 import { PayingPage } from '@/pages/PayingPage';
 import { PaymentFailPage } from '@/pages/PaymentFailPage';
+import { PaymentMethodsPage } from '@/pages/PaymentMethodsPage';
 import { PaymentSuccessPage } from '@/pages/PaymentSuccessPage';
+import { PaymentsPage } from '@/pages/PaymentsPage';
 import { PlacesPage } from '@/pages/PlacesPage';
 import { ResultsPage } from '@/pages/ResultsPage';
 import { SearchingPage } from '@/pages/SearchingPage';
 import { SearchPage } from '@/pages/SearchPage';
 import { SignupPage } from '@/pages/SignupPage';
 import { StyleGuidePage } from '@/pages/StyleGuidePage';
+import { TravelersPage } from '@/pages/TravelersPage';
+import { TripPage } from '@/pages/TripPage';
 import { TripsPage } from '@/pages/TripsPage';
 import { DesignLayout } from './layout/DesignLayout';
 import { forgetScrollOnFreshVisit } from './layout/scrollMemory';
@@ -35,7 +38,7 @@ const gated = (children: RouteObject[]): RouteObject[] => [
 ];
 
 export const router = createBrowserRouter([
-  // 디자인된 화면: 랜딩부터 결제 완료 · 내 여행까지. 지금은 예시 데이터(shared/sample)로 채워져 있다.
+  // 디자인된 화면: 랜딩부터 결제 완료 · 내 여행까지. 로그인 없이 화면만 볼 때(off)는 예시 데이터(shared/sample)로 채운다.
   {
     element: <DesignLayout />,
     children: gated([
@@ -46,11 +49,86 @@ export const router = createBrowserRouter([
       { path: routes.searching, element: <SearchingPage /> },
       { path: routes.results, element: <ResultsPage /> },
       { path: routes.places, element: <PlacesPage /> },
-      { path: routes.mandate, element: <MandatePage /> },
-      { path: routes.checkout, element: <CheckoutPage /> },
-      { path: routes.paying, element: <PayingPage /> },
-      { path: routes.complete, element: <CompletePage /> },
-      { path: routes.trips, element: <TripsPage /> },
+      {
+        path: routes.mandate,
+        element: (
+          <RequireSession>
+            <MandatePage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.checkout,
+        element: (
+          <RequireSession>
+            <CheckoutPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.paying,
+        element: (
+          <RequireSession>
+            <PayingPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.complete,
+        element: (
+          <RequireSession>
+            <CompletePage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.trips,
+        element: (
+          <RequireSession>
+            <TripsPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.trip,
+        element: (
+          <RequireSession>
+            <TripPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.payments,
+        element: (
+          <RequireSession>
+            <PaymentsPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.notifications,
+        element: (
+          <RequireSession>
+            <NotificationsPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.account,
+        element: (
+          <RequireSession>
+            <AccountPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.paymentMethods,
+        element: (
+          <RequireSession>
+            <PaymentMethodsPage />
+          </RequireSession>
+        ),
+      },
       {
         path: routes.passkeys,
         element: (
@@ -59,17 +137,25 @@ export const router = createBrowserRouter([
           </RequireSession>
         ),
       },
+      {
+        path: routes.travelers,
+        element: (
+          <RequireSession>
+            <TravelersPage />
+          </RequireSession>
+        ),
+      },
+      { path: routes.terms, element: <LegalPage name="service" /> },
+      { path: routes.privacy, element: <LegalPage name="privacy" /> },
+      { path: routes.paymentTerms, element: <LegalPage name="payment" /> },
+      { path: routes.marketingTerms, element: <LegalPage name="marketing" /> },
       { path: routes.styleguide, element: <StyleGuidePage /> },
     ]),
   },
-  // API 연동 뼈대: Mock API 로 요청 → 패키지 → 승인 → 진행 상태가 이어진다. 위 화면에 API 를 붙이면서 하나씩 합친다.
+  // 디자인 틀 밖의 화면: 토스 결제창이 돌아오는 주소와 없는 주소
   {
     element: <RootLayout />,
     children: gated([
-      { path: routes.chat, element: <ChatPage /> },
-      { path: routes.packages, element: <PackagesPage /> },
-      { path: routes.approval, element: <ApprovalPage /> },
-      { path: routes.checkoutStatus, element: <CheckoutStatusPage /> },
       { path: routes.paymentSuccess, element: <PaymentSuccessPage /> },
       { path: routes.paymentFail, element: <PaymentFailPage /> },
       { path: '*', element: <NotFoundPage /> },

@@ -1,10 +1,7 @@
 /**
- * 패스키(WebAuthn) 래퍼 — 스텁.
- *
- * TODO: 백엔드 WebAuthn 라이브러리와 AP2 Mandate 서명 옵션 형식이 확정되면 구현한다.
- *  1. 백엔드에서 서명 옵션(challenge 등)을 받는다.
- *  2. `startAuthentication`(@simplewebauthn/browser)으로 사용자 서명을 받는다.
- *  3. 결과를 `POST /api/checkouts/{checkoutId}/mandate` 로 제출한다.
+ * 패스키(WebAuthn) 창을 띄우는 래퍼(@simplewebauthn/browser).
+ * 서버가 준 옵션을 고치지 않고 넘기고, 인증기가 돌려준 값을 그대로 서버로 보낸다:
+ * 패스키 등록(POST /passkeys/registration/verify), 재확인(POST /step-up/verify), 결제 권한 서명(POST /mandates).
  */
 import {
   browserSupportsWebAuthn,
@@ -18,10 +15,6 @@ import {
 
 export function isPasskeySupported(): boolean {
   return browserSupportsWebAuthn();
-}
-
-export async function signMandateWithPasskey(checkoutId: string): Promise<never> {
-  throw new Error(`signMandateWithPasskey(${checkoutId}): 아직 구현되지 않았습니다 (TODO)`);
 }
 
 // ── 패스키 등록 · 재확인 ─────────────────────────────────────────────────

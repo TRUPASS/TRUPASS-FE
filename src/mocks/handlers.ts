@@ -1,6 +1,8 @@
 import { delay, http, HttpResponse, type JsonBodyType } from 'msw';
 import type { Schemas } from '@/shared/api/client';
 import { MOCK_SCENARIO_PARAM } from '@/shared/api/client';
+import { env } from '@/shared/lib/env';
+import { seoulDate } from '@/shared/lib/seoulDate';
 import { mockDb, type MockUser } from './db';
 import {
   ACCESS_TTL_S,
@@ -12,12 +14,54 @@ import {
   failure,
   ok,
 } from './fixtures/auth';
-import { buildCheckoutSnapshot, parseMockScenario, type MockScenario } from './fixtures/checkout';
-import { packageOptionsFixture } from './fixtures/packages';
+import {
+  cancellationQuoteOf,
+  CHECKOUT_ERRORS,
+  checkoutBodyErrors,
+  checkoutBodyUnreadable,
+  checkoutProgressOf,
+  checkoutRunning,
+  draftView,
+  mandateRefusal,
+  parseCancelScenario,
+  parseCheckoutScenario,
+  passportExpiresBefore,
+  quoteOf,
+  usedThisMonth,
+  type CheckoutErrorCode,
+} from './fixtures/checkout';
+import {
+  challengeOf,
+  documentOf,
+  MANDATE_ERRORS,
+  mandateView,
+  newSigningRequestId,
+  registerMandateBodyErrors,
+  signedPayloadOf,
+  SIGNING_TTL_S,
+  signingBodyErrors,
+  signingBodyReadable,
+  validityOf,
+  type MandateErrorCode,
+} from './fixtures/mandate';
+import {
+  canResend,
+  DOCUMENT_ERRORS,
+  documentsIn,
+  documentsOf,
+  fileNameOf,
+  isDocumentType,
+  mailOf,
+  pdfOf,
+} from './fixtures/documents';
 import { selectionError, type MockSelection } from './fixtures/offers';
 import {
   CHALLENGE_TTL_S,
   PASSKEY_LIMIT,
+  RESET_CLOSED,
+  RESET_WAIT_MS,
+  RESET_WINDOW_MS,
+  RESETS_PER_DAY,
   STEP_UP_ACTIONS,
   STEP_UP_TOKEN,
   STEP_UP_TTL_S,
@@ -32,12 +76,35 @@ import {
   registrationOptions,
   type PasskeyErrorCode,
 } from './fixtures/passkey';
-import { PLACE_SCENARIO_ERRORS, placeRecommendationFor } from './fixtures/places';
+import {
+  cardOf,
+  customerKeyOf,
+  PAYMENT_ERRORS,
+  paymentMethodView,
+  pgFailureOf,
+  registerBodyErrors,
+  type PaymentErrorCode,
+} from './fixtures/payment';
+import { PLACE_SCENARIO_ERRORS, placeMapInfoFor, placeRecommendationFor } from './fixtures/places';
+import { TERMS, agreementView, isProfileErrors, readProfile } from './fixtures/profile';
+import {
+  TRAVELER_ERRORS,
+  TRAVELER_LIMIT,
+  rangeError,
+  readPassport,
+  readProfile as readTraveler,
+  travelerView,
+  type TravelerErrorCode,
+} from './fixtures/travelers';
+import { newNotices, notificationView, type MockNotification } from './fixtures/notifications';
+import { paymentsOf } from './fixtures/payments';
+import { departed, myTripsOf, tripDetailOf, tripOf, tripSummaryOf } from './fixtures/trips';
 import {
   combinationOf,
   offersOf,
   parseSearchScenario,
   progressOf,
+  recentSearchesOf,
   searchPhase,
   searchRunning,
   versionOf,
@@ -46,12 +113,11 @@ import {
   type SearchScenario,
 } from './fixtures/search';
 
-// baseUrl(호스트)에 상관없이 매칭되도록 `*` 를 앞에 둔다.
-const api = (path: string) => `*${path}`;
-
-function scenarioFrom(request: Request): MockScenario | undefined {
-  return parseMockScenario(new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM));
-}
+// API 주소로 나가는 요청만 매칭한다. `*/payment-methods` 처럼 호스트를 가리지 않으면 이름이 같은 화면 주소
+// (/account/payment-methods · /account/passkeys)를 새로고침할 때 화면 대신 Mock 응답이 나온다.
+// 실제 요청은 주소 끝의 `/` 를 떼고 나가므로 여기서도 뗀다.
+const apiBase = env.apiBaseUrl.replace(/\/+$/, '');
+const api = (path: string) => `${apiBase}${path}`;
 
 // Mock 토큰은 사용자와 만료 시각을 그대로 담는다 (서버 쪽 저장 없이 검사할 수 있게).
 // refresh token 에는 세션이 끝나는 시각도 담는다: 토큰을 바꿔도 세션 끝은 미뤄지지 않는다
@@ -94,11 +160,20 @@ function readToken(token: string, kind: 'access' | 'refresh'): number | null {
   return Number.isInteger(id) ? id : null;
 }
 
+/** 내 정보 (백엔드 UserResDTO.Me). 회원 정보 입력 전이면 닉네임 · 출생 연도가 null 이고 profileCompleted 가 false 다 */
 function me(user: MockUser) {
+  const profile = user.profile;
   return {
     userId: user.userId,
     email: user.email,
     name: user.name,
+    pictureUrl: null,
+    nickname: profile?.nickname ?? null,
+    birthYear: profile?.birthYear ?? null,
+    gender: profile?.gender ?? null,
+    interests: [...(profile?.interests ?? [])].sort(),
+    agreements: agreementView(profile),
+    profileCompleted: profile !== undefined,
     createdAt: user.createdAt,
   };
 }
@@ -115,7 +190,11 @@ function signedInUser(request: Request): MockUser | Response {
   if (userId === null) {
     return json(failure('COMMON401_1', 'access token이 올바르지 않거나 만료됐습니다.'), 401);
   }
-  return mockDb.findUser(userId) ?? json(failure('USER404_1', '사용자를 찾을 수 없습니다.'), 404);
+  const user = mockDb.findUser(userId);
+  if (!user) return json(failure('USER404_1', '사용자를 찾을 수 없습니다.'), 404);
+  // 탈퇴한 회원의 access token 은 만료까지 남지만 백엔드처럼 USER401_1 로 거절한다
+  if (user.withdrawnAt) return json(failure('USER401_1', '탈퇴한 계정입니다.'), 401);
+  return user;
 }
 
 /** 패스키 · 재확인 에러 응답 (백엔드 PasskeyErrorCode 와 같은 상태 · 문구) */
@@ -124,8 +203,92 @@ function passkeyFailure(code: PasskeyErrorCode): Response {
   return json(failure(code, message), status);
 }
 
+/** 여행자 에러 응답 (백엔드 TravelerErrorCode 와 같은 상태 · 문구) */
+function travelerFailure(code: TravelerErrorCode): Response {
+  const { status, message } = TRAVELER_ERRORS[code];
+  return json(failure(code, message), status);
+}
+
+/** 주소의 여행자. 없거나 내 여행자가 아니면 TRAVELER404_1 */
+function ownTraveler(user: MockUser, travelerId: unknown) {
+  const found = mockDb.findTraveler(Number(travelerId));
+  return found && found.userId === user.userId ? found : travelerFailure('TRAVELER404_1');
+}
+
+/** 결제수단 에러 응답 (백엔드 PaymentErrorCode 와 같은 상태 · 문구) */
+function paymentFailure(code: PaymentErrorCode): Response {
+  const { status, message } = PAYMENT_ERRORS[code];
+  return json(failure(code, message), status);
+}
+
+/** 결제 권한 에러 응답 (백엔드 MandateErrorCode 와 같은 상태 · 문구) */
+function mandateFailure(code: MandateErrorCode): Response {
+  const { status, message } = MANDATE_ERRORS[code];
+  return json(failure(code, message), status);
+}
+
+/** 주문 · 판매자 에러 응답 (백엔드 CheckoutErrorCode · MerchantErrorCode 와 같은 상태 · 문구) */
+function checkoutFailure(code: CheckoutErrorCode): Response {
+  const [status, message] = CHECKOUT_ERRORS[code];
+  return json(failure(code, message), status);
+}
+
+/** 주소의 주문. 없거나 내 주문이 아니면 CHECKOUT404_1 */
+function ownCheckout(user: MockUser, checkoutId: unknown) {
+  const found = mockDb.findCheckout(Number(checkoutId));
+  return found && found.userId === user.userId ? found : checkoutFailure('CHECKOUT404_1');
+}
+
 const INVALID_INPUT = (errors?: Record<string, string>) =>
   json(failure('COMMON400_1', '입력값이 올바르지 않습니다.', errors), 400);
+
+/** 패스키 초기화의 상태 (백엔드 PasskeyResetService.view) */
+function resetView(request: Request, { userId }: MockUser): Schemas['PasskeyReset'] {
+  const now = Date.now();
+  const open = mockDb.openPasskeyReset(userId, now);
+  const at = (ms: number | undefined) => (ms === undefined ? null : new Date(ms).toISOString());
+  return {
+    available: new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM) !== RESET_CLOSED,
+    status: !open ? 'NONE' : open.availableAt <= now ? 'READY' : 'WAITING',
+    requestedAt: at(open?.requestedAt),
+    availableAt: at(open?.availableAt),
+    expiresAt: at(open?.expiresAt),
+  };
+}
+
+/** 초기화를 요청했거나 끝냈다는 알림을 적는다 */
+const noteReset = ({ userId }: MockUser, type: Schemas['NotificationType'], now: number) =>
+  mockDb.addNotification({
+    userId,
+    type,
+    subject: '패스키 초기화',
+    checkoutId: null,
+    createdAt: now,
+    key: `${type}.${now}`,
+  });
+
+/** 최근 순 목록의 한 쪽: size 건(기본 20, 1–50)과 다음 쪽을 읽을 때 넣는 값 */
+function pageOf<T>(request: Request, list: T[], idOf: (item: T) => number) {
+  const query = new URL(request.url).searchParams;
+  const read = (name: string, otherwise: number, max: number) => {
+    const value = Number(query.get(name) ?? otherwise);
+    return Number.isInteger(value) && value >= 1 && value <= max ? value : null;
+  };
+  const before = read('before', Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+  const size = read('size', 20, 50);
+  if (before === null || size === null) return INVALID_INPUT();
+  const found = list.filter((item) => idOf(item) < before);
+  const items = found.slice(0, size);
+  return { items, nextBefore: found.length > size ? idOf(items.at(-1)!) : null };
+}
+
+/** 이 사람의 알림을 최근 순으로. 그사이 정해진 주문의 결과를 먼저 적는다 */
+function noticesOf({ userId }: MockUser): MockNotification[] {
+  const known = mockDb.notificationsOf(userId);
+  newNotices(mockDb.checkoutsOf(userId), known, Date.now()).forEach(mockDb.addNotification);
+  return mockDb.notificationsOf(userId);
+}
+const unreadIn = (list: MockNotification[]) => list.filter((n) => !n.read).length;
 
 /** 요청 본문의 credential (인증기 응답). 객체가 아니면 null */
 async function credentialFrom(request: Request): Promise<Record<string, unknown> | null> {
@@ -219,6 +382,37 @@ const PLACE_REQUEST_MAX = 300;
 /** 장소 추천을 새로 만드는 데 걸리는 시간. 실제로는 10~30초, 목은 화면에서 기다리는 모습이 보일 만큼만 */
 const PLACES_MS = import.meta.env.MODE === 'test' ? 200 : 2500;
 
+/** 여행 문서 에러 응답 (백엔드 DocumentErrorCode 와 같은 상태 · 문구) */
+function documentFailure(code: keyof typeof DOCUMENT_ERRORS): Response {
+  const [status, message] = DOCUMENT_ERRORS[code];
+  return json(failure(code, message), status);
+}
+
+/** 지금 취소할 수 있는 내 주문과 환불 견적. 취소할 수 없으면 그 까닭 */
+function cancellationOf(request: Request, user: MockUser, checkoutId: unknown) {
+  const order = ownCheckout(user, checkoutId);
+  if (order instanceof Response) return order;
+  const now = Date.now();
+  if (checkoutProgressOf(order, now).status !== 'COMPLETED')
+    return checkoutFailure('CHECKOUT409_1');
+  if (departed(order, now)) return checkoutFailure('CHECKOUT409_7');
+  const scenario =
+    parseCancelScenario(new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM)) ??
+    order.cancelScenario;
+  if (scenario === 'cancelRefundOff') return checkoutFailure('CHECKOUT503_2');
+  return { order, scenario, quote: cancellationQuoteOf(order, scenario) };
+}
+
+/** 주소의 여행(예약이 끝난 내 주문). 없거나 남의 여행이면 TRIP404_1 */
+function ownTrip(request: Request, tripId: unknown) {
+  const user = signedInUser(request);
+  if (user instanceof Response) return user;
+  const order = mockDb.findCheckout(Number(tripId));
+  const trip = order?.userId === user.userId ? tripSummaryOf(order, Date.now()) : null;
+  if (!order || !trip) return json(failure('TRIP404_1', '여행을 찾을 수 없습니다.'), 404);
+  return { order, trip };
+}
+
 /** 이 검색의 장소 시나리오. 주소의 mockScenario 가 먼저, 없으면 검색을 시작할 때의 시나리오 */
 function placeScenarioOf(request: Request, search: MockSearch) {
   const scenario =
@@ -228,6 +422,9 @@ function placeScenarioOf(request: Request, search: MockSearch) {
     ? (scenario as keyof typeof PLACE_SCENARIO_ERRORS)
     : undefined;
 }
+
+/** 최근 검색을 한 번에 가져올 건수 (백엔드 SearchController.recent 와 같은 범위) */
+const RECENT_LIMIT = { default: 5, min: 1, max: 20 };
 
 const NO_COMBINATION = json.bind(
   null,
@@ -241,10 +438,7 @@ const COMBINATION_ERRORS = {
   COMBINATION400_3: '고를 수 없는 추가 선택입니다.',
 } as const;
 
-export function createHandlers({
-  forceScenario,
-  searchScenario,
-}: { forceScenario?: MockScenario; searchScenario?: SearchScenario } = {}) {
+export function createHandlers({ searchScenario }: { searchScenario?: SearchScenario } = {}) {
   return [
     // ── 로그인 (백엔드 AuthController 와 같은 규칙) ──
     http.post(api('/auth/google'), async ({ request }) => {
@@ -270,8 +464,8 @@ export function createHandlers({
       const token = body?.refreshToken ?? '';
       const read = readRefreshToken(token);
       const user = read ? mockDb.findUser(read.userId) : undefined;
-      // 모르는 토큰이거나 이미 쓴(폐기된) 토큰. 백엔드처럼 만료보다 먼저 본다
-      if (!read || !user || mockDb.refreshTokenUsed(token)) {
+      // 모르는 토큰이거나 이미 쓴(폐기된) 토큰. 탈퇴하면 그 회원의 토큰은 모두 폐기된다. 백엔드처럼 만료보다 먼저 본다
+      if (!read || !user || user.withdrawnAt || mockDb.refreshTokenUsed(token)) {
         return json(failure('AUTH401_3', 'refresh token이 올바르지 않습니다.'), 401);
       }
       // 세션 만료: 오래 쓰지 않아 토큰이 만료됐거나, 세션 절대 만료가 지났거나 곧 지난다.
@@ -293,6 +487,125 @@ export function createHandlers({
     http.get(api('/users/me'), ({ request }) => {
       const user = signedInUser(request);
       return user instanceof Response ? user : json(ok(me(user)));
+    }),
+
+    // 회원 정보 입력 · 수정 (백엔드 UserController.updateProfile 과 같은 검사 · 문구)
+    http.put(api('/users/me/profile'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const read = readProfile(await request.json().catch(() => null));
+      if (isProfileErrors(read)) return INVALID_INPUT(read);
+      if (read.birthYear > Number(seoulDate(Date.now()).slice(0, 4))) {
+        return json(failure('USER400_1', '출생 연도가 올바르지 않습니다.'), 400);
+      }
+      await delay();
+      // 기다리는 사이 탈퇴했으면 지운 개인정보를 다시 저장하지 않는다 (백엔드는 회원 행을 잠가 탈퇴와 한 줄로 세운다)
+      if (mockDb.findUser(user.userId)?.withdrawnAt) {
+        return json(failure('USER401_1', '탈퇴한 계정입니다.'), 401);
+      }
+      const saved = mockDb.updateProfile(user.userId, read);
+      return saved
+        ? json(ok(me(saved)))
+        : json(failure('USER404_1', '사용자를 찾을 수 없습니다.'), 404);
+    }),
+
+    // 회원 탈퇴 (백엔드 UserController.withdraw). 패스키가 있으면 재확인 토큰(USER_WITHDRAW)이 있어야 한다.
+    // 패스키가 없으면 헤더 없이 통과한다(첫 패스키 등록처럼 "최근 로그인" 관문은 늘 통과. PASSKEY403_6 은 테스트에서 덮어써서 낸다)
+    http.delete(api('/users/me'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      if (mockDb.passkeysOf(user.userId).length > 0 || request.headers.get('X-Step-Up-Token')) {
+        const denied = consumeStepUp(request, user, 'USER_WITHDRAW');
+        if (denied) return denied;
+      }
+      mockDb.withdrawUser(user.userId);
+      return json(ok());
+    }),
+
+    http.get(api('/terms'), ({ request }) => {
+      const user = signedInUser(request);
+      return user instanceof Response ? user : json(ok(TERMS));
+    }),
+
+    // ── 여행자(탑승객 · 투숙객). 백엔드 TravelerController 와 같은 검사 순서 · 코드 · 문구 ──
+    http.get(api('/travelers'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      return json(
+        ok({
+          maxCount: TRAVELER_LIMIT,
+          travelers: mockDb.travelersOf(user.userId).map(travelerView),
+        }),
+      );
+    }),
+
+    http.post(api('/travelers'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+      const profile = readTraveler(body);
+      const passport = body?.passport == null ? null : readPassport(body.passport, 'passport.');
+      const errors = {
+        ...('errors' in profile ? profile.errors : {}),
+        ...(passport && 'errors' in passport ? passport.errors : {}),
+      };
+      if (Object.keys(errors).length > 0 || !('ok' in profile)) return INVALID_INPUT(errors);
+      const pp = passport && 'ok' in passport ? passport.ok : null;
+      const range = rangeError(profile.ok.birthDate, pp?.expiresOn ?? null);
+      if (range) return travelerFailure(range);
+      const mine = mockDb.travelersOf(user.userId);
+      // 백엔드처럼 인원 한도를 본인 중복보다 먼저 본다
+      if (mine.length >= TRAVELER_LIMIT) return travelerFailure('TRAVELER409_2');
+      if (profile.ok.self && mine.some((t) => t.self)) return travelerFailure('TRAVELER409_1');
+      const added = mockDb.addTraveler({ userId: user.userId, ...profile.ok, passport: pp });
+      return json(created(travelerView(added)), 201);
+    }),
+
+    http.put(api('/travelers/:travelerId'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const found = ownTraveler(user, params.travelerId);
+      if (found instanceof Response) return found;
+      const profile = readTraveler(await request.json().catch(() => null));
+      if ('errors' in profile) return INVALID_INPUT(profile.errors);
+      const range = rangeError(profile.ok.birthDate, null);
+      if (range) return travelerFailure(range);
+      const otherSelf = mockDb
+        .travelersOf(user.userId)
+        .some((t) => t.self && t.travelerId !== found.travelerId);
+      if (profile.ok.self && otherSelf) return travelerFailure('TRAVELER409_1');
+      return json(ok(travelerView(mockDb.updateTraveler(found.travelerId, profile.ok)!)));
+    }),
+
+    http.put(api('/travelers/:travelerId/passport'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const found = ownTraveler(user, params.travelerId);
+      if (found instanceof Response) return found;
+      const passport = readPassport(await request.json().catch(() => null));
+      if ('errors' in passport) return INVALID_INPUT(passport.errors);
+      const range = rangeError(null, passport.ok.expiresOn);
+      if (range) return travelerFailure(range);
+      return json(
+        ok(travelerView(mockDb.updateTraveler(found.travelerId, { passport: passport.ok })!)),
+      );
+    }),
+
+    http.delete(api('/travelers/:travelerId/passport'), ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const found = ownTraveler(user, params.travelerId);
+      if (found instanceof Response) return found;
+      return json(ok(travelerView(mockDb.updateTraveler(found.travelerId, { passport: null })!)));
+    }),
+
+    http.delete(api('/travelers/:travelerId'), ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const found = ownTraveler(user, params.travelerId);
+      if (found instanceof Response) return found;
+      mockDb.deleteTraveler(found.travelerId);
+      return json(ok());
     }),
 
     // ── 패스키 · 재확인(step-up). 코드 · 상태 · 응답 모양은 백엔드 계약과 같다 ──
@@ -352,6 +665,64 @@ export function createHandlers({
         backedUp: read.backedUp,
       });
       return json(created(passkeyView(added)), 201);
+    }),
+
+    // 패스키 초기화 (백엔드 PasskeyResetService). "최근 로그인" 관문(PASSKEY403_7)과 메일 실패(PASSKEY503_4)는 테스트에서 덮어써서 낸다
+    http.get(api('/passkeys/reset'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      return json(ok(resetView(request, user)));
+    }),
+
+    http.post(api('/passkeys/reset'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      if (!resetView(request, user).available) return passkeyFailure('PASSKEY503_3');
+      if (mockDb.passkeysOf(user.userId).length === 0) return passkeyFailure('PASSKEY403_1');
+      const now = Date.now();
+      if (!mockDb.openPasskeyReset(user.userId, now)) {
+        const today = mockDb
+          .passkeyResetsOf(user.userId)
+          .filter((r) => r.requestedAt > now - 86_400_000);
+        if (today.length >= RESETS_PER_DAY) return passkeyFailure('PASSKEY429_1');
+        const availableAt = now + RESET_WAIT_MS;
+        mockDb.addPasskeyReset({
+          userId: user.userId,
+          requestedAt: now,
+          availableAt,
+          expiresAt: availableAt + RESET_WINDOW_MS,
+        });
+        noteReset(user, 'PASSKEY_RESET_REQUESTED', now);
+      }
+      return json(ok(resetView(request, user)));
+    }),
+
+    http.delete(api('/passkeys/reset'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      mockDb.closePasskeyReset(user.userId);
+      return json(ok(resetView(request, user)));
+    }),
+
+    http.post(api('/passkeys/reset/complete'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      const now = Date.now();
+      const { userId } = user;
+      const reset = mockDb.openPasskeyReset(userId, now);
+      if (!reset) return passkeyFailure('PASSKEY404_2');
+      if (reset.availableAt > now) return passkeyFailure('PASSKEY409_3');
+      const mandate = mockDb.activeMandateOf(userId, now);
+      if (mandate) mockDb.revokeMandate(userId, mandate.mandateId, now);
+      for (const m of mockDb.paymentMethodsOf(userId))
+        mockDb.deletePaymentMethod(m.paymentMethodId);
+      for (const p of mockDb.passkeysOf(userId)) mockDb.deletePasskey(p.passkeyId);
+      mockDb.closePasskeyReset(userId);
+      noteReset(user, 'PASSKEY_RESET_COMPLETED', now);
+      return json(ok());
     }),
 
     http.delete(api('/passkeys/:passkeyId'), ({ request, params }) => {
@@ -439,6 +810,438 @@ export function createHandlers({
       return json(ok({ stepUpToken, expiresIn: STEP_UP_TTL_S }));
     }),
 
+    // ── 결제수단. 카드는 등록 API 로만 생기므로 처음에는 빈 목록이다 ──
+    http.get(api('/payment-methods'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      return json(
+        ok({
+          customerKey: customerKeyOf(user.userId),
+          paymentMethods: mockDb.paymentMethodsOf(user.userId).map((card) => ({
+            ...paymentMethodView(card),
+            linkedToMandate: mockDb.cardLinked(card, Date.now()),
+          })),
+        }),
+      );
+    }),
+
+    // 등록. 백엔드처럼 본문 → 재확인 → 고객 키 → PG 순서로 검사한다 (본문이 틀리면 재확인 토큰을 쓰지 않는다)
+    http.post(api('/payment-methods'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const body: unknown = await request.json().catch(() => null);
+      const errors = registerBodyErrors(body);
+      if (errors) return INVALID_INPUT(errors);
+      const denied = consumeStepUp(request, user, 'PAYMENT_METHOD_REGISTER');
+      if (denied) return denied;
+      const { authKey, customerKey } = body as Schemas['RegisterPaymentMethodBody'];
+      if (customerKey !== customerKeyOf(user.userId)) return paymentFailure('PAYMENT400_1');
+      await delay();
+      const rejected = pgFailureOf(authKey);
+      if (rejected) return paymentFailure(rejected);
+      if (mockDb.authKeyUsed(authKey)) return paymentFailure('PAYMENT422_3');
+      const added = mockDb.addPaymentMethod({ userId: user.userId, authKey, ...cardOf(authKey) });
+      return json(created(paymentMethodView(added)), 201);
+    }),
+
+    // 삭제. 백엔드처럼 재확인 → 내 카드인지 → 결제 권한 연결 순서로 검사한다
+    http.delete(api('/payment-methods/:paymentMethodId'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const targetId = String(params.paymentMethodId);
+      const denied = consumeStepUp(request, user, 'PAYMENT_METHOD_DELETE', targetId);
+      if (denied) return denied;
+      await delay();
+      const target = mockDb
+        .paymentMethodsOf(user.userId)
+        .find((m) => m.paymentMethodId === Number(targetId));
+      if (!target) return paymentFailure('PAYMENT404_2');
+      if (mockDb.cardLinked(target, Date.now())) return paymentFailure('PAYMENT409_1');
+      mockDb.deletePaymentMethod(target.paymentMethodId);
+      return json(ok());
+    }),
+
+    // 결제 권한 서명 준비. 백엔드처럼 본문 → 내 카드인지 → 유효기간 → 패스키 순서로 검사한다
+    http.post(api('/mandates/signing-options'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const raw: unknown = await request.json().catch(() => null);
+      if (!signingBodyReadable(raw)) return json(failure('COMMON400', '잘못된 요청입니다.'), 400);
+      const errors = signingBodyErrors(raw);
+      if (errors) return INVALID_INPUT(errors);
+      const body = raw as Schemas['MandateSigningBody'];
+      const card = mockDb
+        .paymentMethodsOf(user.userId)
+        .find((m) => m.paymentMethodId === body.paymentMethodId);
+      if (!card) return paymentFailure('PAYMENT404_2');
+      const now = Date.now();
+      const validity = validityOf(body, now);
+      if (!validity) return mandateFailure('MANDATE400_1');
+      const mine = mockDb.passkeysOf(user.userId);
+      if (mine.length === 0) return passkeyFailure('PASSKEY403_1');
+
+      const signingRequestId = newSigningRequestId();
+      const { paymentMethodId } = card;
+      const document = documentOf(user, card, body, validity);
+      const signedPayload = signedPayloadOf(
+        {
+          signingRequestId,
+          userId: user.userId,
+          paymentMethodId,
+          issuedAt: new Date(now).toISOString(),
+        },
+        document,
+      );
+      const challenge = await challengeOf(signedPayload);
+      const expiresAt = now + SIGNING_TTL_S * 1000;
+      mockDb.saveSigningRequest(user.userId, {
+        signingRequestId,
+        paymentMethodId,
+        termType: body.termType,
+        document,
+        signedPayload,
+        challenge,
+        expiresAt,
+      });
+      return json(
+        ok({
+          signingRequestId,
+          document,
+          signedPayload,
+          publicKey: assertionOptions(challenge, mine),
+          expiresAt: new Date(expiresAt).toISOString(),
+        }),
+      );
+    }),
+
+    // 내 결제 권한. 유효한 권한이 없으면(미등록 · 만료 · 폐기) registered 가 false 다
+    http.get(api('/mandates/me'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const now = Date.now();
+      const mandate = mockDb.activeMandateOf(user.userId, now);
+      return json(
+        ok(
+          mandate
+            ? { registered: true, mandate: mandateView(mandate, now) }
+            : { registered: false, mandate: null },
+        ),
+      );
+    }),
+
+    // 결제 권한 폐기. 권한을 줄이는 동작이라 패스키 재확인은 받지 않는다
+    http.delete(api('/mandates/:mandateId'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      const revoked = mockDb.revokeMandate(user.userId, Number(params.mandateId), Date.now());
+      if (revoked === 'NOT_FOUND') return mandateFailure('MANDATE404_1');
+      if (revoked === 'CLOSED') return mandateFailure('MANDATE409_1');
+      const { mandateId, status, revokedAt } = revoked;
+      return json(ok({ mandateId, status, revokedAt }));
+    }),
+
+    // 권한 증명서. 폐기 · 만료된 권한도 준다. 없거나 남의 권한이면 MANDATE404_1 (/mandates/me 뒤에 둔다)
+    http.get(api('/mandates/:mandateId'), ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const mandateId = Number(params.mandateId);
+      const mandate = mockDb.mandatesOf(user.userId).find((m) => m.mandateId === mandateId);
+      if (!mandate) return mandateFailure('MANDATE404_1');
+      return json(
+        ok({
+          ...mandateView(mandate, Date.now()),
+          // 패스키에 기기 이름을 저장하지 않아 백엔드도 지금은 항상 null 이다
+          passkeyDeviceName: null,
+          signedPayload: mandate.signedPayload,
+        }),
+      );
+    }),
+
+    // 결제 권한 등록. 백엔드처럼 본문 → credential 모양 → 서명 요청 → 유효기간 → 서명 → 카드 순서로 검사한다.
+    // 서명 요청은 꺼내는 순간 지우므로 뒤의 검사에서 걸려도 다시 쓸 수 없다. 서명 준비와 같은 로그인 세션인지는 보지 않는다.
+    // MANDATE500_1 · MANDATE503_1 은 테스트에서 server.use(...) 로 덮어써서 낸다.
+    http.post(api('/mandates'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const raw: unknown = await request.json().catch(() => null);
+      if (raw === null) return json(failure('COMMON400', '잘못된 요청입니다.'), 400);
+      const errors = registerMandateBodyErrors(raw);
+      if (errors) return INVALID_INPUT(errors);
+      const { signingRequestId, credential } = raw as Schemas['RegisterMandateBody'];
+      if (!credentialShaped(credential)) return mandateFailure('MANDATE400_2');
+      await delay();
+
+      const now = Date.now();
+      const signing = mockDb.takeSigningRequest(user.userId);
+      if (!signing || signing.signingRequestId !== signingRequestId || signing.expiresAt <= now) {
+        return mandateFailure('MANDATE410_1');
+      }
+      // 서명 준비 뒤에 자정이 지났을 수 있다
+      if (signing.document.validUntil < seoulDate(now)) return mandateFailure('MANDATE400_1');
+      const read = readCredential(credential);
+      const signer = read && mockDb.findPasskeyByCredential(read.id);
+      const signed = read?.type === 'webauthn.get' && read.challenge === signing.challenge;
+      if (!signed || signer?.userId !== user.userId) return mandateFailure('MANDATE400_2');
+      mockDb.touchPasskey(signer.passkeyId);
+      const { paymentMethodId, termType, document, signedPayload } = signing;
+      const cards = mockDb.paymentMethodsOf(user.userId);
+      if (!cards.some((m) => m.paymentMethodId === paymentMethodId)) {
+        return paymentFailure('PAYMENT404_2');
+      }
+      const added = mockDb.addMandate(
+        { userId: user.userId, paymentMethodId, termType, document, signedPayload },
+        now,
+      );
+      return json(created(mandateView(added, now)), 201);
+    }),
+
+    // ── 주문(결제). 백엔드 CheckoutDraftService · CheckoutService 와 같은 검사 순서다 ──
+    // CHECKOUT503_1 · MERCHANT502_1 등은 테스트에서 server.use(...) 로 덮어써서 낸다.
+    http.post(api('/checkouts'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const raw: unknown = await request.json().catch(() => null);
+      if (checkoutBodyUnreadable(raw)) return json(failure('COMMON400', '잘못된 요청입니다.'), 400);
+      const errors = checkoutBodyErrors(raw);
+      if (errors) return INVALID_INPUT(errors);
+      const { searchId, versionNo, travelerIds } = raw as Schemas['CreateCheckoutBody'];
+      const search = ownSearch(request, {
+        searchId: String(searchId),
+        versionNo: String(versionNo),
+      });
+      if (search instanceof Response) return search;
+      await delay();
+      const now = Date.now();
+      const combination = combinationOf(search, now);
+      if (!combination) return NO_COMBINATION();
+      const travelers = [];
+      for (const id of travelerIds) {
+        const found = ownTraveler(user, id);
+        if (found instanceof Response) return found;
+        travelers.push(found);
+      }
+      if (travelers.length !== combination.flight.passengerCount) {
+        return checkoutFailure('CHECKOUT400_2');
+      }
+      if (travelers.some((t) => !t.passport)) return checkoutFailure('CHECKOUT400_3');
+      const mandate = mockDb.activeMandateOf(user.userId, now);
+      const card = mandate?.document ?? { cardCompany: '', cardLast4: '' };
+      const trip = tripOf(search, combination, card, now);
+      const endsOn = trip.flight.inbound?.arrivingAt.slice(0, 10) ?? trip.stay.checkOut;
+      if (travelers.some((t) => passportExpiresBefore(t, endsOn))) {
+        return checkoutFailure('CHECKOUT400_4');
+      }
+      const used = usedThisMonth(mockDb.checkoutsOf(user.userId), now);
+      // 판매자에게 묻기 전에 검색 금액으로 한 번, 견적을 받은 뒤 확정한 금액으로 한 번 더 본다
+      const searched = combination.flightAmount + combination.stayAmount;
+      const early = mandateRefusal(mandate, searched, used);
+      if (early) return mandateFailure(early);
+      const scenario = parseCheckoutScenario(
+        new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM),
+      );
+      if (scenario === 'paySoldOut') return checkoutFailure('MERCHANT409_1');
+      if (scenario === 'payFareExpired') return checkoutFailure('MERCHANT404_1');
+      if (scenario === 'payNotBookable') return checkoutFailure('MERCHANT422_2');
+      const quote = quoteOf(combination, scenario, now);
+      const refused = mandateRefusal(mandate, quote.totalAmount, used);
+      if (refused || !mandate) return mandateFailure(refused ?? 'MANDATE404_2');
+      const order = mockDb.addCheckout({
+        userId: user.userId,
+        searchId,
+        versionNo,
+        ...quote,
+        mandateId: mandate.mandateId,
+        paymentMethodId: mandate.paymentMethodId,
+        trip,
+        scenario,
+        createdAt: now,
+      });
+      return json(created(draftView(order, mandate, travelers)), 201);
+    }),
+
+    http.post(api('/checkouts/:checkoutId/approve'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const order = ownCheckout(user, params.checkoutId);
+      if (order instanceof Response) return order;
+      const now = Date.now();
+      if (order.approvedAt !== undefined) return checkoutFailure('CHECKOUT409_1');
+      if (order.expiresAt <= now) return checkoutFailure('CHECKOUT409_4');
+      const mine = mockDb.checkoutsOf(user.userId);
+      const mandate = mockDb.activeMandateOf(user.userId, now);
+      const refused = mandateRefusal(mandate, order.totalAmount, usedThisMonth(mine, now));
+      if (refused || !mandate) return mandateFailure(refused ?? 'MANDATE404_2');
+      if (mandate.mandateId !== order.mandateId) return checkoutFailure('CHECKOUT409_5');
+      if (mandate.document.approvalMode === 'PASSKEY_EVERY_PAYMENT') {
+        const denied = consumeStepUp(request, user, 'CHECKOUT_APPROVE', String(order.checkoutId));
+        if (denied) return denied;
+      }
+      if (mine.some((o) => checkoutRunning(o, now))) return checkoutFailure('CHECKOUT409_3');
+      const approved = mockDb.updateCheckout(order.checkoutId, { approvedAt: now });
+      return json(ok(checkoutProgressOf(approved ?? order, now)));
+    }),
+
+    http.get(api('/checkouts/:checkoutId'), ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const order = ownCheckout(user, params.checkoutId);
+      return order instanceof Response ? order : json(ok(checkoutProgressOf(order, Date.now())));
+    }),
+
+    // ── 예약 취소 (백엔드 CheckoutCancellationService). 견적은 아무것도 바꾸지 않는다 ──
+    http.get(api('/checkouts/:checkoutId/cancellation'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      const quoted = cancellationOf(request, user, params.checkoutId);
+      return quoted instanceof Response ? quoted : json(ok(quoted.quote));
+    }),
+
+    http.post(api('/checkouts/:checkoutId/cancellation'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const body = (await request.json().catch(() => null)) as { refundAmount?: unknown } | null;
+      const agreedRefund = body?.refundAmount;
+      if (agreedRefund === undefined || agreedRefund === null) {
+        return INVALID_INPUT({ refundAmount: '널이어서는 안됩니다' });
+      }
+      if (typeof agreedRefund !== 'number' || !Number.isInteger(agreedRefund) || agreedRefund < 0) {
+        return INVALID_INPUT({ refundAmount: '0 이상이어야 합니다' });
+      }
+      await delay();
+      const quoted = cancellationOf(request, user, params.checkoutId);
+      if (quoted instanceof Response) return quoted;
+      const { order, scenario } = quoted;
+      let { quote } = quoted;
+      if (scenario === 'cancelPriceDrop' && !order.feeRaised) {
+        const raised = mockDb.updateCheckout(order.checkoutId, { feeRaised: true });
+        quote = cancellationQuoteOf(raised ?? order, scenario);
+      }
+      // 재확인 토큰을 쓰기 전에 금액을 본다
+      if (quote.refundAmount < agreedRefund) return checkoutFailure('CHECKOUT409_8');
+      const denied = consumeStepUp(request, user, 'BOOKING_CANCEL', String(order.checkoutId));
+      if (denied) return denied;
+      const now = Date.now();
+      const cancellation = {
+        requestedAt: now,
+        agreedRefund,
+        refund: quote.refundAmount,
+        scenario,
+      };
+      const saved = mockDb.updateCheckout(order.checkoutId, { cancellation });
+      return json(ok(checkoutProgressOf(saved ?? order, now)));
+    }),
+
+    // ── 내 여행. 예약이 끝난 주문에서 만든다 (백엔드 TripService). 여행 번호는 주문 번호와 같다 ──
+    http.get(api('/trips'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      return json(ok(myTripsOf(mockDb.checkoutsOf(user.userId), Date.now())));
+    }),
+
+    http.get(api('/trips/:tripId'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      const order = mockDb.findCheckout(Number(params.tripId));
+      const places = order && mockDb.findPlaces(order.searchId, order.versionNo)?.recommendation;
+      const trip = order?.userId === user.userId ? tripDetailOf(order, Date.now(), places) : null;
+      return trip ? json(ok(trip)) : json(failure('TRIP404_1', '여행을 찾을 수 없습니다.'), 404);
+    }),
+
+    // ── 결제 내역 (백엔드 PaymentHistoryService) ──
+    http.get(api('/payments'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      const rows = paymentsOf(mockDb.checkoutsOf(user.userId), Date.now());
+      const page = pageOf(request, rows, (r) => r.checkoutId);
+      return page instanceof Response ? page : json(ok(page));
+    }),
+
+    // ── 알림 (백엔드 NotificationService). 목록을 읽어도 읽음으로 바뀌지 않는다 ──
+    http.get(api('/notifications'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      const list = noticesOf(user);
+      const page = pageOf(request, list.map(notificationView), (n) => n.notificationId);
+      if (page instanceof Response) return page;
+      return json(ok({ ...page, unreadCount: unreadIn(list) }));
+    }),
+
+    http.get(api('/notifications/unread-count'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      return json(ok({ unreadCount: unreadIn(noticesOf(user)) }));
+    }),
+
+    http.post(api('/notifications/read'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const body = (await request.json().catch(() => null)) as { upTo?: unknown } | null;
+      const upTo = body?.upTo;
+      if (upTo === undefined || upTo === null) {
+        return INVALID_INPUT({ upTo: '널이어서는 안됩니다' });
+      }
+      if (typeof upTo !== 'number' || !Number.isInteger(upTo) || upTo <= 0)
+        return INVALID_INPUT({ upTo: '0보다 커야 합니다' });
+      noticesOf(user);
+      mockDb.readNotifications(user.userId, upTo);
+      return json(ok({ unreadCount: unreadIn(noticesOf(user)) }));
+    }),
+
+    // ── 여행 문서함 · 예약 확정 메일 (백엔드 DocumentService) ──
+    http.get(api('/trips/:tripId/documents'), async ({ request, params }) => {
+      await delay();
+      const found = ownTrip(request, params.tripId);
+      if (found instanceof Response) return found;
+      const scenario = new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM);
+      return json(ok(documentsOf(found.trip, mailOf(found.order, Date.now(), scenario))));
+    }),
+
+    http.get(api('/trips/:tripId/documents/pdf'), async ({ request, params }) => {
+      await delay();
+      const type = new URL(request.url).searchParams.get('type');
+      if (type !== null && !isDocumentType(type)) {
+        return json(failure('COMMON400', '잘못된 요청입니다.'), 400);
+      }
+      const found = ownTrip(request, params.tripId);
+      if (found instanceof Response) return found;
+      const { trip } = found;
+      const types = documentsIn(trip.status);
+      if (typeof types === 'string') return documentFailure(types);
+      if (type !== null && !types.includes(type)) return documentFailure('DOCUMENT409_3');
+      return new HttpResponse(pdfOf(`Trupass mock ${type ?? 'ALL'} ${trip.orderNo}`), {
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="${fileNameOf(trip.orderNo, type)}"`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    }),
+
+    http.post(api('/trips/:tripId/documents/mail'), async ({ request, params }) => {
+      await delay();
+      const found = ownTrip(request, params.tripId);
+      if (found instanceof Response) return found;
+      const { order, trip } = found;
+      const types = documentsIn(trip.status);
+      if (typeof types === 'string') return documentFailure(types);
+      const now = Date.now();
+      const scenario = new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM);
+      const last = mailOf(order, now, scenario);
+      // 이미 보내는 중이면 새로 넣지 않고, 횟수도 세지 않는다
+      if (last?.status === 'PENDING') return json(ok(last));
+      if (!canResend(order, now)) return documentFailure('DOCUMENT429_1');
+      const saved = mockDb.updateCheckout(order.checkoutId, {
+        mailResentAt: [...(order.mailResentAt ?? []), now],
+      })!;
+      return json(ok(mailOf(saved, now, scenario)));
+    }),
+
     // ── 검색 (계약: 팀 Notion "엔드포인트" DB, B1 · B2). 진행 상태는 시작한 뒤 흐른 시간으로 정한다 ──
     http.post(api('/searches'), async ({ request }) => {
       const user = signedInUser(request);
@@ -483,6 +1286,21 @@ export function createHandlers({
           startedAt,
         }),
       );
+    }),
+
+    // 최근 검색 (새 검색 화면). limit 은 1–20, 적지 않으면 5
+    http.get(api('/searches'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const raw = new URL(request.url).searchParams.get('limit');
+      const limit = raw === null ? RECENT_LIMIT.default : Number(raw);
+      if (!Number.isInteger(limit) || limit < RECENT_LIMIT.min) {
+        return INVALID_INPUT({ limit: `${RECENT_LIMIT.min} 이상이어야 합니다` });
+      }
+      if (limit > RECENT_LIMIT.max) {
+        return INVALID_INPUT({ limit: `${RECENT_LIMIT.max} 이하여야 합니다` });
+      }
+      return json(ok(recentSearchesOf(mockDb.searchesOf(user.userId), Date.now(), limit)));
     }),
 
     http.get(api('/searches/:searchId/versions/:versionNo/progress'), ({ request, params }) => {
@@ -539,6 +1357,18 @@ export function createHandlers({
         }),
       );
     }),
+
+    http.get(
+      api('/searches/:searchId/versions/:versionNo/places/map-info'),
+      ({ request, params }) => {
+        const search = ownSearch(request, params);
+        if (search instanceof Response) return search;
+        if (!combinationOf(search, Date.now())) return NO_COMBINATION();
+        const saved = mockDb.findPlaces(search.searchId, search.versionNo);
+        if (!saved) return json(failure('PLACE404_2', '아직 만든 장소 추천이 없습니다.'), 404);
+        return json(ok(placeMapInfoFor(saved.recommendation)));
+      },
+    ),
 
     http.post(
       api('/searches/:searchId/versions/:versionNo/places'),
@@ -670,56 +1500,6 @@ export function createHandlers({
     http.get(api('/searches/:searchId/versions/:versionNo'), ({ request, params }) => {
       const search = ownSearch(request, params);
       return search instanceof Response ? search : json(ok(versionOf(search, Date.now())));
-    }),
-
-    http.post(api('/api/trip-requests'), async ({ request }) => {
-      const body = (await request.json()) as Schemas['CreateTripRequestBody'];
-      if (!body?.message?.trim()) {
-        return HttpResponse.json({ message: 'message is required' }, { status: 400 });
-      }
-      await delay();
-      return HttpResponse.json<Schemas['CreateTripRequestResponse']>(
-        { requestId: mockDb.nextId('req') },
-        { status: 201 },
-      );
-    }),
-
-    http.get(api('/api/trip-requests/:requestId/packages'), async () => {
-      await delay();
-      return HttpResponse.json<Schemas['PackageOption'][]>(packageOptionsFixture);
-    }),
-
-    http.post(api('/api/checkouts'), async ({ request }) => {
-      const body = (await request.json()) as Schemas['CreateCheckoutBody'];
-      const checkoutId = mockDb.nextId('chk');
-      mockDb.saveCheckout(checkoutId, {
-        packageId: body.packageId,
-        scenario: forceScenario ?? scenarioFrom(request) ?? 'SUCCESS',
-        ticks: 0,
-      });
-      await delay();
-      return HttpResponse.json<Schemas['CreateCheckoutResponse']>({ checkoutId }, { status: 201 });
-    }),
-
-    http.post(api('/api/checkouts/:checkoutId/mandate'), async () => {
-      // TODO: 패스키 서명 형식이 정해지면 body 를 검증한다.
-      await delay();
-      return new HttpResponse(null, { status: 204 });
-    }),
-
-    http.get(api('/api/checkouts/:checkoutId'), ({ params, request }) => {
-      const checkoutId = String(params.checkoutId);
-      // 직접 URL 로 들어온 경우(새로고침 등)에도 동작하도록 없으면 만든다.
-      const checkout =
-        mockDb.getCheckout(checkoutId) ??
-        mockDb.saveCheckout(checkoutId, { packageId: 'unknown', scenario: 'SUCCESS', ticks: 0 });
-
-      // ?mockScenario= 로 언제든 시나리오를 바꿀 수 있다.
-      checkout.scenario = forceScenario ?? scenarioFrom(request) ?? checkout.scenario;
-      const snapshot = buildCheckoutSnapshot(checkout.scenario, checkout.ticks);
-      checkout.ticks += 1;
-
-      return HttpResponse.json<Schemas['CheckoutStatusResponse']>(snapshot);
     }),
   ];
 }

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { routes } from '@/app/routes';
@@ -6,6 +6,7 @@ import { LandingFooter } from '@/features/landing/LandingFooter';
 import { LoginPage } from '@/pages/LoginPage';
 import { SignupPage } from '@/pages/SignupPage';
 import { prompts } from '@/shared/lib/prompts';
+import { renderWithQuery } from '@/test/render';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'off' }));
 
@@ -27,7 +28,7 @@ function open(entry: string) {
     ],
     { initialEntries: [entry] },
   );
-  render(<RouterProvider router={router} />);
+  renderWithQuery(<RouterProvider router={router} />);
   return router;
 }
 

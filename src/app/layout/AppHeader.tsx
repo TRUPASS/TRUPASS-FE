@@ -1,14 +1,13 @@
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { routes } from '@/app/routes';
 import { AccountMenu, SignOutButton } from '@/features/auth/AccountMenu';
-import { IconButton } from '@/shared/ui/Button';
+import { NotificationBell } from '@/features/notifications/NotificationBell';
 import { Logo } from '@/shared/ui/Logo';
 
-// 아직 화면이 없는 메뉴는 주소 없이 이름만 둔다.
 const NAV = [
   ['새 검색', routes.search],
   ['내 여행', routes.trips],
-  ['결제 내역', ''],
+  ['결제 내역', routes.payments],
 ] as const;
 
 interface AppHeaderProps {
@@ -24,6 +23,7 @@ interface AppHeaderProps {
 
 /** 상단 바 (앱 화면). 오른쪽 계정 자리는 로그인 상태를 따른다 (AccountMenu) */
 export function AppHeader({ on, wide, kind, mail }: AppHeaderProps) {
+  const { pathname } = useLocation();
   const cls = wide ? 'hdr jb wide' : 'hdr jb';
   if (kind === 'bare') {
     return (
@@ -41,26 +41,21 @@ export function AppHeader({ on, wide, kind, mail }: AppHeaderProps) {
       <div className="row g32">
         <Logo to={routes.search} />
         <nav className="nav dt-only" aria-label="주 메뉴">
-          {NAV.map(([label, to]) =>
-            to ? (
-              <Link
-                key={label}
-                className={label === on ? 'on' : ''}
-                to={to}
-                aria-current={label === on ? 'page' : undefined}
-              >
-                {label}
-              </Link>
-            ) : (
-              <a key={label} className={label === on ? 'on' : ''} aria-disabled="true">
-                {label}
-              </a>
-            ),
-          )}
+          {NAV.map(([label, to]) => (
+            <Link
+              key={label}
+              className={label === on ? 'on' : ''}
+              to={to}
+              aria-current={label === on ? 'page' : undefined}
+            >
+              {label}
+            </Link>
+          ))}
         </nav>
       </div>
       <div className="row g8">
-        <IconButton icon="notification" kind="txt n" label="알림" />
+        {/* 화면을 옮길 때마다 새로 그려 읽지 않은 수를 다시 묻는다 */}
+        <NotificationBell key={pathname} />
         <AccountMenu />
       </div>
     </header>

@@ -1,6 +1,7 @@
 // 장소 화면의 패널이 그리는 값. 시안 자료(AREA · ACTS · PLACE_SRC)와 장소 추천 API 응답을 같은 모양으로 바꾼다.
 import { apiErrorText, stampText } from '@/features/search/progressText';
 import { ApiError } from '@/shared/api/client';
+import type { PlaceMapInfo } from '@/shared/api/placeMapInfo';
 import type { PlaceRecommendation, RecommendedPlace } from '@/shared/api/queries/places';
 import { asset } from '@/shared/lib/assets';
 import { ACTS, AREA, PLACE_SRC } from '@/shared/sample/data';
@@ -36,6 +37,15 @@ export interface PhotoCreditView {
   author?: string;
 }
 
+/** Google Maps 에서 받은 값. 약관에 따라 다른 값과 나눠, 출처(by)와 한 덩어리로 보여 준다 */
+export interface GoogleFactsView {
+  by: string;
+  /** 실제 길로 걸어가는 시간 */
+  walk?: string;
+  /** href 가 없으면 누를 수 없는 글자로 둔다 */
+  rating?: { value: string; count?: string; href?: string };
+}
+
 /** 장소 한 줄 */
 export interface PlaceRowView {
   no: number;
@@ -45,8 +55,10 @@ export interface PlaceRowView {
   kind?: string | null;
   why?: string | null;
   fit?: string | null;
+  /** 직선거리로 어림한 시간과 거리. google.walk 가 있으면 그것을 대신 보여 준다 */
   walk: string;
   dist: string;
+  google?: GoogleFactsView;
   /** 사진 후보. 앞에서부터 불러 보고, 없거나 모두 실패하면 같은 크기의 빈 상자 */
   photo: string[];
   /** 대표 사진이 Google 지도 사진일 때의 출처 */
@@ -79,7 +91,9 @@ export interface ActView {
   title: string;
   fit: string;
   d: string;
+  /** 걸리는 시간. google.walk 가 있으면 그것을 대신 보여 준다 */
   time: string;
+  google?: GoogleFactsView;
   /** 사진 후보. 앞에서부터 불러 보고, 없거나 모두 실패하면 같은 크기의 빈 상자 */
   photo: string[];
   /** 대표 사진이 Google 지도 사진일 때의 출처 */
@@ -124,6 +138,9 @@ export function hotelMapUrl(
   if (hotel.lat != null && hotel.lng != null) return mapsPointUrl(hotel.lat, hotel.lng);
   return mapsSearchUrl([hotel.name, city].filter(Boolean).join(' '));
 }
+
+/** 목록에서 장소 줄을 번호로 찾는 id. 지도의 번호 마커를 누르면 같은 번호의 줄로 옮길 때 쓴다 */
+export const placeRowId = (no: number) => `place-${no}`;
 
 // ───────── 시안 자료 ─────────
 
@@ -293,7 +310,28 @@ export function photoCreditOf(p: RecommendedPlace): PhotoCreditView | undefined 
   return author ? { src, href, author } : { src, href };
 }
 
-function placeRowOf(p: RecommendedPlace): PlaceRowView {
+/** 이 장소의 Google Maps 값. 하나도 없으면 undefined */
+function googleOf(
+  p: RecommendedPlace,
+  info: PlaceMapInfo | undefined,
+): GoogleFactsView | undefined {
+  const { walk, rating } = info?.places.get(p.no) ?? {};
+  if (!info || (!walk && !rating)) return undefined;
+  return {
+    by: info.attribution,
+    // 추천 응답의 거리는 직선거리라 Google 의 값과 섞지 않는다
+    walk: walk ? walk.text + (walk.distance ? ` (${walk.distance})` : '') : undefined,
+    rating: rating
+      ? {
+          value: rating.value.toFixed(1),
+          count: rating.count?.toLocaleString('ko-KR'),
+          href: rating.url && isGoogleMapsUrl(rating.url) ? rating.url : undefined,
+        }
+      : undefined,
+  };
+}
+
+function placeRowOf(p: RecommendedPlace, info: PlaceMapInfo | undefined): PlaceRowView {
   const links: OutLinkView[] = [];
   const mapUrl = safeUrl(p.mapUrl);
   const website = safeUrl(p.website);
@@ -308,6 +346,7 @@ function placeRowOf(p: RecommendedPlace): PlaceRowView {
     fit: p.fit,
     walk: p.walk,
     dist: p.distance,
+    google: googleOf(p, info),
     photo: placePhotosOf(p),
     photoCredit: photoCreditOf(p),
     links,
@@ -329,23 +368,28 @@ function placeRowOf(p: RecommendedPlace): PlaceRowView {
   };
 }
 
-/** 추천 장소: 받은 묶음과 번호 그대로 */
-export function placesViewOf(r: PlaceRecommendation): PlacesView {
+/** 추천 장소: 받은 묶음과 번호 그대로. info 가 있으면 평점과 실제 도보 시간을 더한다 */
+export function placesViewOf(r: PlaceRecommendation, info?: PlaceMapInfo): PlacesView {
+  const groups = r.groups.map((g) => ({
+    key: g.key,
+    title: g.title,
+    sub: g.sub,
+    items: g.places.map((p) => placeRowOf(p, info)),
+  }));
+  // 실제 도보 시간을 하나라도 보여 주면 그 안내도 함께 적는다
+  const walked = groups.some((g) => g.items.some((p) => p.google?.walk));
   return {
     count: r.placeCount,
     at: stampText(r.createdAt),
-    groups: r.groups.map((g) => ({
-      key: g.key,
-      title: g.title,
-      sub: g.sub,
-      items: g.places.map(placeRowOf),
-    })),
-    notes: [...r.notices, r.dataNotice].filter((t): t is string => !!t?.trim()),
+    groups,
+    notes: [...r.notices, r.dataNotice, walked ? info?.walkNotice : null].filter(
+      (t): t is string => !!t?.trim(),
+    ),
   };
 }
 
-/** 추천 활동: 요청사항과 맞는(fit 이 있는) 장소 */
-export function actsViewOf(r: PlaceRecommendation): ActView[] {
+/** 추천 활동: 요청사항과 맞는(fit 이 있는) 장소. info 가 있으면 실제 도보 시간으로 적는다 (평점은 장소 목록에만 둔다) */
+export function actsViewOf(r: PlaceRecommendation, info?: PlaceMapInfo): ActView[] {
   return r.groups
     .flatMap((g) => g.places)
     .filter((p): p is RecommendedPlace & { fit: string } => !!p.fit)
@@ -355,12 +399,14 @@ export function actsViewOf(r: PlaceRecommendation): ActView[] {
       if (mapUrl) links.push(mapLink(mapUrl, 'Google 지도에서 보기', '지도에서 보기'));
       const review = safeUrl(p.reviews[0]?.url);
       if (review) links.push({ label: '후기 보기', href: review });
+      const google = googleOf(p, info);
       return {
         key: String(p.no),
         title: p.name,
         fit: p.fit,
         d: p.why ?? '',
         time: p.walk,
+        google: google?.walk ? { by: google.by, walk: google.walk } : undefined,
         photo: placePhotosOf(p),
         photoCredit: photoCreditOf(p),
         links,

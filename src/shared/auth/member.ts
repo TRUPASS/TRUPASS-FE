@@ -2,9 +2,9 @@ import { U } from '@/shared/sample/data';
 import { authMode } from './mode';
 import { useSession, type SessionUser } from './session';
 
-/** 화면에 부를 이름: Google 계정의 이름, 없으면 이메일의 @ 앞 */
+/** 화면에 부를 이름: 회원 정보에서 정한 닉네임, 없으면 Google 계정의 이름, 그것도 없으면 이메일의 @ 앞 */
 export function displayName(user: SessionUser): string {
-  return user.name?.trim() || user.email.split('@')[0] || user.email;
+  return user.nickname?.trim() || user.name?.trim() || user.email.split('@')[0] || user.email;
 }
 
 /**
