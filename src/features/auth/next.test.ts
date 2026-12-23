@@ -22,6 +22,8 @@ describe('safeReturnTo (로그인한 뒤 돌아갈 경로)', () => {
     ['/results?searchId=12&versionNo=1', '/results?searchId=12&versionNo=1'],
     ['/places?searchId=12&versionNo=2', '/places?searchId=12&versionNo=2'],
     ['/trips', '/trips'],
+    ['/payments', '/payments'],
+    ['/notifications', '/notifications'],
     ['/', '/'],
     // 주소의 # 뒤는 싣지 않는다
     ['/results?searchId=1&versionNo=1#top', '/results?searchId=1&versionNo=1'],
