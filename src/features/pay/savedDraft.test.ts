@@ -106,6 +106,17 @@ describe('다시 받은 초안이 지금 고른 것으로 만든 것인가', () 
     expect(sameOrder(madeFrom(c), c, [traveler])).toBe(false);
   });
 
+  it('지금 제목이 꼭 200자면 앞 초안의 더 긴 제목이 잘린 것인지 알 수 없어 이어받지 않는다', () => {
+    const rest = withStay({ hotelName: '', roomType: '가' });
+    const short = quoteOf(rest, undefined, 0).items[1]!.title.length;
+    const named = (length: number) =>
+      withStay({ hotelName: '', roomType: '가'.repeat(length - short + 1) });
+    const made = madeFrom(named(201));
+    expect(made.draft.items[1]!.title).toBe(quoteOf(named(200), undefined, 0).items[1]!.title);
+    expect(sameOrder(made, named(200), [traveler])).toBe(false);
+    expect(sameOrder(madeFrom(named(199)), named(199), [traveler])).toBe(true);
+  });
+
   it('초안을 만든 뒤에 조합을 바꾼 적이 있으면 이어받지 않는다', () => {
     expect(sameOrder(madeFrom(base), { ...base, updatedAt: AFTER }, [traveler])).toBe(false);
   });

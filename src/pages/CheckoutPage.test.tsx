@@ -776,6 +776,26 @@ describe('결제 확인: 금액을 확인한 뒤 새로고침', () => {
     for (const box of terms()) expect(box).not.toBeChecked();
   });
 
+  it('만료를 알리는 타이머가 늦어 조회의 답이 먼저 와도 이어받지 않는다', async () => {
+    readyToPay();
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await reloaded(() => {
+      const expiresAt = new Date(Date.now() + 5000).toISOString();
+      mockDb.keepDraft({ ...mockDb.draftOf(1)!, expiresAt });
+      server.use(http.get('*/searches/1/versions/1/combination', () => held.then(() => undefined)));
+    });
+    await screen.findByRole('button', { name: '앞서 확인한 금액을 불러오는 중' });
+    // 잠든 탭에서는 시간이 흘러도 타이머가 바로 울리지 않는다
+    const now = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + 6000);
+    onTestFinished(() => clock.mockRestore());
+    answer();
+    expect(await within(rail()).findByText(/견적 유효시간이 지났습니다/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: APPROVE })).toBeNull();
+    for (const box of terms()) expect(box).not.toBeChecked();
+  });
+
   /** 이어받은 초안의 여행자를 한 명 빼서 그 초안을 버린다 */
   async function dropDraft() {
     await userEvent.click(button('고르기 · 수정'));
