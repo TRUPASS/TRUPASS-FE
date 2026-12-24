@@ -3,6 +3,7 @@ import { routes } from '@/app/routes';
 import { payPaths } from '@/features/pay/checkoutRef';
 import { tripPath } from '@/features/trips/tripRef';
 import type { NotificationItem, NotificationType } from '@/shared/api/notifications';
+import { seoulDate } from '@/shared/lib/seoulDate';
 import type { IconName } from '@/shared/ui/icons';
 
 interface Look {
@@ -13,6 +14,8 @@ interface Look {
   to?: 'trip' | 'order' | 'passkeys';
   /** 바로 확인해야 하는 알림 */
   urgent?: boolean;
+  /** 받은 날(한국 날짜)부터 days 일 동안만 title 이 맞다. 그 뒤에는 시점을 말하지 않는 제목으로 바꾼다 */
+  until?: { days: number; title: string };
 }
 
 const LOOK: Record<NotificationType, Look> = {
@@ -46,6 +49,21 @@ const LOOK: Record<NotificationType, Look> = {
     text: '판매자가 취소를 받지 않았습니다. 예약은 그대로입니다.',
     to: 'trip',
   },
+  DEPARTURE_SOON: {
+    icon: 'calendar',
+    title: '여행이 일주일 안으로 다가왔습니다',
+    text: '일정과 예약 확정서를 여행 화면에서 볼 수 있습니다.',
+    to: 'trip',
+    // 서버는 늦어도 출발 닷새 전에 알린다. 닷새가 지났으면 이미 떠났을 수 있다
+    until: { days: 5, title: '출발 전 안내' },
+  },
+  DEPARTURE_TOMORROW: {
+    icon: 'plane',
+    title: '여행이 내일 시작됩니다',
+    text: '일정과 예약 확정서를 여행 화면에서 볼 수 있습니다.',
+    to: 'trip',
+    until: { days: 1, title: '출발 하루 전 안내' },
+  },
   PASSKEY_RESET_REQUESTED: {
     icon: 'warning--alt',
     title: '패스키 초기화 요청을 받았습니다',
@@ -68,7 +86,20 @@ function pathOf(to: Look['to'], checkoutId: number | null): string | null {
   return to === 'trip' ? tripPath(checkoutId) : payPaths.paying(checkoutId);
 }
 
-export function noticeView({ type, checkoutId }: Pick<NotificationItem, 'type' | 'checkoutId'>) {
-  const { to, ...look } = LOOK[type];
-  return { ...look, path: pathOf(to, checkoutId) };
+const DAY_MS = 86_400_000;
+
+/** now 의 한국 날짜가 at 의 한국 날짜부터 days 일 안인가 */
+const within = (at: string, days: number, now: number) =>
+  seoulDate(now) < seoulDate(Date.parse(at) + days * DAY_MS);
+
+export function noticeView(
+  { type, checkoutId, createdAt }: Pick<NotificationItem, 'type' | 'checkoutId' | 'createdAt'>,
+  now = Date.now(),
+) {
+  const { to, until, title, ...look } = LOOK[type];
+  return {
+    ...look,
+    title: until && !within(createdAt, until.days, now) ? until.title : title,
+    path: pathOf(to, checkoutId),
+  };
 }

@@ -87,7 +87,7 @@ http://localhost:5173 을 열면 랜딩부터 결제 완료 · 내 여행까지 
 | `/trips`              | 내 여행 — 다가오는 여행의 일정과 지난 여행                                |
 | `/trips/:tripId`      | 여행 한 건의 일정과 결제 요약 (`tripId` = `checkoutId`)                   |
 | `/payments`           | 결제 내역 — 결제한 주문과 환불, 영수증                                    |
-| `/notifications`      | 알림 — 예약 · 취소의 결과와 패스키 초기화 소식                            |
+| `/notifications`      | 알림 — 예약 · 취소의 결과, 출발 전 안내, 패스키 초기화 소식               |
 | `/account/travelers`  | 탑승객 · 투숙객(여행자) 관리 — 결제 전에 미리 등록해 둔다                 |
 | `/account`            | 설정 — 회원 정보 수정 · 여행 혜택 · 알림 수신 · 회원 탈퇴                 |
 | `/styleguide`         | 디자인 기준 — 색 · 글꼴 · 컴포넌트 · 움직임을 한 장에 모은 문서           |
@@ -381,9 +381,10 @@ DELETE /travelers/{id}                 여행자 삭제
 
 ### 알림 (`/notifications`)
 
-예약 · 취소의 결과와 패스키 초기화를 알립니다(`src/shared/api/notifications.ts`). 실시간 알림은 없습니다. 상단의 종이 화면을 옮길 때마다 `GET /notifications/unread-count` 로 읽지 않은 수를 묻습니다.
+예약 · 취소의 결과, 출발 전 안내(일주일 전 · 하루 전), 패스키 초기화를 알립니다(`src/shared/api/notifications.ts`). 실시간 알림은 없습니다. 상단의 종이 화면을 옮길 때마다 `GET /notifications/unread-count` 로 읽지 않은 수를 묻습니다.
 
 - **문장과 갈 곳**은 FE 가 `type` 과 `subject` 로 만듭니다(`src/features/notifications/view.ts`). 모르는 `type` 은 일반 문장으로 보여 주고 링크를 두지 않습니다.
+- **출발 전 안내**: 알림은 며칠 뒤에 읽을 수도 있어, "내일"은 받은 날(한국 날짜)에만 쓰고 그 뒤에는 "출발 하루 전 안내"로 적습니다. 일주일 전 안내(`DEPARTURE_SOON`)도 이미 떠났을 수 있는 닷새 뒤부터는 "출발 전 안내"입니다. 남은 날은 서버가 주지 않으므로 세어 적지 않습니다. 안내 메일을 보냈다고도 적지 않습니다.
 - **읽음**: 목록을 읽는 것만으로는 읽음이 되지 않습니다. 목록을 보여 준 뒤 가장 최근 알림의 번호를 `POST /notifications/read {upTo}` 로 보냅니다. 탭이 가려져 있으면 보일 때 보냅니다(`whenVisible`). 보고 있는 동안은 어느 것이 새 알림이었는지 표시를 남깁니다.
 - 결제 내역과 알림 모두 화면을 연 사람의 토큰으로만 묻고(`authFetchAs`), 계정이 바뀌면 앞 사람의 것을 지웁니다.
 

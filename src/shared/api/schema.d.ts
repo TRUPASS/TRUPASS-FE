@@ -1996,10 +1996,10 @@ export interface components {
             result?: components["schemas"]["PaymentPage"];
         };
         /**
-         * @description 알림 종류. BOOKING_CONFIRMED 예약 확정 · BOOKING_FAILED 예약하지 못함(결제했으면 모두 돌려줬다) · BOOKING_UNDER_REVIEW 운영자가 확인 중 · BOOKING_CANCELLED 취소와 환불이 끝남 · CANCELLATION_REJECTED 판매자가 취소를 거절해 예약이 그대로 · PASSKEY_RESET_REQUESTED 패스키 초기화를 요청함 · PASSKEY_RESET_COMPLETED 패스키를 초기화함
+         * @description 알림 종류. BOOKING_CONFIRMED 예약 확정 · BOOKING_FAILED 예약하지 못함(결제했으면 모두 돌려줬다) · BOOKING_UNDER_REVIEW 운영자가 확인 중 · BOOKING_CANCELLED 취소와 환불이 끝남 · CANCELLATION_REJECTED 판매자가 취소를 거절해 예약이 그대로 · DEPARTURE_SOON 여행이 일주일 안으로 다가옴 · DEPARTURE_TOMORROW 내일 떠남 · PASSKEY_RESET_REQUESTED 패스키 초기화를 요청함 · PASSKEY_RESET_COMPLETED 패스키를 초기화함
          * @enum {string}
          */
-        NotificationType: "BOOKING_CONFIRMED" | "BOOKING_FAILED" | "BOOKING_UNDER_REVIEW" | "BOOKING_CANCELLED" | "CANCELLATION_REJECTED" | "PASSKEY_RESET_REQUESTED" | "PASSKEY_RESET_COMPLETED";
+        NotificationType: "BOOKING_CONFIRMED" | "BOOKING_FAILED" | "BOOKING_UNDER_REVIEW" | "BOOKING_CANCELLED" | "CANCELLATION_REJECTED" | "DEPARTURE_SOON" | "DEPARTURE_TOMORROW" | "PASSKEY_RESET_REQUESTED" | "PASSKEY_RESET_COMPLETED";
         /** @description 알림 목록 */
         NotificationPage: {
             /** @description 최근 순 */

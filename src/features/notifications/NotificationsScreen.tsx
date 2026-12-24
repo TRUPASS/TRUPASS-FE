@@ -88,7 +88,9 @@ export function NotificationsScreen({ owner }: { owner: number }) {
         {items.length === 0 ? (
           <div className="pnl-b g12">
             <p className="t-md">아직 받은 알림이 없습니다.</p>
-            <p className="t-sm c3">예약과 취소의 결과, 패스키 초기화 소식을 여기에 알립니다.</p>
+            <p className="t-sm c3">
+              예약과 취소의 결과, 출발 전 안내, 패스키 초기화 소식을 여기에 알립니다.
+            </p>
           </div>
         ) : (
           <ul>
