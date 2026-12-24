@@ -137,6 +137,27 @@ describe('알림', () => {
       expect(/내일/.test(row.textContent ?? '')).toBe(title.includes('내일'));
     });
 
+    it('화면을 열어 둔 채 날이 바뀌면 내일이라고 하지 않는다. 알림을 다시 묻지는 않는다', async () => {
+      vi.useFakeTimers({
+        toFake: ['Date', 'setInterval', 'clearInterval'],
+        now: Date.parse('2026-12-23T23:59:30+09:00'),
+      });
+      onTestFinished(() => void vi.useRealTimers());
+      signInMock();
+      serve([item(1, { type: 'DEPARTURE_TOMORROW', createdAt: '2026-12-23T00:00:00Z' })]);
+      let asked = 0;
+      server.events.on('request:start', () => (asked += 1));
+      onTestFinished(() => server.events.removeAllListeners());
+      open();
+      const row = (await list()).getByRole('listitem');
+      expect(row).toHaveTextContent('여행이 내일 시작됩니다');
+      const before = asked;
+      act(() => void vi.advanceTimersByTime(60_000));
+      expect(row).toHaveTextContent('출발 하루 전 안내');
+      expect(row).not.toHaveTextContent('내일');
+      expect(asked).toBe(before);
+    });
+
     it.each([
       ['2026-12-27T23:00:00+09:00', '여행이 일주일 안으로 다가왔습니다'],
       // 서버는 늦어도 닷새 전에 알리므로, 닷새가 지났으면 이미 떠났을 수 있다
