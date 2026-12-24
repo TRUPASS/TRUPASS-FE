@@ -9,7 +9,7 @@ export interface SavedOrder {
   createdAt: string;
 }
 
-/** 서버가 항목 제목을 자르는 길이. 잘린 제목으로는 뒤쪽 이름을 견줄 수 없다 */
+/** 서버가 항목 제목을 자르는 길이. 잘린 제목으로는 뒤쪽 이름을 견줄 수 없고, 꼭 이 길이면 잘린 것인지 알 수 없다 */
 const TITLE_MAX = 200;
 
 // 서버가 초안의 항목에 붙이는 제목 (백엔드 CheckoutDraftService 의 flightTitle · stayTitle)
@@ -24,7 +24,7 @@ const stayTitle = ({ stay: s }: Combination) =>
 function sameCombination({ items }: CheckoutDraft, c: Combination): boolean {
   const same = (category: OfferCategory, title: string, amount: number) => {
     const item = items.find((i) => i.category === category);
-    return title.length <= TITLE_MAX && item?.title === title && item.searchedAmount === amount;
+    return title.length < TITLE_MAX && item?.title === title && item.searchedAmount === amount;
   };
   return (
     items.length === 2 &&

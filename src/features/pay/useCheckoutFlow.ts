@@ -113,7 +113,10 @@ export function useCheckoutFlow({
   // 다시 받은 초안을 캐시에 넣었고 여행자 · 조합도 불러왔다: 그대로면 이어받고, 다르면 버린다
   if (waiting && draft && savedMatches !== null) {
     setWaiting(null);
-    if (savedMatches && basis !== null) {
+    if (!inTime(waiting)) {
+      // 잠든 탭에서는 아래의 만료 타이머보다 조회의 답이 먼저 올 수 있다
+      setProblem(EXPIRED);
+    } else if (savedMatches && basis !== null) {
       setHeld({ checkoutId: waiting.checkoutId, basis });
       onResume();
     } else {
