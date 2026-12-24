@@ -88,18 +88,19 @@ function pathOf(to: Look['to'], checkoutId: number | null): string | null {
 
 const DAY_MS = 86_400_000;
 
-/** now 의 한국 날짜가 at 의 한국 날짜부터 days 일 안인가 */
-const within = (at: string, days: number, now: number) =>
-  seoulDate(now) < seoulDate(Date.parse(at) + days * DAY_MS);
+/** today(한국 날짜)가 at 의 한국 날짜부터 days 일 안인가 */
+const within = (at: string, days: number, today: string) =>
+  today < seoulDate(Date.parse(at) + days * DAY_MS);
 
 export function noticeView(
   { type, checkoutId, createdAt }: Pick<NotificationItem, 'type' | 'checkoutId' | 'createdAt'>,
-  now = Date.now(),
+  /** 오늘의 한국 날짜 */
+  today: string,
 ) {
   const { to, until, title, ...look } = LOOK[type];
   return {
     ...look,
-    title: until && !within(createdAt, until.days, now) ? until.title : title,
+    title: until && !within(createdAt, until.days, today) ? until.title : title,
     path: pathOf(to, checkoutId),
   };
 }
