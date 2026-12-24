@@ -25,7 +25,7 @@ function serve(link: TripShareLink | null = null) {
     detail: tripDetail() as TripDetail,
     link,
     /** 응답을 바꾼다. 링크는 서버에서 이미 바뀌었을 수 있다 */
-    answer: {} as Partial<Record<'GET' | 'POST' | 'DELETE', () => Response>>,
+    answer: {} as Partial<Record<'GET' | 'POST' | 'DELETE', () => Response | Promise<Response>>>,
     asked: [] as string[],
     tokens: new Set<string | null>(),
   };
@@ -201,6 +201,26 @@ describe('일정 공유', () => {
     now.answer = {};
     await userEvent.click(retry);
     expect(await dialog.findByRole('textbox', address)).toHaveValue(URL);
+  });
+
+  it('확인하는 중에 닫았다가 다시 열면 앞의 확인을 이어 쓰지 않고 지금 링크를 새로 묻는다', async () => {
+    const now = serve(LINK);
+    let late!: (response: Response) => void;
+    now.answer.GET = () => new Promise<Response>((resolve) => (late = resolve));
+    const first = await openDialog();
+    await waitFor(() => expect(now.asked).toEqual(['GET']));
+    await userEvent.click(first.getAllByRole('button', { name: '닫기' })[0]!);
+
+    // 그사이 다른 기기에서 끊고 새로 만들었다
+    now.answer = {};
+    now.link = { ...LINK, token: `new-${TOKEN}` };
+    await userEvent.click(screen.getByRole('button', SHARE));
+    const again = within(await screen.findByRole('dialog', SHARE));
+    late(HttpResponse.json(ok({ link: LINK })));
+    expect(await again.findByRole('textbox', address)).toHaveValue(
+      URL.replace(TOKEN, `new-${TOKEN}`),
+    );
+    expect(now.asked).toEqual(['GET', 'GET']);
   });
 
   it('다른 계정으로 바뀌면 앞 사람의 창과 주소를 치운다', async () => {

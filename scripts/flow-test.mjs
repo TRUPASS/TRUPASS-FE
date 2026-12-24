@@ -1204,9 +1204,11 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       leaks.every((u) => /\/shared(-trips)?\/…$/.test(u)) &&
       sharedMeta[0].includes('noindex') &&
       sharedMeta[1] === 'no-referrer' &&
-      sharedHead['referrer-policy'] === 'no-referrer' &&
-      sharedHead['x-robots-tag'] === 'noindex' &&
-      sharedHead['content-security-policy'] !== undefined,
+      // 배포 머리글은 직접 띄운 미리보기 서버에만 붙였다 (--base 로 준 서버에는 없을 수 있다)
+      (Boolean(arg('base')) ||
+        (sharedHead['referrer-policy'] === 'no-referrer' &&
+          sharedHead['x-robots-tag'] === 'noindex' &&
+          sharedHead['content-security-policy'] !== undefined)),
     JSON.stringify({ viewed: viewed.length, leaks, sharedMeta, sharedHead }),
   );
   await page.click('dialog[open] button:has-text("공유 끊기")');

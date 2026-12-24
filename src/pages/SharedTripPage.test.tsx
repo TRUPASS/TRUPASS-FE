@@ -177,10 +177,22 @@ describe('공유받은 일정', () => {
     open();
     await screen.findByRole('heading', title);
     now.answer = gone;
-    act(() => focusManager.setFocused(false));
-    act(() => focusManager.setFocused(true));
+    const comeBack = () => {
+      act(() => focusManager.setFocused(false));
+      act(() => focusManager.setFocused(true));
+    };
     onTestFinished(() => focusManager.setFocused(undefined));
+    comeBack();
     expect(await screen.findByText('공유가 끝났거나 없는 일정입니다.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', title)).not.toBeInTheDocument();
+
+    // 그 뒤에 서버에 닿지 못해도 앞서 받은 일정을 다시 보여 주지 않는다
+    now.answer = () => HttpResponse.json(failure('COMMON500', '서버 에러'), { status: 500 });
+    comeBack();
+    // 처음 조회와 끝났다는 답, 실패한 조회와 그 재시도
+    await waitFor(() => expect(now.asked.length).toBeGreaterThanOrEqual(4), { timeout: 4000 });
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(screen.getByRole('alert')).toHaveTextContent(/^공유가 끝났거나 없는 일정입니다\.$/);
     expect(screen.queryByRole('heading', title)).not.toBeInTheDocument();
   });
 
