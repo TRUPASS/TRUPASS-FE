@@ -11,6 +11,13 @@
           "value": "script-src 'self' https://accounts.google.com/gsi/client https://js.tosspayments.com https://maps.googleapis.com blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
         }
       ]
+    },
+    {
+      "source": "/shared/(.*)",
+      "headers": [
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "X-Robots-Tag", "value": "noindex" }
+      ]
     }
   ]
 }

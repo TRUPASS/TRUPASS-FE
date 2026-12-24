@@ -21,6 +21,7 @@ import { ResultsPage } from '@/pages/ResultsPage';
 import { SearchingPage } from '@/pages/SearchingPage';
 import { SearchPage } from '@/pages/SearchPage';
 import { SignupPage } from '@/pages/SignupPage';
+import { SharedTripPage } from '@/pages/SharedTripPage';
 import { StyleGuidePage } from '@/pages/StyleGuidePage';
 import { TravelersPage } from '@/pages/TravelersPage';
 import { TripPage } from '@/pages/TripPage';
@@ -145,6 +146,7 @@ export const router = createBrowserRouter([
           </RequireSession>
         ),
       },
+      { path: routes.shared, element: <SharedTripPage /> },
       { path: routes.terms, element: <LegalPage name="service" /> },
       { path: routes.privacy, element: <LegalPage name="privacy" /> },
       { path: routes.paymentTerms, element: <LegalPage name="payment" /> },

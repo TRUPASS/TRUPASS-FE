@@ -49,6 +49,10 @@ export const queryKeys = {
   // 취소하기 전에 받은 확정서와 확정 메일을 취소한 여행의 것으로 보여 주지 않게 한다
   tripDocuments: (tripId: number, cancelled: boolean) =>
     ['trips', 'documents', tripId, cancelled ? 'cancelled' : 'booked'] as const,
+  // 여행 일정 공유 링크. 사람마다 따로 둔다. 내 여행을 낡은 것으로 표시하면 함께 다시 읽는다 (확정이 아니게 되면 링크도 닫힌다)
+  tripShare: (owner: number, tripId: number) => ['trips', 'share', owner, tripId] as const,
+  // 공유받은 일정. 링크를 아는 사람의 화면이라 로그인한 사람과 상관없다
+  sharedTrip: (token: string) => ['shared-trips', token] as const,
   // 결제 내역. 사람마다 따로 둔다. 한꺼번에 낡은 것으로 표시할 때는 payments 를 쓴다
   payments: ['payments'] as const,
   paymentList: (owner: number) => ['payments', owner] as const,

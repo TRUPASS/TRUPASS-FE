@@ -54,6 +54,8 @@ interface LogoProps {
   to?: string;
   /** 스크린리더가 읽는 이름 */
   label?: string;
+  /** 앱 안에서 넘기지 않고 문서를 새로 연다 */
+  reload?: boolean;
   onClick?: MouseEventHandler<HTMLAnchorElement>;
 }
 
@@ -66,6 +68,7 @@ export function Logo({
   variant = 'default',
   to = '/',
   label = 'Trupass 처음 화면',
+  reload,
   onClick,
 }: LogoProps) {
   return (
@@ -73,6 +76,7 @@ export function Logo({
       className={cx('logo', variantClass(variant))}
       to={to}
       aria-label={label}
+      reloadDocument={reload}
       onClick={onClick}
     >
       <LogoMark size={size} />

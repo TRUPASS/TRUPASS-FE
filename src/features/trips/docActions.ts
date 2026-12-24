@@ -26,10 +26,10 @@ const STATUS_CHANGED: readonly (string | undefined)[] = [
 /** 메일을 하루에 보낼 수 있는 만큼 다시 보냈다 */
 const MAIL_LIMIT = 'DOCUMENT429_1';
 
-const codeOf = (error: unknown) => (error instanceof ApiError ? error.code : undefined);
+export const codeOf = (error: unknown) => (error instanceof ApiError ? error.code : undefined);
 
 /** 실패한 이유. 서버가 업무 오류로 준 문장은 그대로 쓰고, 그 밖(연결 문제 · 5xx · 없는 API)은 fallback */
-function reasonOf(error: unknown, fallback: string): string {
+export function reasonOf(error: unknown, fallback: string): string {
   if (error instanceof AccountChangedError) return error.message;
   const own = codeOf(error)?.startsWith('COMMON') === false;
   if (error instanceof ApiError && error.status < 500 && own) {

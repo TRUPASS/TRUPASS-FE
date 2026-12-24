@@ -550,6 +550,9 @@ export const mockDb = {
   findCheckout(checkoutId: number): MockCheckout | undefined {
     return allCheckouts().find((o) => o.checkoutId === checkoutId);
   },
+  findSharedCheckout(shareToken: string): MockCheckout | undefined {
+    return allCheckouts().find((o) => o.shareToken === shareToken);
+  },
   checkoutsOf(userId: number): MockCheckout[] {
     return allCheckouts().filter((o) => o.userId === userId);
   },
