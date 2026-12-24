@@ -10,6 +10,7 @@ import { combinationOf } from '@/mocks/fixtures/search';
 import { tripOf } from '@/mocks/fixtures/trips';
 import { handlers } from '@/mocks/handlers';
 import type { CheckoutProgress } from '@/shared/api/checkout';
+import { DRAFT_POLL_MS } from '@/shared/api/queries/checkouts';
 import { queryKeys } from '@/shared/api/queries/keys';
 import { session } from '@/shared/auth/session';
 import { formatKrw } from '@/shared/lib/format';
@@ -731,6 +732,29 @@ describe('결제 확인: 금액을 확인한 뒤 새로고침', () => {
     expect(posted(calls)).toEqual(['POST /checkouts']);
   });
 
+  it.each([
+    ['조합을 불러오지 못한 동안 다른 탭에서 여행자를', '*/searches/1/versions/1/combination'],
+    ['여행자를 불러오지 못한 동안 다른 탭에서 조합을', '*/travelers'],
+  ])('%s 고치면, 다시 불러와도 이어받지 않는다', async (_, path) => {
+    readyToPay();
+    await reloaded(() =>
+      server.use(
+        http.get(path, () => HttpResponse.json(failure('COMMON404', '없습니다.'), { status: 404 })),
+      ),
+    );
+    const again = await screen.findByRole('button', { name: '다시 시도' });
+    // 이미 불러온 쪽을 다른 탭에서 고쳤다
+    if (path === '*/travelers') mockDb.updateSearch(1, 1, { selection: OTHER_STAY });
+    else {
+      const passport = { number: 'X99995671', expiresOn: '2032-01-01', issuingCountry: 'KR' };
+      mockDb.updateTraveler(2, { passport });
+    }
+    server.resetHandlers();
+    await userEvent.click(again);
+    expect(await within(rail()).findByText(/바뀌었습니다/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: APPROVE })).toBeNull();
+  });
+
   it('조합을 불러오지 못한 동안 여행자를 고치면, 다시 불러와도 이어받지 않는다', async () => {
     readyToPay();
     await reloaded(() =>
@@ -828,15 +852,17 @@ describe('결제 확인: 금액을 확인한 뒤 새로고침', () => {
 
   it('버린 주문이 다른 탭에서 승인됐으면 새 초안을 만들기 전에는 결제 진행으로 보낸다', async () => {
     readyToPay();
-    const { router, client } = await reloaded();
+    const { router } = await reloaded();
     await screen.findByRole('button', { name: APPROVE });
     await dropDraft();
+    // 다시 읽게 시키지 않아도 화면이 스스로 알아챈다
     mockDb.updateCheckout(1, { approvedAt: Date.now() });
-    await act(() => client.refetchQueries({ queryKey: queryKeys.checkout(1) }));
-    await waitFor(() => expect(router.state.location.pathname).toBe(routes.paying));
-  });
+    await waitFor(() => expect(router.state.location.pathname).toBe(routes.paying), {
+      timeout: DRAFT_POLL_MS + 3000,
+    });
+  }, 20_000);
 
-  it('새 초안을 만든 뒤에는 앞 주문의 상태로 화면을 옮기지 않는다', async () => {
+  it('새 초안을 만든 뒤에는 그 초안을 버려도 앞 주문의 상태로 화면을 옮기지 않는다', async () => {
     readyToPay();
     const { router, client } = await reloaded();
     await screen.findByRole('button', { name: APPROVE });
@@ -850,6 +876,12 @@ describe('결제 확인: 금액을 확인한 뒤 새로고침', () => {
     await act(() => client.refetchQueries());
     expect(router.state.location.pathname).toBe(routes.checkout);
     expect(button(APPROVE)).toBeEnabled();
+
+    await dropDraft();
+    await waitFor(() => expect(router.state.location.search).toBe('?searchId=1&versionNo=1'));
+    await act(() => client.refetchQueries());
+    expect(router.state.location.pathname).toBe(routes.checkout);
+    expect(button(QUOTE)).toBeInTheDocument();
   });
 
   it('그사이 결제 권한이 바뀌었으면 승인할 때 거절되고, 금액부터 다시 확인하게 한다', async () => {
