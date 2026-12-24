@@ -25,12 +25,20 @@ const FLOW_ENV = {
 };
 const OUT_DIR = 'dist-flow';
 
-// 배포(vercel.json)가 모든 경로에 붙이는 응답 헤더. 미리보기 서버에도 똑같이 붙여 CSP 를 켠 채로 검사한다
-const DEPLOY_HEADERS = Object.fromEntries(
-  JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'))
-    .headers.filter((rule) => rule.source === '/(.*)')
-    .flatMap((rule) => rule.headers.map((h) => [h.key, h.value])),
-);
+// 배포(vercel.json)가 경로마다 붙이는 응답 헤더. 미리보기 서버에도 똑같이 붙여 CSP 를 켠 채로 검사한다
+const DEPLOY_HEADERS = JSON.parse(
+  readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'),
+).headers.map((rule) => ({ ...rule, path: new RegExp(`^${rule.source}$`) }));
+const deployHeaders = {
+  name: 'deploy-headers',
+  configurePreviewServer: ({ middlewares }) =>
+    void middlewares.use((req, res, next) => {
+      const { pathname } = new URL(req.url, 'http://localhost');
+      for (const { path, headers } of DEPLOY_HEADERS)
+        if (path.test(pathname)) for (const h of headers) res.setHeader(h.key, h.value);
+      next();
+    }),
+};
 
 // 빌드하고 미리보기 서버로 띄워 주소를 돌려준다
 async function startPreview(port = 4319) {
@@ -40,7 +48,8 @@ async function startPreview(port = 4319) {
     const preview = await vite.preview({
       logLevel: 'error',
       build: { outDir: OUT_DIR },
-      preview: { port, strictPort: true, host: '127.0.0.1', headers: DEPLOY_HEADERS },
+      preview: { port, strictPort: true, host: '127.0.0.1' },
+      plugins: [deployHeaders],
     });
     return { base: `http://127.0.0.1:${port}`, stop: () => preview.close() };
   } catch (error) {
@@ -1142,6 +1151,84 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     ics === `trupass-${orderNo}.ics BEGIN:VCALENDAR` && kept.includes('열면 캘린더에 담을 수 있'),
     `${ics} / ${kept}`,
   );
+  // 일정 공유: 창을 여는 것으로는 만들지 않는다. 받은 사람은 다른 브라우저에서 로그인 없이 본다
+  await page.click('main button:has-text("일정 공유")');
+  const make = 'dialog[open] button:has-text("링크 만들기")';
+  await page.waitForSelector(make, { timeout: 4000 });
+  const sharePosts = () => backend.calls.filter((c) => c === 'POST /trips/1/share (토큰)').length;
+  const opened = sharePosts();
+  await page.click(make);
+  const link = await page
+    .waitForSelector('dialog[open] input[aria-label="공유 주소"]', { timeout: 4000 })
+    .then((el) => el.inputValue())
+    .catch(() => '');
+  const token = link.split('/shared/')[1] ?? '';
+  ok(
+    '일정 공유: 창을 여는 것으로는 만들지 않고, 누르면 주소를 준다',
+    opened === 0 && sharePosts() === 1 && link === url(`/shared/${token}`) && token.length === 43,
+    `${opened} → ${sharePosts()}번 ${link.length}자`,
+  );
+  const guest = await open({ viewport: { width: 360, height: 780 } });
+  const leaks = []; // 공유 주소가 실린 요청. 그 화면과 일정을 묻는 API 말고는 없어야 한다
+  guest.ctx.on('request', (r) => {
+    const sent = [r.url(), r.headers().referer, r.postData()].join(' ');
+    if (sent.includes(token)) leaks.push(r.url().replace(token, '…'));
+  });
+  const sharedHead = (await guest.page.goto(link)).headers();
+  const sharedText = await guest.page
+    .waitForSelector('main:has(.tl-d)', { timeout: 6000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  const sharedMeta = await guest.page.evaluate(() =>
+    ['robots', 'referrer'].map((n) =>
+      [...document.querySelectorAll(`meta[name="${n}"]`)].map((m) => m.content).join(),
+    ),
+  );
+  const sharedSpills = await spills(guest.page);
+  ok(
+    '공유받은 일정: 로그인 없이 항공편 · 숙소 · 날짜를 보고, 테스트 예약이라고 알린다. 예약번호와 금액은 없다',
+    ['오사카 2박 3일', '19:05 → 20:30', '테스트 예약입니다', '공항 현지 시각'].every((t) =>
+      sharedText.includes(t),
+    ) &&
+      !/원|예약번호|PDF|예약 취소/.test(sharedText) &&
+      !sharedText.includes(orderNo) &&
+      sharedSpills.length === 0,
+    `${sharedText} ${JSON.stringify(sharedSpills)}`,
+  );
+  const viewed = backend.calls.filter((c) => c.startsWith('GET /shared-trips/'));
+  ok(
+    '공유받은 일정: 토큰 없이 묻고, 주소를 다른 곳에 보내지 않으며 검색에 걸리지 않게 한다',
+    viewed.length === 1 &&
+      !viewed[0].includes('(토큰)') &&
+      leaks.length === 2 &&
+      leaks.every((u) => /\/shared(-trips)?\/…$/.test(u)) &&
+      sharedMeta[0].includes('noindex') &&
+      sharedMeta[1] === 'no-referrer' &&
+      sharedHead['referrer-policy'] === 'no-referrer' &&
+      sharedHead['x-robots-tag'] === 'noindex' &&
+      sharedHead['content-security-policy'] !== undefined,
+    JSON.stringify({ viewed: viewed.length, leaks, sharedMeta, sharedHead }),
+  );
+  await page.click('dialog[open] button:has-text("공유 끊기")');
+  await page.click('dialog[open] button:has-text("끊고 링크 닫기")');
+  await page
+    .waitForSelector('dialog[open] [role="status"]:has-text("공유를 끊었습니다")', {
+      timeout: 4000,
+    })
+    .catch(() => {});
+  await guest.page.reload();
+  const closedText = await guest.page
+    .waitForSelector('main [role="alert"]', { timeout: 6000 })
+    .then(() => guest.page.textContent('main'))
+    .catch(() => '');
+  ok(
+    '일정 공유: 끊으면 이미 보낸 링크가 바로 닫힌다',
+    closedText === '공유받은 일정공유가 끝났거나 없는 일정입니다.',
+    closedText,
+  );
+  await guest.ctx.close();
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 4000 }).catch(() => {});
   await page.dblclick(`#docs ${resend}`, { timeout: 4000 }).catch(() => {});
   const again = await page
     .waitForSelector('#docs:has-text("보내는 중입니다")', { timeout: 4000 })
@@ -1222,6 +1309,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       cancelling.includes('이 화면을 닫아도 취소는 계속됩니다') &&
       cancelling.includes('지금은 문서를 받을 수 없습니다') &&
       !cancelling.includes('캘린더에 담기') &&
+      !cancelling.includes('일정 공유') &&
       !cancelling.includes('예약 확정') &&
       !cancelling.includes('예약을 취소했습니다'),
     `${cancels.length}번 ${watched} ${page.url()} ${cancelling}`,
