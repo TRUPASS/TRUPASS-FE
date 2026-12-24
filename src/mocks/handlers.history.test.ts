@@ -1,5 +1,7 @@
 import { getUnreadCount, listNotifications, markRead } from '@/shared/api/notifications';
 import { listPayments } from '@/shared/api/payments';
+import { requestPasskeyReset } from '@/shared/api/passkeyReset';
+import { listTrips } from '@/shared/api/trips';
 import { authFetch } from '@/shared/auth/authFetch';
 import { signInMock } from '@/test/mockSession';
 import { mockDb } from './db';
@@ -121,6 +123,67 @@ describe('목 알림', () => {
     expect(await markRead(userId, items[1]!.notificationId)).toBe(1);
     const again = await listNotifications(userId, null);
     expect(again.items.map((n) => n.read)).toEqual([false, true, true, true]);
+  });
+
+  /** 여행(2026.12.18 출발)까지 넉넉히 남은 날에 예약한다. 테스트를 돌리는 날에 따라 안내할 날이 달라지지 않게 한다 */
+  async function bookedEarly() {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-11-02T12:00:00+09:00') });
+    onTestFinished(() => void vi.useRealTimers());
+    const { userId } = signInMock();
+    const kept = order(userId);
+    const { startDate, title } = (await listTrips()).upcoming[0]!;
+    /** 출발 days 일 전 한국 시각 hour 시로 옮긴다 */
+    const goTo = (days: number, hour: string) => {
+      const day = new Date(Date.parse(startDate) - days * 86_400_000).toISOString().slice(0, 10);
+      vi.setSystemTime(`${day}T${hour}:00+09:00`);
+      signInMock();
+    };
+    return { userId, kept, title, goTo };
+  }
+
+  it('출발 일주일 전과 하루 전 한국 시간 9시에 확정된 여행만 한 번씩 알린다', async () => {
+    const { userId, kept, title, goTo } = await bookedEarly();
+    order(userId, { cancel: 'done' });
+    /** 그때까지 받은 출발 전 안내 */
+    const askAt = async (days: number, hour: string) => {
+      goTo(days, hour);
+      const { items } = await listNotifications(userId, null);
+      return items.filter((n) => n.type.startsWith('DEPARTURE_'));
+    };
+    expect(await askAt(7, '08:59')).toEqual([]);
+    const [soon, ...rest] = await askAt(7, '09:00');
+    expect(rest).toEqual([]);
+    expect(soon).toMatchObject({ type: 'DEPARTURE_SOON', checkoutId: kept, subject: title });
+    expect(await askAt(1, '08:59')).toEqual([soon]);
+    expect(await askAt(1, '21:30')).toMatchObject([{ type: 'DEPARTURE_TOMORROW' }, soon!]);
+    expect(await askAt(-3, '10:00')).toHaveLength(2);
+  });
+
+  it('안내가 온 뒤에 취소하거나 패스키를 초기화하면, 그 뒤에 처음 열어도 안내가 먼저 온 것으로 남는다', async () => {
+    const { userId, kept, goTo } = await bookedEarly();
+    goTo(6, '10:00');
+    mockDb.addPasskey({ userId, credentialId: 'cred-1', transports: [], backedUp: false });
+    await requestPasskeyReset(userId);
+    mockDb.updateCheckout(kept, {
+      cancellation: { requestedAt: Date.now(), agreedRefund: 0, refund: 0 },
+    });
+    goTo(5, '10:00');
+    const { items } = await listNotifications(userId, null);
+    expect(items.map((n) => n.type)).toEqual([
+      'BOOKING_CANCELLED',
+      'PASSKEY_RESET_REQUESTED',
+      'DEPARTURE_SOON',
+      'BOOKING_CONFIRMED',
+    ]);
+  });
+
+  it('안내할 날이 된 뒤에 예약한 여행은 그 안내를 건너뛴다', async () => {
+    const { userId, kept, goTo } = await bookedEarly();
+    goTo(3, '00:00');
+    mockDb.updateCheckout(kept, { approvedAt: Date.now() });
+    goTo(0, '12:00');
+    const { items } = await listNotifications(userId, null);
+    expect(items.map((n) => n.type).sort()).toEqual(['BOOKING_CONFIRMED', 'DEPARTURE_TOMORROW']);
   });
 
   it('읽은 번호는 양의 정수만 받는다', async () => {

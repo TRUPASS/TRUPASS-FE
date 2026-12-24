@@ -18,7 +18,7 @@ export function NotificationsPage() {
               <h1 className="t-h1">알림</h1>
             </div>
             <p className="t-md c2 mw720">
-              예약 · 취소의 결과와 패스키 초기화 소식을 최근 순으로 보여 줍니다.
+              예약 · 취소의 결과와 출발 전 안내, 패스키 초기화 소식을 최근 순으로 보여 줍니다.
             </p>
           </div>
           {owner === undefined ? (

@@ -284,7 +284,8 @@ export const cancelMs = (c: MockCancellation) =>
 export function checkoutProgressOf(order: MockCheckout, now: number): Progress {
   const booked = paymentProgressOf(order, now);
   const c = order.cancellation;
-  if (!c) return booked;
+  // 지난 시각의 상태를 물을 때도 있다(출발 전 안내). 그때 아직 취소하지 않았으면 취소는 없던 일이다
+  if (!c || now < c.requestedAt) return booked;
   const endedAt = c.requestedAt + cancelMs(c);
   const view = (
     status: Progress['status'],

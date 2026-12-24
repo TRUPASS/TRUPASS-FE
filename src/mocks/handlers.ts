@@ -256,16 +256,18 @@ function resetView(request: Request, { userId }: MockUser): Schemas['PasskeyRese
   };
 }
 
-/** 초기화를 요청했거나 끝냈다는 알림을 적는다 */
-const noteReset = ({ userId }: MockUser, type: Schemas['NotificationType'], now: number) =>
+/** 초기화를 요청했거나 끝냈다는 알림을 적는다. 그사이 온 다른 알림을 먼저 적어야 번호가 시간 순서대로 붙는다 */
+function noteReset(user: MockUser, type: Schemas['NotificationType'], now: number) {
+  noticesOf(user);
   mockDb.addNotification({
-    userId,
+    userId: user.userId,
     type,
     subject: '패스키 초기화',
     checkoutId: null,
     createdAt: now,
     key: `${type}.${now}`,
   });
+}
 
 /** 최근 순 목록의 한 쪽: size 건(기본 20, 1–50)과 다음 쪽을 읽을 때 넣는 값 */
 function pageOf<T>(request: Request, list: T[], idOf: (item: T) => number) {
