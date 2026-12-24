@@ -596,11 +596,12 @@ function tripDetail(order, now) {
 }
 
 /** 여행 일정 캘린더 파일 (TripCalendar). 시각은 현지 시각 그대로 적는다 */
-function calendarFile({ summary, flight, stay }) {
+function calendarFile({ summary, flight, stay }, at) {
   const digits = (at) => at.replace(/[-:]/g, '');
   const event = (kind, title, ...when) => [
     'BEGIN:VEVENT',
     `UID:trip-${summary.tripId}-${kind}@trupass`,
+    `DTSTAMP:${digits(iso(at).slice(0, 19))}Z`,
     ...when,
     `SUMMARY:(테스트) ${title}`,
     'END:VEVENT',
@@ -1307,7 +1308,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
             status: 200,
             headers: cors,
             contentType: 'text/calendar;charset=UTF-8',
-            body: calendarFile(tripDetail(order, at)),
+            body: calendarFile(tripDetail(order, at), at),
           });
         case 'GET /documents': {
           if (!order) return none();
