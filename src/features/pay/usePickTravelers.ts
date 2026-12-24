@@ -10,11 +10,12 @@ const firstPick = (travelers: Traveler[]) =>
 /**
  * 결제 확인에서 고른 탑승객 · 투숙객. 검색 인원(성인 N명)만큼 고른다.
  * 고른 여행자는 화면의 상태로만 둔다(저장소에 남기지 않는다). 결제 금액 칸이 이 값으로 주문 초안을 만든다.
+ * initial: 처음부터 골라 둘 여행자 (새로고침하고 이어받은 초안의 여행자). 없으면 본인
  */
-export function usePickTravelers(searchKey: SearchKey) {
+export function usePickTravelers(searchKey: SearchKey, initial: number[] | null = null) {
   const version = useSearchVersion(searchKey.searchId, searchKey.versionNo);
   const query = useTravelers();
-  const [chosen, setChosen] = useState<number[] | null>(null);
+  const [chosen, setChosen] = useState(initial);
   /** 여행자를 고쳐 저장한 횟수. 가린 여권번호만으로는 번호가 바뀐 것을 알 수 없어 따로 센다 */
   const [edits, setEdits] = useState(0);
 

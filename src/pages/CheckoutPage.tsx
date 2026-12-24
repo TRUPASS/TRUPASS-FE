@@ -18,12 +18,13 @@ const HEAD = '결제 내용을 확인해 주세요';
  * 결제 확인. 숙소 위치와 추천 장소까지 확인한 뒤 결제로 넘어온 화면이다.
  * - 로그인했으면 주소의 검색 버전(?searchId=…&versionNo=…)에서 고른 조합을 주문으로 만든다:
  *   여행자를 고르고 규정에 동의한 뒤 [결제 금액 확인]으로 서버가 확정한 금액을 보고 승인한다.
+ *   금액을 확인하면 주소에 checkoutId 를 적어, 새로고침해도 새 주문을 만들지 않고 이어서 승인한다.
  * - 로그인 없이 화면만 볼 때는 예시 결제를 그린다.
  */
 export function CheckoutPage() {
   const params = new URLSearchParams(useLocation().search);
-  const signedIn = useSignedInUser() !== null;
-  if (signedIn) {
+  const user = useSignedInUser();
+  if (user) {
     const searchKey = readSearchKey(params);
     return (
       <PayShell
@@ -34,7 +35,8 @@ export function CheckoutPage() {
       >
         {searchKey ? (
           <CheckoutScreen
-            key={`${searchKey.searchId}.${searchKey.versionNo}`}
+            // 사람이 바뀌면 고른 여행자와 이어받은 초안을 버리고 처음부터 연다
+            key={`${user.userId}.${searchKey.searchId}.${searchKey.versionNo}`}
             searchKey={searchKey}
             checkoutId={readCheckoutId(params)}
           />

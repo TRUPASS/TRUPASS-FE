@@ -1061,7 +1061,9 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         scenario,
         createdAt: now,
       });
-      return json(created(draftView(order, mandate, travelers)), 201);
+      const draft = draftView(order, mandate, travelers);
+      mockDb.keepDraft(draft);
+      return json(created(draft), 201);
     }),
 
     http.post(api('/checkouts/:checkoutId/approve'), async ({ request, params }) => {
@@ -1090,7 +1092,11 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       const user = signedInUser(request);
       if (user instanceof Response) return user;
       const order = ownCheckout(user, params.checkoutId);
-      return order instanceof Response ? order : json(ok(checkoutProgressOf(order, Date.now())));
+      if (order instanceof Response) return order;
+      const progress = checkoutProgressOf(order, Date.now());
+      // 승인 전이면 만들 때 준 초안을 그대로 다시 준다 (백엔드 CheckoutDraftService.restore)
+      const draft = progress.status === 'DRAFT' ? mockDb.draftOf(order.checkoutId) : undefined;
+      return json(ok({ ...progress, draft: draft ?? null }));
     }),
 
     // ── 예약 취소 (백엔드 CheckoutCancellationService). 견적은 아무것도 바꾸지 않는다 ──

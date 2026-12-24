@@ -50,12 +50,15 @@ export function PayTravelers({
   selection,
   locked = false,
   draft = null,
+  onRetry = () => void selection.query.refetch(),
 }: {
   selection: TravelerSelection;
   /** 금액을 확인하거나 승인하는 중이라 고칠 수 없다 */
   locked?: boolean;
   /** 지금 승인을 기다리는 초안. 여권 만료일이 가까운지는 서버가 입국일로 정해 초안에 적어 준다 */
   draft?: CheckoutDraft | null;
+  /** 여행자를 불러오지 못했을 때의 [다시 시도]. 없으면 여행자만 다시 읽는다 */
+  onRetry?: () => void;
 }) {
   const { searchKey, version, query, need, needUnknown, ids, picked, missing, noPassport } =
     selection;
@@ -120,7 +123,7 @@ export function PayTravelers({
             여행자 목록을 불러오지 못했습니다.
           </p>
           <div className="row">
-            <Button icon="renew" onClick={() => void query.refetch()}>
+            <Button icon="renew" onClick={onRetry}>
               다시 시도
             </Button>
           </div>

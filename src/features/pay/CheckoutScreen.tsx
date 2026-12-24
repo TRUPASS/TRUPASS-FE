@@ -1,17 +1,20 @@
-import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router';
 import { searchPaths } from '@/features/search/searchRef';
 import { checkoutGone, useCheckout } from '@/shared/api/queries/checkouts';
+import { queryKeys } from '@/shared/api/queries/keys';
 import { useCombination, type SearchKey } from '@/shared/api/queries/searches';
 import { Button } from '@/shared/ui/Button';
 import { Note, Spinner } from '@/shared/ui/Status';
-import { NO_AGREEMENTS } from './agreements';
+import { ALL_AGREED, NO_AGREEMENTS } from './agreements';
 import { payPaths } from './checkoutRef';
 import { MandateCheck } from './MandateCheck';
 import { OrderItems } from './OrderItems';
 import { OrderRail } from './OrderRail';
 import { OrderTerms } from './OrderTerms';
 import { PayTravelers } from './PayTravelers';
+import { sameOrder, type SavedOrder } from './savedDraft';
 import { useCheckoutFlow } from './useCheckoutFlow';
 import { usePickTravelers } from './usePickTravelers';
 
@@ -19,11 +22,27 @@ import { usePickTravelers } from './usePickTravelers';
 const ORDER_ITEMS = ['FLIGHT', 'STAY'] as const;
 
 /** 결제 내용 · 여행자 · 권한 대조 · 동의와 금액 확인 · 승인 */
-function CheckoutForm({ searchKey }: { searchKey: SearchKey }) {
+function CheckoutForm({
+  searchKey,
+  saved = null,
+  onDraft,
+}: {
+  searchKey: SearchKey;
+  /** 새로고침하기 전에 만들어 둔 승인 전 주문 */
+  saved?: SavedOrder | null;
+  /** 쓰고 있는 초안의 번호가 바뀌었다. 없으면 null */
+  onDraft?: (checkoutId: number | null) => void;
+}) {
   const { searchId, versionNo } = searchKey;
+  const queryClient = useQueryClient();
   const combination = useCombination(searchId, versionNo);
-  const selection = usePickTravelers(searchKey);
+  const selection = usePickTravelers(
+    searchKey,
+    saved?.draft.travelers.map((t) => t.travelerId),
+  );
   const [agreed, setAgreed] = useState(NO_AGREEMENTS);
+  /** 앞서 만든 초안을 이어받아 동의를 켜 두었다 */
+  const [resumed, setResumed] = useState(false);
   const c = combination.data;
   // 초안을 만든 조건. 추가 선택은 주문에 들어가지 않아 넣지 않는다
   const basis = c
@@ -35,8 +54,35 @@ function CheckoutForm({ searchKey }: { searchKey: SearchKey }) {
         selection.basis,
       ])
     : null;
-  const flow = useCheckoutFlow({ searchKey, basis, travelerIds: selection.ids });
+  const { query } = selection;
+  // 한쪽을 불러오지 못한 사이 다른 탭에서 나머지를 고쳤을 수 있다. 초안과 견줄 것이 있으면 둘 다 새로 읽는다
+  const reread = () => {
+    void queryClient.resetQueries({ queryKey: queryKeys.combination(searchId, versionNo) });
+    void queryClient.resetQueries({ queryKey: queryKeys.travelers });
+  };
+  const onRetry = saved ? reread : undefined;
+  const reading = combination.isFetching || query.isFetching;
+  const flow = useCheckoutFlow({
+    searchKey,
+    basis,
+    travelerIds: selection.ids,
+    saved: saved?.draft ?? null,
+    savedMatches:
+      saved && c && query.data && !reading ? sameOrder(saved, c, selection.picked) : null,
+    savedStuck: (!c && combination.isError) || (!query.data && query.isError),
+    // 이 초안을 만들 때 세 가지 모두 직접 체크했다
+    onResume: () => {
+      setAgreed(ALL_AGREED);
+      setResumed(true);
+    },
+    onDraft,
+  });
   const { draft, busy, unsure } = flow;
+  // 이어받은 초안을 버렸으면 그 초안에 한 동의도 끝난다. 새 주문에는 다시 동의받는다
+  if (resumed && !draft) {
+    setResumed(false);
+    setAgreed(NO_AGREEMENTS);
+  }
   const locked = busy !== null || unsure;
 
   const blockers = [
@@ -54,8 +100,13 @@ function CheckoutForm({ searchKey }: { searchKey: SearchKey }) {
   return (
     <div className="two">
       <div className="two-m">
-        <OrderItems combination={combination} draft={draft} searchKey={searchKey} />
-        <PayTravelers selection={selection} locked={locked} draft={draft} />
+        <OrderItems
+          combination={combination}
+          draft={draft}
+          searchKey={searchKey}
+          onRetry={onRetry}
+        />
+        <PayTravelers selection={selection} locked={locked} draft={draft} onRetry={onRetry} />
         <MandateCheck
           total={draft?.totalAmount ?? null}
           items={draft ? draft.items.map((i) => i.category) : ORDER_ITEMS}
@@ -74,20 +125,46 @@ function CheckoutForm({ searchKey }: { searchKey: SearchKey }) {
 }
 
 /**
- * 승인을 보낸 뒤 새로고침했다(주소에 checkoutId 가 있다). 새 주문을 만들기 전에 그 주문이 승인됐는지부터 본다.
- * 승인됐으면 결제 진행으로 보내고, 승인 전이거나 없는 주문이면 처음부터 확인하게 한다.
+ * 초안을 만들었거나 승인을 보낸 뒤 새로고침했다(주소에 checkoutId 가 있다). 새 주문을 만들기 전에 그 주문이 승인됐는지부터 본다.
+ * 승인됐으면 결제 진행으로 보내고, 승인 전이면 함께 온 초안으로 같은 화면을 다시 그린다.
+ * 초안이 없거나(읽지 못함 포함) 없는 주문이면 처음부터 확인하게 한다.
+ * 그 뒤로도 다른 탭에서 승인됐는지 계속 보다가, 새 초안을 만들면 그만 본다(새 주문을 승인하는 중에 화면을 옮기지 않는다).
  */
 function ResumeOrder({ checkoutId, searchKey }: { checkoutId: number; searchKey: SearchKey }) {
-  const { data, error, errorUpdateCount, isFetchedAfterMount } = useCheckout(checkoutId);
-  /** 이 주문은 승인되지 않은 것을 확인했다. 그 뒤의 다시 읽기가 실패해도 쓰던 화면을 닫지 않는다 */
-  const [cleared, setCleared] = useState(false);
+  /** 화면이 지금 쓰는 초안의 번호 */
+  const [using, setUsing] = useState<number | null>(checkoutId);
+  /** 새 초안을 만든 적이 있다. 그 초안을 버려도 앞 주문을 다시 보지 않는다 */
+  const [replaced, setReplaced] = useState(false);
+  if (!replaced && using !== null && using !== checkoutId) setReplaced(true);
+  const { data, error, errorUpdateCount, isFetchedAfterMount } = useCheckout(
+    replaced ? null : checkoutId,
+    { watchDraft: true },
+  );
+  /** 이 주문은 승인되지 않은 것을 확인했다(이어받을 초안). 그 뒤의 다시 읽기가 실패해도 쓰던 화면을 닫지 않는다 */
+  const [cleared, setCleared] = useState<{ saved: SavedOrder | null } | null>(null);
+
+  // 초안과 견줄 조합과 여행자는 새로 읽는다: 이 탭에 받아 둔 값이면 다른 탭에서 바꾼 것을 모른다
+  const queryClient = useQueryClient();
+  const { searchId, versionNo } = searchKey;
+  useEffect(() => {
+    queryClient.removeQueries({ queryKey: queryKeys.combination(searchId, versionNo) });
+    queryClient.removeQueries({ queryKey: queryKeys.travelers });
+  }, [queryClient, searchId, versionNo]);
+
   if (data && data.status !== 'DRAFT') {
     return <Navigate to={payPaths.paying(checkoutId, searchKey)} replace />;
   }
   // 화면을 연 뒤에 새로 받은 답만 믿는다: 다시 읽기가 실패하면 앞서 받아 둔 '승인 전'이 그대로 남아 있을 수 있다
   const unapproved = (data && isFetchedAfterMount && !error) || checkoutGone(error);
-  if (unapproved && !cleared) setCleared(true);
-  if (unapproved || cleared) return <CheckoutForm searchKey={searchKey} />;
+  if (unapproved && !cleared) {
+    const draft = error ? null : data?.draft;
+    setCleared({ saved: draft && data ? { draft, createdAt: data.createdAt } : null });
+  }
+  // 버린 초안(여행자 정보가 들어 있다)을 화면의 상태에도 남기지 않는다
+  if (cleared?.saved && using !== checkoutId) setCleared({ saved: null });
+  if (cleared) {
+    return <CheckoutForm searchKey={searchKey} saved={cleared.saved} onDraft={setUsing} />;
+  }
   return (
     <section className="pnl">
       <div className="pnl-b g12">
@@ -117,10 +194,10 @@ export function CheckoutScreen({
   checkoutId,
 }: {
   searchKey: SearchKey;
-  /** 화면을 연 때 주소에 적혀 있던 주문 (승인을 보낸 뒤 새로고침한 경우) */
+  /** 화면을 연 때 주소에 적혀 있던 주문 (초안을 만들었거나 승인을 보낸 뒤 새로고침한 경우) */
   checkoutId: number | null;
 }) {
-  // 이 화면이 승인을 보내며 주소에 적은 번호가 아니라, 처음 연 때의 번호만 본다
+  // 이 화면이 초안을 만들며 주소에 적은 번호가 아니라, 처음 연 때의 번호만 본다
   const [resuming] = useState(checkoutId);
   return resuming === null ? (
     <CheckoutForm searchKey={searchKey} />

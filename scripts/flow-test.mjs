@@ -1039,8 +1039,31 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       (await page.isEnabled('button:has-text("패스키로 승인하고 결제")')),
     pax,
   );
-  const drafts = backend.calls.slice(before).filter((c) => c === 'POST /checkouts (토큰)');
-  ok('결제 확인: 두 번 눌러도 주문 초안은 하나만 만든다', drafts.length === 1, drafts.join(', '));
+  const drafts = () =>
+    backend.calls.slice(before).filter((c) => c === 'POST /checkouts (토큰)').length;
+  ok('결제 확인: 두 번 눌러도 주문 초안은 하나만 만든다', drafts() === 1, `${drafts()}번`);
+  ok(
+    '결제 확인: 금액을 확인하면 주소에 주문 번호를 적는다',
+    at(page, `/pay/checkout${KEY}&checkoutId=1`),
+    page.url(),
+  );
+  await page.reload();
+  const resumed = await page
+    .waitForSelector('.pnl:has(#pay-amount-h):has-text("승인 마감까지")', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '결제 확인: 새로고침해도 새 주문을 만들지 않고 확인한 금액 · 여행자 · 동의로 이어진다',
+    ['318,000원', '276,400원', '594,400원', '목업카드 ···· 4821'].every((t) =>
+      resumed.includes(t),
+    ) &&
+      drafts() === 1 &&
+      (await page.textContent('.pnl:has(#pay-pax-h)')).includes('KIM MINSU') &&
+      (await page.locator('main label.chk input:not(:checked)').count()) === 0 &&
+      (await page.isEnabled('button:has-text("패스키로 승인하고 결제")')),
+    resumed,
+  );
+  await page.evaluate(fakePasskey, 0);
   await go(page, '**/pay/processing?**', () =>
     page.click('button:has-text("패스키로 승인하고 결제")'),
   );
@@ -1060,8 +1083,8 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     .then((el) => el.textContent())
     .catch(() => '');
   ok(
-    '결제 진행: 새로고침해도 이어서 본다 (상품 이름을 모르면 판매자 번호로 적는다)',
-    reopened.includes('판매자 A') && reopened.includes('판매자 B'),
+    '결제 진행: 새로고침해도 상품 이름과 함께 이어서 본다',
+    reopened.includes('제주항공 7C 1351') && reopened.includes('276,400원'),
     reopened,
   );
   await page.waitForURL('**/pay/complete?**', { timeout: 9000 }).catch(() => {});

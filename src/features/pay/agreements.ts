@@ -6,6 +6,13 @@ export interface OrderAgreements {
   personalInfo: boolean;
 }
 
+/** 이어받은 초안: 그 초안을 만들 때 모두 직접 체크했다 */
+export const ALL_AGREED: OrderAgreements = {
+  flightRules: true,
+  stayRules: true,
+  personalInfo: true,
+};
+
 export const NO_AGREEMENTS: OrderAgreements = {
   flightRules: false,
   stayRules: false,

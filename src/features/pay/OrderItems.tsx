@@ -157,10 +157,13 @@ export function OrderItems({
   combination,
   draft,
   searchKey,
+  onRetry = () => void combination.refetch(),
 }: {
   combination: ReturnType<typeof useCombination>;
   draft: CheckoutDraft | null;
   searchKey: SearchKey;
+  /** 조합을 불러오지 못했을 때의 [다시 시도]. 없으면 조합만 다시 읽는다 */
+  onRetry?: () => void;
 }) {
   const c = combination.data;
   return (
@@ -179,11 +182,7 @@ export function OrderItems({
             {apiErrorText(combination.error, '고른 조합을 불러오지 못했습니다.')}
           </Note>
           <div className="row g8">
-            <Button
-              icon="renew"
-              disabled={combination.isFetching}
-              onClick={() => void combination.refetch()}
-            >
+            <Button icon="renew" disabled={combination.isFetching} onClick={onRetry}>
               다시 시도
             </Button>
             <Button kind="txt" to={searchPaths.results(searchKey)}>

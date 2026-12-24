@@ -88,7 +88,7 @@ function Progress({
   return (
     <div className="two">
       <div className="two-m">
-        <OrderProgress progress={progress} draft={draft} />
+        <OrderProgress progress={progress} />
         <StatusNote progress={progress} />
         {recheck && (
           <div role="status">
