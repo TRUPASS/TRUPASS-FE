@@ -1,6 +1,6 @@
 import { getUnreadCount, listNotifications, markRead } from '@/shared/api/notifications';
 import { listPayments } from '@/shared/api/payments';
-import { listTrips } from '@/shared/api/trips';
+import { getTrip, getTripCalendar, listTrips } from '@/shared/api/trips';
 import { authFetch } from '@/shared/auth/authFetch';
 import { signInMock } from '@/test/mockSession';
 import { mockDb } from './db';
@@ -159,6 +159,26 @@ describe('목 알림', () => {
     signInMock();
     const { items } = await listNotifications(userId, null);
     expect(items.map((n) => n.type).sort()).toEqual(['BOOKING_CONFIRMED', 'DEPARTURE_TOMORROW']);
+  });
+
+  it('캘린더 파일은 확정된 여행만 준다. 숙소는 체크아웃 날까지 종일 일정이다', async () => {
+    const { userId } = signInMock();
+    const mine = order(userId);
+    const cancelled = order(userId, { cancel: 'done' });
+    const { stay, summary } = await getTrip(mine);
+    const text = await (await getTripCalendar(mine, userId)).text();
+    const day = (date: string) => date.replaceAll('-', '');
+    const dayAfter = new Date(Date.parse(stay.checkOut) + 86_400_000).toISOString().slice(0, 10);
+    expect(text).toMatch(/^BEGIN:VCALENDAR\r\n[\s\S]*END:VCALENDAR\r\n$/);
+    expect(text.match(/BEGIN:VEVENT/g)).toHaveLength(3);
+    expect(text).toContain(`DTSTART;VALUE=DATE:${day(stay.checkIn)}`);
+    expect(text).toContain(`DTEND;VALUE=DATE:${day(dayAfter)}`);
+    expect(text).not.toMatch(new RegExp(`${stay.bookingNo}|${summary.orderNo}`));
+    await expect(getTripCalendar(cancelled, userId)).rejects.toMatchObject({
+      status: 409,
+      code: 'TRIP409_1',
+    });
+    await expect(getTripCalendar(999, userId)).rejects.toMatchObject({ code: 'TRIP404_1' });
   });
 
   it('읽은 번호는 양의 정수만 받는다', async () => {

@@ -54,6 +54,7 @@ import {
   mailOf,
   pdfOf,
 } from './fixtures/documents';
+import { calendarNameOf, calendarOf } from './fixtures/calendar';
 import { selectionError, type MockSelection } from './fixtures/offers';
 import {
   CHALLENGE_TTL_S,
@@ -1149,6 +1150,22 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       const places = order && mockDb.findPlaces(order.searchId, order.versionNo)?.recommendation;
       const trip = order?.userId === user.userId ? tripDetailOf(order, Date.now(), places) : null;
       return trip ? json(ok(trip)) : json(failure('TRIP404_1', '여행을 찾을 수 없습니다.'), 404);
+    }),
+
+    http.get(api('/trips/:tripId/calendar'), async ({ request, params }) => {
+      await delay();
+      const found = ownTrip(request, params.tripId);
+      if (found instanceof Response) return found;
+      const { order, trip } = found;
+      if (trip.status !== 'CONFIRMED' || !order.trip) {
+        return json(failure('TRIP409_1', '예약이 확정된 여행만 캘린더에 담을 수 있습니다.'), 409);
+      }
+      return new HttpResponse(calendarOf({ summary: trip, ...order.trip }, Date.now()), {
+        headers: {
+          'Content-Type': 'text/calendar;charset=UTF-8',
+          'Content-Disposition': `attachment; filename="${calendarNameOf(trip.orderNo)}"`,
+        },
+      });
     }),
 
     // ── 결제 내역 (백엔드 PaymentHistoryService) ──
