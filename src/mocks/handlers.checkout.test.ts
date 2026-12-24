@@ -1,5 +1,7 @@
+import type { Schemas } from '@/shared/api/client';
 import { session } from '@/shared/auth/session';
 import { env } from '@/shared/lib/env';
+import { mockDb } from './db';
 import { readyToPay } from '@/test/payApp';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
@@ -48,6 +50,33 @@ describe('POST /checkouts 의 본문 검사', () => {
     const { status, code, result } = await create(changes);
     expect([status, code]).toEqual([400, 'COMMON400_1']);
     expect(Object.keys(result as object)).toEqual([field]);
+  });
+});
+
+describe('GET /checkouts/{checkoutId}', () => {
+  const read = async () => {
+    const response = await fetch(`${env.apiBaseUrl}/checkouts/1`, {
+      headers: { Authorization: `Bearer ${session.get()!.accessToken}` },
+    });
+    return ((await response.json()) as { result: Schemas['CheckoutProgress'] }).result;
+  };
+
+  it('승인 전이면 만들 때 준 초안을 그대로 다시 준다. 여행자를 고쳐도 초안은 그대로다', async () => {
+    readyToPay();
+    const { result: made } = await create({});
+    mockDb.updateTraveler(2, { givenName: 'MINSOO' });
+    const { status, items, draft } = await read();
+    expect(status).toBe('DRAFT');
+    expect(draft).toEqual(made);
+    expect(items).toEqual(draft!.items);
+  });
+
+  it('승인했으면 초안은 없고 항목만 준다', async () => {
+    readyToPay();
+    await create({});
+    mockDb.updateCheckout(1, { approvedAt: Date.now() });
+    const { status, items, draft } = await read();
+    expect([status, items.length, draft]).toEqual(['IN_PROGRESS', 2, null]);
   });
 });
 

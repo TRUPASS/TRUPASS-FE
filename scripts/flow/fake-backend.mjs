@@ -274,7 +274,7 @@ const tripStatus = ({ status }) =>
 
 /** 주문의 진행 상태. 단계를 하나씩 끝내고, 취소를 요청하면 잠시 뒤 취소가 끝난다 */
 function checkoutProgress(order, now) {
-  const { checkoutId, totalAmount, approvedAt, cancellation } = order;
+  const { checkoutId, totalAmount, approvedAt, cancellation, draft } = order;
   const cancelled = cancellation && now >= cancellation.at + CANCEL_MS;
   const passed = approvedAt ? Math.floor((now - approvedAt) / CHECKOUT_STEP_MS) : 0;
   const done = passed >= CHECKOUT_STEPS.length;
@@ -292,6 +292,7 @@ function checkoutProgress(order, now) {
     totalAmount,
     currency: 'KRW',
     failureCode: null,
+    items: draft.items,
     steps: CHECKOUT_STEPS.map(([type, merchantId], i) => ({
       type,
       merchantId,
@@ -310,6 +311,7 @@ function checkoutProgress(order, now) {
           errorCode: null,
         }
       : null,
+    draft: approvedAt ? null : draft,
   };
 }
 
@@ -1167,8 +1169,40 @@ export function createFakeBackend({ now = Date.now } = {}) {
         });
         const { flight, stay } = c;
         const flightNos = `${flight.outboundFlightNo} · ${flight.inboundFlightNo}`;
-        const order = {
-          checkoutId: orders.size + 1,
+        const checkoutId = orders.size + 1;
+        const expiresAt = at + 600_000;
+        const items = [
+          item(
+            'A',
+            'FLIGHT',
+            `${flight.airlineName} ${flightNos} (${flight.passengerCount}명)`,
+            c.flightAmount,
+          ),
+          item('B', 'STAY', `${stay.hotelName} ${stay.nights}박 · ${stay.roomType}`, c.stayAmount),
+        ];
+        // 승인하기 전에는 GET /checkouts/{id} 도 이 초안을 그대로 준다
+        const draft = {
+          checkoutId,
+          status: 'DRAFT',
+          orderName: `${flight.airlineName} 항공권 · ${stay.hotelName} ${stay.nights}박`,
+          items,
+          totalAmount: c.totalAmount,
+          currency: 'KRW',
+          priceChanged: false,
+          passkeyRequired: mandate.approvalMode === 'PASSKEY_EVERY_PAYMENT',
+          expiresAt: iso(expiresAt),
+          card: { cardCompany: CARD.cardCompany, cardLast4: CARD.cardLast4 },
+          travelers: picked.map((t) => ({
+            travelerId: t.travelerId,
+            nameKo: t.nameKo,
+            familyName: t.familyName,
+            givenName: t.givenName,
+            passportNumberMasked: t.passport.numberMasked,
+            passportExpiresSoon: expiresBefore(t, safeUntil),
+          })),
+        };
+        orders.set(checkoutId, {
+          checkoutId,
           userId,
           searchId,
           versionNo,
@@ -1176,46 +1210,14 @@ export function createFakeBackend({ now = Date.now } = {}) {
           totalAmount: c.totalAmount,
           trip: tripOf(c),
           createdAt: at,
-          expiresAt: at + 600_000,
-        };
-        orders.set(order.checkoutId, order);
+          expiresAt,
+          draft,
+        });
         return send(201, {
           isSuccess: true,
           code: 'COMMON201',
           message: '생성했습니다.',
-          result: {
-            checkoutId: order.checkoutId,
-            status: 'DRAFT',
-            orderName: `${flight.airlineName} 항공권 · ${stay.hotelName} ${stay.nights}박`,
-            items: [
-              item(
-                'A',
-                'FLIGHT',
-                `${flight.airlineName} ${flightNos} (${flight.passengerCount}명)`,
-                c.flightAmount,
-              ),
-              item(
-                'B',
-                'STAY',
-                `${stay.hotelName} ${stay.nights}박 · ${stay.roomType}`,
-                c.stayAmount,
-              ),
-            ],
-            totalAmount: c.totalAmount,
-            currency: 'KRW',
-            priceChanged: false,
-            passkeyRequired: mandate.approvalMode === 'PASSKEY_EVERY_PAYMENT',
-            expiresAt: iso(order.expiresAt),
-            card: { cardCompany: CARD.cardCompany, cardLast4: CARD.cardLast4 },
-            travelers: picked.map((t) => ({
-              travelerId: t.travelerId,
-              nameKo: t.nameKo,
-              familyName: t.familyName,
-              givenName: t.givenName,
-              passportNumberMasked: t.passport.numberMasked,
-              passportExpiresSoon: expiresBefore(t, safeUntil),
-            })),
-          },
+          result: draft,
         });
       }
       const m = /^\/checkouts\/(\d+)(\/approve|\/cancellation)?$/.exec(path);

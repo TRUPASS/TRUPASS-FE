@@ -2,6 +2,7 @@ import { startAuthentication } from '@simplewebauthn/browser';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { getResponse, http, HttpResponse } from 'msw';
+import { clearOnSignOut } from '@/app/clearOnSignOut';
 import { routes } from '@/app/routes';
 import { mockDb } from '@/mocks/db';
 import { failure, ok } from '@/mocks/fixtures/auth';
@@ -39,11 +40,13 @@ const DRAFT_PROGRESS: CheckoutProgress = {
   totalAmount: 812_000,
   currency: 'KRW',
   failureCode: null,
+  items: [],
   steps: [],
   createdAt: '2026-12-22T00:00:00Z',
   approvedAt: null,
   finishedAt: null,
   cancellation: null,
+  draft: null,
 };
 
 /** 보낸 주문 요청 ('POST /checkouts') */
@@ -69,6 +72,7 @@ const posted = (calls: { call: string }[]) =>
 
 const button = (name: string) => screen.getByRole('button', { name });
 const rail = () => screen.getByRole('region', { name: '결제 금액' });
+const findRail = () => screen.findByRole('region', { name: '결제 금액' });
 const amounts = () => combinationOf(mockDb.findSearch(1, 1)!, Date.now())!;
 
 /** 두 번째 탑승객까지 고르고 셋 다 동의한다 */
@@ -530,6 +534,216 @@ describe('결제 확인: 승인 응답을 받지 못했을 때', () => {
     await act(() => client.refetchQueries({ queryKey: queryKeys.checkout(1) }));
     expect(client.getQueryState(queryKeys.checkout(1))?.status).toBe('error');
     expect(button(QUOTE)).toBeEnabled();
+  });
+});
+
+describe('결제 확인: 금액을 확인한 뒤 새로고침', () => {
+  const NOTED = '?searchId=1&versionNo=1&checkoutId=1';
+  const terms = () => screen.getAllByRole('checkbox');
+
+  /** 금액을 확인하고 새로고침한다: 받아 둔 값은 모두 사라지고 주소만 남는다 */
+  async function reloaded(between?: () => void) {
+    const first = await quoted();
+    await screen.findByRole('button', { name: APPROVE });
+    await waitFor(() => expect(first.router.state.location.search).toBe(NOTED));
+    first.unmount();
+    between?.();
+    return openPay(`${routes.checkout}${first.router.state.location.search}`);
+  }
+
+  it('주소에 적어 둔 주문의 초안으로 같은 화면을 다시 그린다. 새 주문을 만들지 않는다', async () => {
+    readyToPay();
+    const calls = recordCheckouts();
+    const { router } = await reloaded();
+
+    expect(await screen.findByRole('button', { name: APPROVE })).toBeEnabled();
+    const { flightAmount, stayAmount } = amounts();
+    expect(within(rail()).getByText(formatKrw(flightAmount + stayAmount))).toBeInTheDocument();
+    expect(within(rail()).getByText('목업카드 ···· 4821')).toBeInTheDocument();
+    expect(within(rail()).getByRole('timer')).toHaveTextContent(/^(10분 00초|9분 \d\d초)$/);
+    expect(screen.getByText('성인 2명 · 2명 고름')).toBeInTheDocument();
+    for (const box of terms()) expect(box).toBeChecked();
+    expect(router.state.location.search).toBe(NOTED);
+    expect(posted(calls)).toEqual(['POST /checkouts']);
+
+    await userEvent.click(button(APPROVE));
+    await screen.findByRole('heading', { name: '결제를 진행하고 있습니다' });
+    expect(posted(calls)).toEqual(['POST /checkouts', 'POST /checkouts/1/approve']);
+  });
+
+  it('주소에 번호를 적을 때 기록을 늘리지 않고, 초안을 버리면 번호도 지운다', async () => {
+    readyToPay();
+    const { router } = await quoted();
+    await screen.findByRole('button', { name: APPROVE });
+    await waitFor(() => expect(router.state.location.search).toBe(NOTED));
+    expect(router.state.historyAction).toBe('REPLACE');
+
+    await userEvent.click(button('고르기 · 수정'));
+    const dialog = screen.getByRole('dialog', { name: '탑승객 · 투숙객 고르기' });
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'KIM MINSU 선택' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: '완료' }));
+    expect(await within(rail()).findByText(/바뀌었습니다/)).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.search).toBe('?searchId=1&versionNo=1'));
+    expect(router.state.historyAction).toBe('REPLACE');
+  });
+
+  it('견적 유효시간이 지났으면 알리고 금액부터 다시 확인하게 한다', async () => {
+    readyToPay();
+    const calls = recordCheckouts();
+    const { router, client } = await reloaded(() => {
+      const draft = mockDb.draftOf(1)!;
+      mockDb.keepDraft({ ...draft, expiresAt: new Date(Date.now() - 1000).toISOString() });
+    });
+    expect(
+      await within(await findRail()).findByText(/견적 유효시간이 지났습니다/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: APPROVE })).toBeNull();
+    for (const box of terms()) expect(box).not.toBeChecked();
+    await waitFor(() => expect(router.state.location.search).toBe('?searchId=1&versionNo=1'));
+    // 쓰지 않을 초안의 여행자 정보를 남기지 않는다
+    expect(JSON.stringify(client.getQueryData(queryKeys.checkout(1)))).not.toContain('GILDONG');
+
+    expect(await screen.findByText('성인 2명 · 2명 고름')).toBeInTheDocument();
+    for (const box of terms()) await userEvent.click(box);
+    await userEvent.click(button(QUOTE));
+    expect(await screen.findByRole('button', { name: APPROVE })).toBeEnabled();
+    expect(posted(calls)).toEqual(['POST /checkouts', 'POST /checkouts']);
+    await waitFor(() => expect(router.state.location.search).toMatch(/checkoutId=2$/));
+  });
+
+  it.each([
+    ['고른 조합', () => mockDb.updateSearch(1, 1, { selection: OTHER_STAY })],
+    [
+      '여행자의 여권',
+      () => {
+        const passport = { number: 'M99990000', expiresOn: '2032-01-01', issuingCountry: 'KR' };
+        mockDb.updateTraveler(2, { passport });
+      },
+    ],
+    ['여행자의 이름', () => mockDb.updateTraveler(2, { givenName: 'MINSOO' })],
+    ['여행자 목록', () => mockDb.deleteTraveler(2)],
+  ])('그사이 %s이(가) 바뀌었으면 초안을 쓰지 않는다', async (_, change) => {
+    readyToPay();
+    const calls = recordCheckouts();
+    const { router, client } = await reloaded(change);
+    expect(await within(await findRail()).findByText(/바뀌었습니다/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: APPROVE })).toBeNull();
+    for (const box of terms()) expect(box).not.toBeChecked();
+    await waitFor(() => expect(router.state.location.search).toBe('?searchId=1&versionNo=1'));
+    expect(client.getQueryData(queryKeys.checkoutDraft(1))).toBeUndefined();
+    expect(JSON.stringify(client.getQueryData(queryKeys.checkout(1)))).not.toContain('GILDONG');
+    expect(posted(calls)).toEqual(['POST /checkouts']);
+  });
+
+  it('다른 검색의 주소에 적힌 번호면 초안을 쓰지 않는다', async () => {
+    const { user } = readyToPay();
+    await reloadedInto(user.userId);
+    expect(await within(await findRail()).findByText(/바뀌었습니다/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: APPROVE })).toBeNull();
+  });
+
+  /** 2번 검색에서 다른 숙소를 골라 두고, 1번 검색으로 만든 주문 번호를 그 주소에 붙여 연다 */
+  async function reloadedInto(userId: number) {
+    const first = await quoted();
+    await screen.findByRole('button', { name: APPROVE });
+    first.unmount();
+    mockDb.createSearch({
+      userId,
+      flightSentence: '12월 18일 인천에서 도쿄',
+      staySentence: '',
+      experienceSentence: '',
+      startedAt: Date.now() - 60_000,
+      selection: OTHER_STAY,
+    });
+    return openPay(`${routes.checkout}?searchId=2&versionNo=1&checkoutId=1`);
+  }
+
+  it.each<[string, (progress: CheckoutProgress) => HttpResponse<never> | object]>([
+    ['초안이 없으면', (p) => ({ ...p, draft: null })],
+    ['초안의 모양이 다르면', (p) => ({ ...p, draft: { ...p.draft, items: [{ title: 1 }] } })],
+    ['다른 주문의 초안이면', (p) => ({ ...p, draft: { ...p.draft, checkoutId: 9 } })],
+    ['지워진 주문이면(CHECKOUT404_1)', () => HttpResponse.error()],
+  ])('%s 처음부터 확인하게 한다', async (_, change) => {
+    readyToPay();
+    const calls = recordCheckouts();
+    const { router } = await reloaded(() => {
+      server.use(
+        http.get('*/checkouts/1', async ({ request }) => {
+          const res = await getResponse(handlers, request);
+          const { result } = (await res!.json()) as { result: CheckoutProgress };
+          const next = change(result);
+          return next instanceof Response
+            ? HttpResponse.json(failure('CHECKOUT404_1', '주문을 찾을 수 없습니다.'), {
+                status: 404,
+              })
+            : HttpResponse.json(ok(next));
+        }),
+      );
+    });
+    expect(await screen.findByText('성인 2명 · 1명 고름')).toBeInTheDocument();
+    expect(button(QUOTE)).toBeDisabled();
+    expect(within(rail()).queryByText(/바뀌었습니다|지났습니다|찾을 수 없습니다/)).toBeNull();
+    await waitFor(() => expect(router.state.location.search).toBe('?searchId=1&versionNo=1'));
+    await fill();
+    await userEvent.click(button(QUOTE));
+    expect(await screen.findByRole('button', { name: APPROVE })).toBeEnabled();
+    expect(posted(calls)).toEqual(['POST /checkouts', 'POST /checkouts']);
+  });
+
+  it('견주는 동안에는 여행자를 바꾸거나 금액을 다시 확인할 수 없다', async () => {
+    readyToPay();
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await reloaded(() =>
+      server.use(http.get('*/searches/1/versions/1/combination', () => held.then(() => undefined))),
+    );
+    const waiting = await screen.findByRole('button', { name: '앞서 확인한 금액을 불러오는 중' });
+    expect(waiting).toBeDisabled();
+    expect(button('고르기 · 수정')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: QUOTE })).toBeNull();
+    answer();
+    expect(await screen.findByRole('button', { name: APPROVE })).toBeEnabled();
+  });
+
+  it('조합을 불러오지 못하면 새 주문을 만들게 하지 않고, 다시 불러오면 이어받는다', async () => {
+    readyToPay();
+    const calls = recordCheckouts();
+    await reloaded(() =>
+      server.use(
+        http.get('*/searches/1/versions/1/combination', () =>
+          HttpResponse.json(failure('COMMON404', '없습니다.'), { status: 404 }),
+        ),
+      ),
+    );
+    expect(await screen.findByText('없습니다.')).toBeInTheDocument();
+    expect(button(QUOTE)).toBeDisabled();
+    server.resetHandlers();
+    await userEvent.click(button('다시 시도'));
+    expect(await screen.findByRole('button', { name: APPROVE })).toBeEnabled();
+    expect(posted(calls)).toEqual(['POST /checkouts']);
+  });
+
+  it('그사이 결제 권한이 바뀌었으면 승인할 때 거절되고, 금액부터 다시 확인하게 한다', async () => {
+    const { sign } = readyToPay();
+    const { router } = await reloaded(() => void sign());
+    await userEvent.click(await screen.findByRole('button', { name: APPROVE }));
+    expect(await within(rail()).findByText(/결제 권한이 바뀌었습니다/)).toBeInTheDocument();
+    expect(button(QUOTE)).toBeEnabled();
+    await waitFor(() => expect(router.state.location.search).toBe('?searchId=1&versionNo=1'));
+  });
+
+  it('다른 계정으로 바뀌면 이어받던 초안을 보여 주지 않는다', async () => {
+    readyToPay();
+    const { client } = await reloaded();
+    onTestFinished(clearOnSignOut(client));
+    await screen.findByRole('button', { name: APPROVE });
+    act(() => {
+      signInMock({ sub: 'other', email: 'other@example.com', name: '다른사람' });
+    });
+    await waitFor(() => expect(screen.queryByRole('button', { name: APPROVE })).toBeNull());
+    expect(await screen.findByText(/인원 확인|성인/)).toBeInTheDocument();
+    expect(screen.queryByText('KIM MINSU')).toBeNull();
+    expect(client.getQueryData(queryKeys.checkoutDraft(1))).toBeUndefined();
   });
 });
 
