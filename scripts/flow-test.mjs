@@ -1196,16 +1196,23 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     `${sharedText} ${JSON.stringify(sharedSpills)}`,
   );
   const viewed = backend.calls.filter((c) => c.startsWith('GET /shared-trips/'));
+  // 배포 머리글(vercel.json)은 직접 띄운 미리보기 서버에만 붙인다. --base 로 준 서버에 머리글이 없으면
+  // 메타가 붙기 전에 부른 그 서버의 파일에는 주소가 실린다. 다른 곳으로 나가는 것만 본다
+  const deployed = !arg('base');
+  const allowed = leaks.filter((u) => /\/shared(-trips)?\/…$/.test(u));
+  const leaked = leaks.filter(
+    (u) => !allowed.includes(u) && (deployed || !u.startsWith(`${server.base}/`)),
+  );
   ok(
     '공유받은 일정: 토큰 없이 묻고, 주소를 다른 곳에 보내지 않으며 검색에 걸리지 않게 한다',
-    viewed.length === 1 &&
-      !viewed[0].includes('(토큰)') &&
-      leaks.length === 2 &&
-      leaks.every((u) => /\/shared(-trips)?\/…$/.test(u)) &&
+    // 개발 서버는 StrictMode 가 화면을 한 번 더 붙여 두 번 묻는다
+    (deployed ? viewed.length === 1 : viewed.length > 0) &&
+      !viewed.some((c) => c.includes('(토큰)')) &&
+      allowed.length === 1 + viewed.length &&
+      leaked.length === 0 &&
       sharedMeta[0].includes('noindex') &&
       sharedMeta[1] === 'no-referrer' &&
-      // 배포 머리글은 직접 띄운 미리보기 서버에만 붙였다 (--base 로 준 서버에는 없을 수 있다)
-      (Boolean(arg('base')) ||
+      (!deployed ||
         (sharedHead['referrer-policy'] === 'no-referrer' &&
           sharedHead['x-robots-tag'] === 'noindex' &&
           sharedHead['content-security-policy'] !== undefined)),
