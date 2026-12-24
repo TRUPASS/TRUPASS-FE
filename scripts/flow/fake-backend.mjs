@@ -600,11 +600,12 @@ function tripDetail(order, now) {
 }
 
 /** 여행 일정 캘린더 파일 (TripCalendar). 시각은 현지 시각 그대로 적는다 */
-function calendarFile({ summary, flight, stay }) {
+function calendarFile({ summary, flight, stay }, at) {
   const digits = (at) => at.replace(/[-:]/g, '');
   const event = (kind, title, ...when) => [
     'BEGIN:VEVENT',
     `UID:trip-${summary.tripId}-${kind}@trupass`,
+    `DTSTAMP:${digits(iso(at).slice(0, 19))}Z`,
     ...when,
     `SUMMARY:(테스트) ${title}`,
     'END:VEVENT',
@@ -1338,7 +1339,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
             status: 200,
             headers: cors,
             contentType: 'text/calendar;charset=UTF-8',
-            body: calendarFile(tripDetail(order, at)),
+            body: calendarFile(tripDetail(order, at), at),
           });
         // 공유 링크: 여행마다 하나다. 여행이 끝나고 7일 뒤까지 열리는데, 여기 여행은 늘 앞날이라 확정됐는지만 본다
         case 'GET /share':
