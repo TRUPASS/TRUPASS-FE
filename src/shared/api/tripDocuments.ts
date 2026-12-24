@@ -1,8 +1,8 @@
 // 여행 문서함 (백엔드 DocumentController): 영수증 · 확정서 목록과 PDF, 예약 확정 메일. 로그인이 필요하다.
 // PDF 에는 여행자 이름이 있다. 받은 파일은 돌려주기만 하고 캐시 · 저장소 · 로그에 남기지 않는다.
 import { authFetchAs } from '@/shared/auth/authFetch';
-import { ApiError, apiClient, unwrap, type Schemas } from './client';
-import { all, isOneOf, isRecord, isText, isTime, need, readResult, record } from './read';
+import { apiClient, type Schemas } from './client';
+import { all, isOneOf, isRecord, isText, isTime, need, readFile, readResult, record } from './read';
 
 export type DocumentType = Schemas['DocumentType'];
 export type TripDocument = Schemas['TripDocument'];
@@ -75,12 +75,7 @@ export async function getTripPdf(
     parseAs: 'blob',
     fetch: authFetchAs(owner),
   });
-  const file: Blob | undefined = unwrap(res);
-  // 성공 응답인데 PDF 가 아니다(빈 응답 · 안내 페이지 등). 열리지 않는 파일을 저장하지 않는다
-  if (!file?.size || !file.type.startsWith('application/pdf')) {
-    throw new ApiError(res.response.status, undefined);
-  }
-  return file;
+  return readFile(res, 'application/pdf');
 }
 
 /** 확정 메일을 가입 이메일로 다시 보낸다. 이미 보내는 중이면 그 메일의 상태가 온다. 24시간에 5번을 넘으면 DOCUMENT429_1 */

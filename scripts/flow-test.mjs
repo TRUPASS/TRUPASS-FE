@@ -1093,14 +1093,14 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     `${sending} / ${mailed}`,
   );
   /** 누르면 저장되는 파일의 이름과 앞 글자 */
-  const saveBy = async (selector) => {
+  const saveBy = async (selector, letters = 5) => {
     const [file] = await Promise.all([
       page.waitForEvent('download', { timeout: 6000 }).catch(() => null),
       page.click(selector, { timeout: 4000 }),
     ]);
     const path = await file?.path().catch(() => null);
     return file && path
-      ? `${file.suggestedFilename()} ${readFileSync(path, 'latin1').slice(0, 5)}`
+      ? `${file.suggestedFilename()} ${readFileSync(path, 'latin1').slice(0, letters)}`
       : '';
   };
   const orderNo = /TP-\d{8}-0001/.exec(paid)?.[0];
@@ -1131,6 +1131,16 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     receipt === `trupass-${orderNo}-receipt.pdf %PDF-` &&
       stay === `trupass-${orderNo}-stay.pdf %PDF-`,
     `${receipt} / ${stay}`,
+  );
+  const ics = await saveBy('main button:has-text("캘린더에 담기")', 15);
+  const kept = await page
+    .waitForSelector('main [role="status"]:has-text("캘린더 파일을 받았습니다")', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '여행 상세: 캘린더 파일을 받고, 담았다고는 하지 않는다',
+    ics === `trupass-${orderNo}.ics BEGIN:VCALENDAR` && kept.includes('열면 캘린더에 담을 수 있'),
+    `${ics} / ${kept}`,
   );
   await page.dblclick(`#docs ${resend}`, { timeout: 4000 }).catch(() => {});
   const again = await page
@@ -1211,6 +1221,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       watched &&
       cancelling.includes('이 화면을 닫아도 취소는 계속됩니다') &&
       cancelling.includes('지금은 문서를 받을 수 없습니다') &&
+      !cancelling.includes('캘린더에 담기') &&
       !cancelling.includes('예약 확정') &&
       !cancelling.includes('예약을 취소했습니다'),
     `${cancels.length}번 ${watched} ${page.url()} ${cancelling}`,

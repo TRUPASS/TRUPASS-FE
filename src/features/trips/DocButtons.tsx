@@ -1,6 +1,6 @@
 import { Button } from '@/shared/ui/Button';
 import { Spinner } from '@/shared/ui/Status';
-import type { MailAction, PdfAction } from './docActions';
+import type { MailAction, FileAction } from './docActions';
 import type { MailView } from './mailView';
 
 /** 하지 못한 이유. 누른 버튼 가까이에 둔다 */
@@ -18,7 +18,7 @@ export function PdfButton({
   text = 'PDF로 받기',
   size,
 }: {
-  pdf: PdfAction;
+  pdf: FileAction;
   /** 어느 문서의 버튼인지 (스크린리더가 읽는다) */
   name: string;
   text?: string;

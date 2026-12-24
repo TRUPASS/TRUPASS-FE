@@ -15,7 +15,7 @@
 //   주문(결제)   — POST /checkouts · POST /checkouts/{id}/approve · GET /checkouts/{id} (CheckoutDraftService · CheckoutService)
 //                       진행 상태는 승인한 뒤 흐른 시간으로 정한다 (단계마다 0.6초)
 //   예약 취소    — GET · POST /checkouts/{id}/cancellation. 판매자마다 수수료 10%를 떼고 3초 뒤에 끝난다 (CheckoutCancellationService)
-//   내 여행 · 문서함 — GET /trips · GET /trips/{id} · GET …/documents · GET …/documents/pdf · POST …/documents/mail (TripService · DocumentService)
+//   내 여행 · 문서함 — GET /trips · GET /trips/{id} · GET …/calendar · GET …/documents · GET …/documents/pdf · POST …/documents/mail (TripService · DocumentService)
 //                       확정 메일은 요청한 지 3초가 지나면 보낸 것(SENT)이 된다. PDF 는 여는 데 문제없는 빈 문서다
 //   결제 내역 · 알림 — GET /payments · GET /notifications · GET …/unread-count · POST …/read (PaymentHistoryService · NotificationService)
 //                       주문이 끝나거나 취소가 끝난 때를 알림 한 건으로 본다. 한 쪽에 다 담겨 다음 쪽은 없다
@@ -593,6 +593,41 @@ function tripDetail(order, now) {
       feeAmount: order.totalAmount - ended.refundedAmount,
     },
   };
+}
+
+/** 여행 일정 캘린더 파일 (TripCalendar). 시각은 현지 시각 그대로 적는다 */
+function calendarFile({ summary, flight, stay }, at) {
+  const digits = (at) => at.replace(/[-:]/g, '');
+  const event = (kind, title, ...when) => [
+    'BEGIN:VEVENT',
+    `UID:trip-${summary.tripId}-${kind}@trupass`,
+    `DTSTAMP:${digits(iso(at).slice(0, 19))}Z`,
+    ...when,
+    `SUMMARY:(테스트) ${title}`,
+    'END:VEVENT',
+  ];
+  const fly = (kind, leg) =>
+    event(
+      kind,
+      `${flight.airlineName} ${leg.flightNo} ${leg.originName} → ${leg.destinationName}`,
+      `DTSTART:${digits(leg.departingAt)}`,
+      `DTEND:${digits(leg.arrivingAt)}`,
+    );
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Trupass//Trip//KO',
+    ...fly('outbound', flight.outbound),
+    ...fly('inbound', flight.inbound),
+    ...event(
+      'stay',
+      `숙소: ${stay.hotelName}`,
+      `DTSTART;VALUE=DATE:${digits(stay.checkIn)}`,
+      `DTEND;VALUE=DATE:${digits(plusDays(stay.checkOut, 1))}`,
+    ),
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n');
 }
 
 /** 결제 내역 한 줄. 카드로 결제한 뒤의 주문만 나온다 */
@@ -1264,6 +1299,17 @@ export function createFakeBackend({ now = Date.now } = {}) {
       switch (`${req.method()} ${rest}`) {
         case 'GET ':
           return order ? ok(tripDetail(order, at)) : none();
+        case 'GET /calendar':
+          if (!order) return none();
+          if (status !== 'CONFIRMED') {
+            return fail(409, 'TRIP409_1', '예약이 확정된 여행만 캘린더에 담을 수 있습니다.');
+          }
+          return route.fulfill({
+            status: 200,
+            headers: cors,
+            contentType: 'text/calendar;charset=UTF-8',
+            body: calendarFile(tripDetail(order, at), at),
+          });
         case 'GET /documents': {
           if (!order) return none();
           const { orderNo } = tripDetail(order, at).summary;
