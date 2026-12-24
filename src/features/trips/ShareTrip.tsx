@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react';
-import { ApiError } from '@/shared/api/client';
 import { useReloadTrips } from '@/shared/api/queries/tripDocuments';
 import { useEditTripShare, useTripShare } from '@/shared/api/queries/tripShare';
 import { createTripShare, revokeTripShare, type TripShareLink } from '@/shared/api/tripShare';
@@ -141,7 +140,7 @@ function ShareDialog({
       );
       if (TRIP_CHANGED.includes(codeOf(error))) void reloadTrips();
       // 답을 받지 못했을 뿐 서버에서는 만들어졌거나 끊겼을 수 있다. 지금 링크를 다시 읽는다
-      else if (!(error instanceof ApiError && error.status < 500)) void reload();
+      else void reload();
     } finally {
       running.current = false;
       setWork(null);
