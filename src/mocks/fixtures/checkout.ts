@@ -100,6 +100,8 @@ export interface MockCheckout {
   feeRaised?: boolean;
   /** 메일을 다시 보낸 시각들 (epoch ms) */
   mailResentAt?: number[];
+  /** 일정 공유 링크의 token. 끊으면 지운다 */
+  shareToken?: string;
 }
 
 export const CHECKOUT_ERRORS = {

@@ -99,6 +99,7 @@ import {
 } from './fixtures/travelers';
 import { newNotices, notificationView, type MockNotification } from './fixtures/notifications';
 import { paymentsOf } from './fixtures/payments';
+import { sharedTripOf, shareLinkOf, shareUntil } from './fixtures/share';
 import { departed, myTripsOf, tripDetailOf, tripOf, tripSummaryOf } from './fixtures/trips';
 import {
   combinationOf,
@@ -1168,6 +1169,47 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
           'Content-Disposition': `attachment; filename="${calendarNameOf(trip.orderNo)}"`,
         },
       });
+    }),
+
+    // ── 일정 공유 링크 (백엔드 TripShareService). 여행마다 하나이고, 끊으면 token 이 바뀐다 ──
+    http.get(api('/trips/:tripId/share'), async ({ request, params }) => {
+      await delay();
+      const found = ownTrip(request, params.tripId);
+      if (found instanceof Response) return found;
+      return json(ok({ link: shareLinkOf(found.order, Date.now()) }));
+    }),
+
+    http.post(api('/trips/:tripId/share'), async ({ request, params }) => {
+      await delay();
+      const found = ownTrip(request, params.tripId);
+      if (found instanceof Response) return found;
+      const { checkoutId, shareToken = randomBase64Url(32) } = found.order;
+      if (!shareUntil(found.order, Date.now())) {
+        const message = '예약이 확정됐고 끝난 지 7일이 지나지 않은 여행만 공유할 수 있습니다.';
+        return json(failure('TRIP409_2', message), 409);
+      }
+      return json(ok(shareLinkOf(mockDb.updateCheckout(checkoutId, { shareToken })!, Date.now())));
+    }),
+
+    http.delete(api('/trips/:tripId/share'), async ({ request, params }) => {
+      await delay();
+      const found = ownTrip(request, params.tripId);
+      if (found instanceof Response) return found;
+      mockDb.updateCheckout(found.order.checkoutId, { shareToken: undefined });
+      return json(ok(null));
+    }),
+
+    // 로그인하지 않아도 된다. 다만 틀린 토큰을 붙여 오면 백엔드처럼 401 이다
+    http.get(api('/shared-trips/:token'), async ({ request, params }) => {
+      await delay();
+      if (request.headers.has('Authorization')) {
+        const user = signedInUser(request);
+        if (user instanceof Response) return user;
+      }
+      const trip = sharedTripOf(mockDb.findSharedCheckout(String(params.token)), Date.now());
+      return trip
+        ? json(ok(trip))
+        : json(failure('TRIP404_2', '공유가 끝났거나 없는 일정입니다.'), 404);
     }),
 
     // ── 결제 내역 (백엔드 PaymentHistoryService) ──

@@ -116,7 +116,7 @@ function readSummary(raw: unknown): TripSummary {
   };
 }
 
-function readLeg(raw: unknown): TripLeg {
+export function readLeg(raw: unknown): TripLeg {
   const v = record(raw);
   return {
     flightNo: orNull(v.flightNo, isText),
@@ -158,7 +158,7 @@ function readStay(raw: unknown): TripStay {
   };
 }
 
-function readDay(raw: unknown): TripDay {
+export function readDay(raw: unknown): TripDay {
   const v = record(raw);
   return {
     date: need(v.date, isCalendarDate),

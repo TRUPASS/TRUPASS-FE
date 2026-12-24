@@ -717,6 +717,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/trips/{tripId}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 일정 공유 링크 보기
+         * @description 지금 열려 있는 링크. 만들지 않았거나 닫혔으면 link 가 null 이다.
+         */
+        get: operations["findTripShare"];
+        put?: never;
+        /**
+         * 일정 공유 링크 만들기
+         * @description 링크를 아는 사람은 로그인하지 않고 일정을 본다. 화면 주소는 FE 가 token 으로 만든다(/shared/{token}). 여행마다 링크는 하나라, 이미 있으면 같은 token 을 돌려준다. openUntil(한국 날짜, 여행이 끝나고 7일 뒤)까지 열린다. 공유하기 전에 무엇이 보이는지(항공편 · 숙소 · 날짜) 알려 준다.
+         */
+        post: operations["createTripShare"];
+        /**
+         * 일정 공유 끊기
+         * @description 이미 보낸 링크가 바로 닫힌다. 다시 만들면 token 이 바뀐다. 링크가 없어도 성공이다.
+         */
+        delete: operations["revokeTripShare"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shared-trips/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 공유받은 일정 보기 (로그인 없이)
+         * @description Authorization 헤더 없이 부른다(만료된 토큰을 붙이면 열린 경로여도 401 이다). 항공편 · 숙소 · 날짜만 있고 여행자 이름 · 인원 · 예약번호 · 금액은 없다. 링크가 없거나, 주인이 끊었거나, 여행을 취소했거나, 기간이 지났으면 모두 TRIP404_2 라 까닭을 구분할 수 없다.
+         */
+        get: operations["openSharedTrip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trips/{tripId}/documents": {
         parameters: {
             query?: never;
@@ -2281,6 +2329,73 @@ export interface components {
              * @description 판매자 취소 수수료
              */
             feeAmount: number;
+        };
+        /** @description 일정 공유 링크 */
+        TripShareLink: {
+            /** @description 링크를 아는 사람은 누구나 일정을 본다. 저장소 · 로그 · 분석에 남기지 않는다 */
+            token: string;
+            /**
+             * Format: date
+             * @description 이 날(한국 날짜)까지 열린다
+             */
+            openUntil: string;
+        };
+        TripShareStatus: {
+            /** @description 지금 열려 있는 링크. 만들지 않았거나 닫혔으면 null */
+            link?: components["schemas"]["TripShareLink"] | null;
+        };
+        /** @description 공유받은 일정. 여행자 이름 · 인원 · 예약번호 · 금액은 없다 */
+        SharedTrip: {
+            /** @description 실제 예약이 아니다. 탑승 · 투숙에 쓸 수 없다고 알린다 */
+            testBooking: boolean;
+            /** @example 도쿄 3박 4일 */
+            title: string;
+            destinationName?: string | null;
+            /** Format: date */
+            startDate: string;
+            /** Format: date */
+            endDate: string;
+            /** Format: int32 */
+            nights: number;
+            flight: components["schemas"]["SharedFlight"];
+            stay: components["schemas"]["SharedStay"];
+            schedule: components["schemas"]["TripDay"][];
+        };
+        SharedFlight: {
+            airlineName: string;
+            outbound: components["schemas"]["TripFlightLeg"];
+            /** @description 편도면 null */
+            inbound?: components["schemas"]["TripFlightLeg"] | null;
+        };
+        SharedStay: {
+            hotelName: string;
+            address?: string | null;
+            /** Format: double */
+            latitude?: number | null;
+            /** Format: double */
+            longitude?: number | null;
+            /** Format: date */
+            checkIn: string;
+            /** Format: date */
+            checkOut: string;
+        };
+        ApiResponseTripShareLink: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["TripShareLink"];
+        };
+        ApiResponseTripShareStatus: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["TripShareStatus"];
+        };
+        ApiResponseSharedTrip: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["SharedTrip"];
         };
         ApiResponseMyTrips: {
             isSuccess?: boolean;
@@ -4653,6 +4768,130 @@ export interface operations {
                 };
             };
             /** @description TRIP404_1 · TRIP409_1(취소했거나 취소하는 중이거나 확인 중인 여행) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    findTripShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 열려 있는 링크 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTripShareStatus"];
+                };
+            };
+            /** @description TRIP404_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    createTripShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 공유 링크 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTripShareLink"];
+                };
+            };
+            /** @description TRIP404_1 · TRIP409_2(확정된 여행이 아니거나 끝난 지 7일이 지났다) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    revokeTripShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 끊었다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+            /** @description TRIP404_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    openSharedTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 공유받은 일정 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseSharedTrip"];
+                };
+            };
+            /** @description TRIP404_2 */
             default: {
                 headers: {
                     [name: string]: unknown;
