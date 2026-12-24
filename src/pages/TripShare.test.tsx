@@ -155,11 +155,15 @@ describe('일정 공유', () => {
     expect(now.asked).toEqual(['GET', 'DELETE']);
   });
 
-  it('끊은 결과를 받지 못하면 끊었다고 하지 않고 지금 링크를 다시 읽는다', async () => {
+  it.each([
+    ['연결 실패', () => HttpResponse.error()],
+    ['서버 오류', () => refuse(500, 'COMMON500', '서버 에러')],
+    ['까닭을 모르는 거절', () => refuse(403, 'COMMON403', '금지된 요청입니다.')],
+  ])('끊은 결과를 모르면(%s) 끊었다고 하지 않고 지금 링크를 다시 읽는다', async (_name, answer) => {
     const now = serve(LINK);
     now.answer.DELETE = () => {
       now.link = null; // 서버에서는 끊겼다
-      return HttpResponse.error();
+      return answer();
     };
     const dialog = await openDialog();
     await userEvent.click(await dialog.findByRole('button', { name: '공유 끊기' }));
