@@ -3,16 +3,15 @@ import { routes } from './routes';
 
 const SHARED = routes.shared.replace(':token', '');
 
-/** 공유받은 일정의 주소인가. 라우터처럼 경로를 풀어 대소문자 구분 없이 본다 */
-function isShared(url: string): boolean {
-  let href = url;
-  try {
-    href = decodeURIComponent(url);
-  } catch {
-    // 풀 수 없는 주소는 그대로 본다
-  }
-  return href.toLowerCase().includes(SHARED);
-}
+/**
+ * 공유받은 일정의 주소가 들어 있는가. 라우터처럼 %XX 를 풀어 대소문자 구분 없이 본다.
+ * decodeURIComponent 는 잘못된 % 가 하나만 있어도 아무것도 풀지 못해 한 글자씩 푼다
+ */
+const isShared = (url: string) =>
+  url
+    .replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+    .toLowerCase()
+    .includes(SHARED);
 
 /**
  * 방문 통계 · 속도 측정(Vercel)에 보낼 기록. 보내지 않을 기록이면 null.
