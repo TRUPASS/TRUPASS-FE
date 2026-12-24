@@ -1573,6 +1573,20 @@ export function createFakeBackend({ now = Date.now } = {}) {
     expireAccessTokens() {
       access.clear();
     },
+    /** 내일 떠나는 여행인 것처럼 출발 전 안내를 적는다. 서버는 10분마다 찾아 여행마다 한 번, 확정된 여행만 알린다 */
+    remindTomorrow(checkoutId) {
+      const at = now();
+      const order = orders.get(checkoutId);
+      if (tripStatus(checkoutProgress(order, at)) !== 'CONFIRMED') return;
+      noticesOf(order.userId, at); // 앞서 정해진 주문의 결과를 먼저 적는다
+      const subject = tripDetail(order, at).summary.title;
+      addNotice(order.userId, {
+        type: 'DEPARTURE_TOMORROW',
+        subject,
+        checkoutId,
+        createdAt: iso(at),
+      });
+    },
     /** 패스키 초기화를 기다리는 시간(72시간)이 지난 것처럼 만든다 */
     endResetWait() {
       for (const r of resets.values()) r.availableAt = now() - 1000;

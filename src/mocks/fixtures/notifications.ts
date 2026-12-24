@@ -1,7 +1,9 @@
 // Mock 알림. 백엔드(NotificationService · CheckoutStore)는 주문의 결과가 정해질 때 알림을 적는다.
-// 목 서버의 주문은 흐른 시간으로 상태가 정해지므로, 알림을 물을 때 그사이 정해진 결과를 찾아 적는다(syncNotices).
+// 목 서버의 주문은 흐른 시간으로 상태가 정해지므로, 알림을 물을 때 그사이 정해진 결과와 출발 전 안내를 찾아 적는다(syncNotices).
 import type { Schemas } from '@/shared/api/client';
+import { seoulDate } from '@/shared/lib/seoulDate';
 import { cancelMs, CANCELED_AT, checkoutProgressOf, STEP_MS, type MockCheckout } from './checkout';
+import { plusDays, tripSummaryOf } from './trips';
 
 export type MockNoticeType = Schemas['NotificationType'];
 
@@ -17,7 +19,7 @@ export interface MockNotification {
   key: string;
 }
 
-type Notice = Pick<MockNotification, 'type' | 'createdAt'>;
+type Notice = Pick<MockNotification, 'type' | 'createdAt'> & { subject?: string };
 
 /** 지금까지 정해진 이 주문의 결과들 */
 function outcomesOf(order: MockCheckout, now: number): Notice[] {
@@ -44,7 +46,28 @@ function outcomesOf(order: MockCheckout, now: number): Notice[] {
   return found;
 }
 
-/** 이 사람의 주문에서 아직 적지 않은 결과를 오래된 순으로 */
+const REMINDERS = [
+  ['DEPARTURE_SOON', 7],
+  ['DEPARTURE_TOMORROW', 1],
+] as const;
+
+/**
+ * 지금까지 보낸 출발 전 안내(DepartureReminder). 안내할 날 한국 시간 9시에 확정된 여행만 알리고,
+ * 그날이 된 뒤에 예약했으면 건너뛴다. 멈추는 일이 없는 목 서버는 늦게 보내지 않는다
+ */
+function remindersOf(order: MockCheckout, now: number): Notice[] {
+  const { approvedAt, trip } = order;
+  if (approvedAt === undefined || !trip) return [];
+  return REMINDERS.flatMap(([type, days]) => {
+    const dueOn = plusDays(trip.flight.outbound.departingAt.slice(0, 10), -days);
+    const createdAt = Date.parse(`${dueOn}T09:00:00+09:00`);
+    if (now < createdAt || seoulDate(approvedAt) >= dueOn) return [];
+    const then = tripSummaryOf(order, createdAt);
+    return then?.status === 'CONFIRMED' ? [{ type, createdAt, subject: then.title }] : [];
+  });
+}
+
+/** 이 사람의 주문에서 아직 적지 않은 결과와 출발 전 안내를 오래된 순으로 */
 export const newNotices = (
   orders: MockCheckout[],
   known: MockNotification[],
@@ -52,10 +75,10 @@ export const newNotices = (
 ): Omit<MockNotification, 'notificationId' | 'read'>[] =>
   orders
     .flatMap((order) =>
-      outcomesOf(order, now).map((notice) => ({
+      [...outcomesOf(order, now), ...remindersOf(order, now)].map((notice) => ({
+        subject: order.orderName,
         ...notice,
         userId: order.userId,
-        subject: order.orderName,
         checkoutId: order.checkoutId,
         key: `${order.checkoutId}.${notice.type}.${notice.createdAt}`,
       })),

@@ -1179,6 +1179,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     tr.places === '/places?searchId=1&versionNo=2',
     tr.places,
   );
+  backend.remindTomorrow(1);
   // 예약 취소: 견적을 본 뒤 패스키로 확인하고 취소한다. 결과는 그 여행의 화면이 스스로 다시 읽어 보여 준다
   await page.evaluate(fakePasskey, 0);
   await page.click('section:has(h2:has-text("예약 취소")) button');
@@ -1265,7 +1266,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   // 알림: 종에 읽지 않은 수가 있고, 목록을 보면 읽은 것이 된다
   const BELL = '.hdr a[href="/notifications"]';
   const rung = await page
-    .waitForSelector(`${BELL}[aria-label="알림, 읽지 않은 알림 2건"]`, { timeout: 4000 })
+    .waitForSelector(`${BELL}[aria-label="알림, 읽지 않은 알림 3건"]`, { timeout: 4000 })
     .then(() => page.textContent('.bell-n'))
     .catch(() => '');
   await go(
@@ -1282,14 +1283,20 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   const reads = backend.calls.filter((c) => c === 'POST /notifications/read (토큰)');
   ok(
     '알림: 종에 읽지 않은 수를 보여 주고, 목록을 보여 준 뒤 한 번만 읽음으로 바꾼다',
-    rung === '2' &&
-      notices.length === 2 &&
+    rung === '3' &&
+      notices.length === 3 &&
       notices[0].includes('예약을 취소했습니다') &&
-      notices[1].includes('예약이 확정됐습니다') &&
+      notices[2].includes('예약이 확정됐습니다') &&
       notices.every((t) => t.includes('새 알림')) &&
       quiet &&
       reads.length === 1,
     `${rung} ${quiet} ${reads.length}번 ${notices.join(' | ')}`,
+  );
+  ok(
+    '알림: 출발 하루 전 안내는 받은 날에만 내일이라고 하고, 메일을 보냈다고 하지 않는다',
+    /여행이 내일 시작됩니다(새 알림)?오사카 2박 3일/.test(notices[1] ?? '') &&
+      !notices[1].includes('메일'),
+    notices[1],
   );
   await go(
     page,

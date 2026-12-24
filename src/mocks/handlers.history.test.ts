@@ -1,5 +1,6 @@
 import { getUnreadCount, listNotifications, markRead } from '@/shared/api/notifications';
 import { listPayments } from '@/shared/api/payments';
+import { listTrips } from '@/shared/api/trips';
 import { authFetch } from '@/shared/auth/authFetch';
 import { signInMock } from '@/test/mockSession';
 import { mockDb } from './db';
@@ -121,6 +122,43 @@ describe('목 알림', () => {
     expect(await markRead(userId, items[1]!.notificationId)).toBe(1);
     const again = await listNotifications(userId, null);
     expect(again.items.map((n) => n.read)).toEqual([false, true, true, true]);
+  });
+
+  it('출발 일주일 전과 하루 전 한국 시간 9시에 확정된 여행만 한 번씩 알린다', async () => {
+    const { userId } = signInMock();
+    const kept = order(userId);
+    order(userId, { cancel: 'done' });
+    const { startDate, title } = (await listTrips()).upcoming[0]!;
+    /** 출발 days 일 전 한국 시각 hour 시에 받는 출발 전 안내 */
+    const askAt = async (days: number, hour: string) => {
+      const day = new Date(Date.parse(startDate) - days * 86_400_000).toISOString().slice(0, 10);
+      vi.setSystemTime(`${day}T${hour}:00+09:00`);
+      signInMock();
+      const { items } = await listNotifications(userId, null);
+      return items.filter((n) => n.type.startsWith('DEPARTURE_'));
+    };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => void vi.useRealTimers());
+    expect(await askAt(7, '08:59')).toEqual([]);
+    const [soon, ...rest] = await askAt(7, '09:00');
+    expect(rest).toEqual([]);
+    expect(soon).toMatchObject({ type: 'DEPARTURE_SOON', checkoutId: kept, subject: title });
+    expect(await askAt(1, '08:59')).toEqual([soon]);
+    expect(await askAt(1, '21:30')).toMatchObject([{ type: 'DEPARTURE_TOMORROW' }, soon!]);
+    expect(await askAt(-3, '10:00')).toHaveLength(2);
+  });
+
+  it('안내할 날이 된 뒤에 예약한 여행은 그 안내를 건너뛴다', async () => {
+    const { userId } = signInMock();
+    const mine = order(userId);
+    const { startDate } = (await listTrips()).upcoming[0]!;
+    const booked = mockDb.checkoutsOf(userId).find((o) => o.checkoutId === mine)!;
+    booked.approvedAt = Date.parse(`${startDate}T00:00:00+09:00`) - 3 * 86_400_000;
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(`${startDate}T12:00:00+09:00`) });
+    onTestFinished(() => void vi.useRealTimers());
+    signInMock();
+    const { items } = await listNotifications(userId, null);
+    expect(items.map((n) => n.type).sort()).toEqual(['BOOKING_CONFIRMED', 'DEPARTURE_TOMORROW']);
   });
 
   it('읽은 번호는 양의 정수만 받는다', async () => {
