@@ -620,6 +620,14 @@ describe('결제 확인: 금액을 확인한 뒤 새로고침', () => {
         mockDb.updateTraveler(2, { passport });
       },
     ],
+    [
+      // 가린 번호는 앞과 같은 *****5671 이다
+      '끝 네 자리가 같은 다른 여권',
+      () => {
+        const passport = { number: 'X99995671', expiresOn: '2032-01-01', issuingCountry: 'KR' };
+        mockDb.updateTraveler(2, { passport });
+      },
+    ],
     ['여행자의 이름', () => mockDb.updateTraveler(2, { givenName: 'MINSOO' })],
     ['여행자 목록', () => mockDb.deleteTraveler(2)],
   ])('그사이 %s이(가) 바뀌었으면 초안을 쓰지 않는다', async (_, change) => {
@@ -723,11 +731,115 @@ describe('결제 확인: 금액을 확인한 뒤 새로고침', () => {
     expect(posted(calls)).toEqual(['POST /checkouts']);
   });
 
+  it('조합을 불러오지 못한 동안 여행자를 고치면, 다시 불러와도 이어받지 않는다', async () => {
+    readyToPay();
+    await reloaded(() =>
+      server.use(
+        http.get('*/searches/1/versions/1/combination', () =>
+          HttpResponse.json(failure('COMMON404', '없습니다.'), { status: 404 }),
+        ),
+      ),
+    );
+    expect(await screen.findByText('없습니다.')).toBeInTheDocument();
+    await userEvent.click(button('고르기 · 수정'));
+    const picker = screen.getByRole('dialog', { name: '탑승객 · 투숙객 고르기' });
+    await userEvent.click(within(picker).getByRole('button', { name: 'KIM MINSU 수정' }));
+    const editor = await screen.findByRole('form', { name: '여행자 정보 수정' });
+    // 끝 네 자리가 같은 여권이라 가린 번호는 그대로다
+    await userEvent.type(within(editor).getByLabelText(/여권번호/), 'X99995671');
+    fireEvent.change(within(editor).getByLabelText(/만료일/), { target: { value: '2032-01-01' } });
+    await userEvent.click(within(editor).getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(mockDb.findTraveler(2)?.passport?.number).toBe('X99995671'));
+    server.resetHandlers();
+    await userEvent.click(await screen.findByRole('button', { name: '완료' }));
+    await userEvent.click(button('다시 시도'));
+    expect(await within(rail()).findByText(/바뀌었습니다/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: APPROVE })).toBeNull();
+  });
+
+  it('견주는 동안 유효시간이 지나면 이어받지 않는다', async () => {
+    readyToPay();
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await reloaded(() => {
+      const expiresAt = new Date(Date.now() + 1500).toISOString();
+      mockDb.keepDraft({ ...mockDb.draftOf(1)!, expiresAt });
+      server.use(http.get('*/searches/1/versions/1/combination', () => held.then(() => undefined)));
+    });
+    await screen.findByRole('button', { name: '앞서 확인한 금액을 불러오는 중' });
+    const expired = /견적 유효시간이 지났습니다/;
+    expect(await within(rail()).findByText(expired, {}, { timeout: 3000 })).toBeInTheDocument();
+    answer();
+    expect(await screen.findByText('우에노 스테이 인')).toBeInTheDocument();
+    expect(within(rail()).getByText(expired)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: APPROVE })).toBeNull();
+    for (const box of terms()) expect(box).not.toBeChecked();
+  });
+
+  /** 이어받은 초안의 여행자를 한 명 빼서 그 초안을 버린다 */
+  async function dropDraft() {
+    await userEvent.click(button('고르기 · 수정'));
+    const dialog = screen.getByRole('dialog', { name: '탑승객 · 투숙객 고르기' });
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'KIM MINSU 선택' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: '완료' }));
+    expect(await within(rail()).findByText(/바뀌었습니다/)).toBeInTheDocument();
+  }
+
+  it('이어받은 초안을 버리면 그 초안에 한 동의도 끄고, 늦게 온 답으로 초안을 다시 남기지 않는다', async () => {
+    readyToPay();
+    const { client } = await reloaded();
+    await screen.findByRole('button', { name: APPROVE });
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.use(http.get('*/checkouts/1', () => held.then(() => undefined)));
+    const reading = client.refetchQueries({ queryKey: queryKeys.checkout(1) });
+    await dropDraft();
+    for (const box of terms()) expect(box).not.toBeChecked();
+
+    // 버리기 전에 보낸 조회의 답과, 그 뒤에 다시 읽은 답
+    for (const read of [() => reading, () => client.refetchQueries()]) {
+      answer();
+      await act(read);
+      const kept = client.getQueryData<CheckoutProgress>(queryKeys.checkout(1));
+      expect(kept).toMatchObject({ status: 'DRAFT', draft: null });
+      expect(client.getQueryData(queryKeys.checkoutDraft(1))).toBeUndefined();
+    }
+  });
+
+  it('버린 주문이 다른 탭에서 승인됐으면 새 초안을 만들기 전에는 결제 진행으로 보낸다', async () => {
+    readyToPay();
+    const { router, client } = await reloaded();
+    await screen.findByRole('button', { name: APPROVE });
+    await dropDraft();
+    mockDb.updateCheckout(1, { approvedAt: Date.now() });
+    await act(() => client.refetchQueries({ queryKey: queryKeys.checkout(1) }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(routes.paying));
+  });
+
+  it('새 초안을 만든 뒤에는 앞 주문의 상태로 화면을 옮기지 않는다', async () => {
+    readyToPay();
+    const { router, client } = await reloaded();
+    await screen.findByRole('button', { name: APPROVE });
+    await dropDraft();
+    await fill();
+    await userEvent.click(button(QUOTE));
+    expect(await screen.findByRole('button', { name: APPROVE })).toBeEnabled();
+    await waitFor(() => expect(router.state.location.search).toMatch(/checkoutId=2$/));
+
+    mockDb.updateCheckout(1, { approvedAt: Date.now() });
+    await act(() => client.refetchQueries());
+    expect(router.state.location.pathname).toBe(routes.checkout);
+    expect(button(APPROVE)).toBeEnabled();
+  });
+
   it('그사이 결제 권한이 바뀌었으면 승인할 때 거절되고, 금액부터 다시 확인하게 한다', async () => {
     const { sign } = readyToPay();
     const { router } = await reloaded(() => void sign());
     await userEvent.click(await screen.findByRole('button', { name: APPROVE }));
     expect(await within(rail()).findByText(/결제 권한이 바뀌었습니다/)).toBeInTheDocument();
+    // 앞 초안에 한 동의를 새 주문에 쓰지 않는다
+    expect(button(QUOTE)).toBeDisabled();
+    for (const box of terms()) await userEvent.click(box);
     expect(button(QUOTE)).toBeEnabled();
     await waitFor(() => expect(router.state.location.search).toBe('?searchId=1&versionNo=1'));
   });
