@@ -57,7 +57,26 @@ export const PRIVACY_TEXT: readonly LegalSection[] = [
     ],
   },
   {
-    title: '4. 탈퇴하면 바로 지우는 정보',
+    title: '4. 일정 공유 링크',
+    blocks: [
+      {
+        p: '회원이 여행의 공유 링크를 만들면, 링크를 아는 사람은 누구나 로그인하지 않고 항공편 · 숙소 · 날짜를 볼 수 있습니다. 여행자 이름 · 예약번호 · 결제 금액은 보이지 않습니다.',
+      },
+      {
+        p: '회원이 공유를 끊거나, 여행을 취소하거나, 탈퇴하거나, 여행이 끝나고 7일이 지나면 링크가 닫힙니다.',
+      },
+    ],
+  },
+  {
+    title: '5. 결제하지 않은 주문',
+    blocks: [
+      {
+        p: '주문을 만들고 결제하지 않으면, 그 주문을 승인 기한이 지나고 하루 뒤에 지웁니다. 주문에 적힌 여행자 이름 · 생년월일 · 여권 정보도 함께 지웁니다.',
+      },
+    ],
+  },
+  {
+    title: '6. 탈퇴하면 바로 지우는 정보',
     blocks: [
       {
         list: [
@@ -72,7 +91,7 @@ export const PRIVACY_TEXT: readonly LegalSection[] = [
     ],
   },
   {
-    title: '5. 탈퇴해도 남는 기록',
+    title: '7. 탈퇴해도 남는 기록',
     blocks: [
       {
         list: [
@@ -87,7 +106,7 @@ export const PRIVACY_TEXT: readonly LegalSection[] = [
     ],
   },
   {
-    title: '6. 백업',
+    title: '8. 백업',
     blocks: [
       {
         p: '하루에 한 번 만드는 백업은 약 7일, 새 버전을 배포하기 전에 만드는 백업은 배포 7번 동안 남습니다. 그동안에는 탈퇴한 회원의 정보도 백업에 들어 있습니다.',
@@ -95,7 +114,7 @@ export const PRIVACY_TEXT: readonly LegalSection[] = [
     ],
   },
   {
-    title: '7. 회원이 할 수 있는 일',
+    title: '9. 회원이 할 수 있는 일',
     blocks: [
       {
         list: [
@@ -107,7 +126,7 @@ export const PRIVACY_TEXT: readonly LegalSection[] = [
     ],
   },
   {
-    title: '8. 브라우저에 저장하는 값',
+    title: '10. 브라우저에 저장하는 값',
     blocks: [
       {
         p: '로그인 상태를 이어 가는 데 필요한 토큰과, 다음 화면에서 이어 쓸 검색 문장을 이 브라우저의 저장소에 둡니다. 로그아웃하면 로그인 토큰을 지웁니다.',
@@ -115,11 +134,11 @@ export const PRIVACY_TEXT: readonly LegalSection[] = [
     ],
   },
   {
-    title: '9. 개인정보 보호책임자와 문의',
+    title: '11. 개인정보 보호책임자와 문의',
     blocks: [{ company: ['privacyOfficer', 'phone', 'email'] }],
   },
   {
-    title: '10. 처리방침의 변경',
+    title: '12. 처리방침의 변경',
     blocks: [
       {
         p: '이 처리방침을 바꾸면 판을 올리고, 서비스를 계속 이용하기 전에 다시 동의를 받습니다.',
