@@ -18,6 +18,10 @@ export const CHECKOUT_POLL_MS = 1500;
 /** 취소는 판매자가 답하지 않으면 몇 분 걸린다. 처음 몇 번만 자주 읽고 그 뒤로는 천천히 읽는다 */
 export const CANCEL_POLL_MS = 10_000;
 const CANCEL_QUICK_READS = 20;
+/** 승인 전 주문이 다른 탭에서 승인됐는지 보는 간격 */
+export const DRAFT_POLL_MS = 5000;
+/** 초안은 10분이 지나면 승인할 수 없다. 그 뒤로는 저절로 읽지 않는다 */
+const DRAFT_READS = 150;
 
 /** 받아 둔 초안을 버리지 않는 시간. 결제 진행 화면이 카드를 여기서 읽는다 */
 const DRAFT_KEEP_MS = 30 * 60 * 1000;
@@ -70,8 +74,9 @@ const dropped = new WeakMap<QueryClient, Set<number>>();
 /**
  * 주문의 진행 상태. 진행 중이면 끝날 때까지 다시 읽는다. checkoutId 가 null 이면 조회하지 않는다.
  * 조회가 실패해도 결제가 실패한 것이 아니므로, 이미 받은 상태는 그대로 두고 계속 읽는다.
+ * watchDraft: 승인 전이어도 다시 읽어 다른 탭에서 승인됐는지 본다
  */
-export function useCheckout(checkoutId: number | null) {
+export function useCheckout(checkoutId: number | null, { watchDraft = false } = {}) {
   const queryClient = useQueryClient();
   return useQuery({
     queryKey: queryKeys.checkout(checkoutId ?? 0),
@@ -89,8 +94,12 @@ export function useCheckout(checkoutId: number | null) {
     staleTime: 0,
     // 다시 읽기가 재시도를 대신한다
     retry: false,
-    refetchInterval: ({ state }) =>
-      checkoutPollInterval(state.data, state.error, state.dataUpdateCount),
+    refetchInterval: ({ state }) => {
+      const next = checkoutPollInterval(state.data, state.error, state.dataUpdateCount);
+      const waiting = watchDraft && !state.error && state.data?.status === 'DRAFT';
+      return waiting && state.dataUpdateCount < DRAFT_READS ? DRAFT_POLL_MS : next;
+    },
+    refetchOnWindowFocus: watchDraft,
   });
 }
 

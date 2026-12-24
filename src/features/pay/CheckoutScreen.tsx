@@ -34,6 +34,7 @@ function CheckoutForm({
   onDraft?: (checkoutId: number | null) => void;
 }) {
   const { searchId, versionNo } = searchKey;
+  const queryClient = useQueryClient();
   const combination = useCombination(searchId, versionNo);
   const selection = usePickTravelers(
     searchKey,
@@ -54,12 +55,20 @@ function CheckoutForm({
       ])
     : null;
   const { query } = selection;
+  // 한쪽을 불러오지 못한 사이 다른 탭에서 나머지를 고쳤을 수 있다. 초안과 견줄 것이 있으면 둘 다 새로 읽는다
+  const reread = () => {
+    void queryClient.resetQueries({ queryKey: queryKeys.combination(searchId, versionNo) });
+    void queryClient.resetQueries({ queryKey: queryKeys.travelers });
+  };
+  const onRetry = saved ? reread : undefined;
+  const reading = combination.isFetching || query.isFetching;
   const flow = useCheckoutFlow({
     searchKey,
     basis,
     travelerIds: selection.ids,
     saved: saved?.draft ?? null,
-    savedMatches: saved && c && query.data ? sameOrder(saved, c, selection.picked) : null,
+    savedMatches:
+      saved && c && query.data && !reading ? sameOrder(saved, c, selection.picked) : null,
     savedStuck: (!c && combination.isError) || (!query.data && query.isError),
     // 이 초안을 만들 때 세 가지 모두 직접 체크했다
     onResume: () => {
@@ -91,8 +100,13 @@ function CheckoutForm({
   return (
     <div className="two">
       <div className="two-m">
-        <OrderItems combination={combination} draft={draft} searchKey={searchKey} />
-        <PayTravelers selection={selection} locked={locked} draft={draft} />
+        <OrderItems
+          combination={combination}
+          draft={draft}
+          searchKey={searchKey}
+          onRetry={onRetry}
+        />
+        <PayTravelers selection={selection} locked={locked} draft={draft} onRetry={onRetry} />
         <MandateCheck
           total={draft?.totalAmount ?? null}
           items={draft ? draft.items.map((i) => i.category) : ORDER_ITEMS}
@@ -119,9 +133,12 @@ function CheckoutForm({
 function ResumeOrder({ checkoutId, searchKey }: { checkoutId: number; searchKey: SearchKey }) {
   /** 화면이 지금 쓰는 초안의 번호 */
   const [using, setUsing] = useState<number | null>(checkoutId);
-  const replaced = using !== null && using !== checkoutId;
+  /** 새 초안을 만든 적이 있다. 그 초안을 버려도 앞 주문을 다시 보지 않는다 */
+  const [replaced, setReplaced] = useState(false);
+  if (!replaced && using !== null && using !== checkoutId) setReplaced(true);
   const { data, error, errorUpdateCount, isFetchedAfterMount } = useCheckout(
     replaced ? null : checkoutId,
+    { watchDraft: true },
   );
   /** 이 주문은 승인되지 않은 것을 확인했다(이어받을 초안). 그 뒤의 다시 읽기가 실패해도 쓰던 화면을 닫지 않는다 */
   const [cleared, setCleared] = useState<{ saved: SavedOrder | null } | null>(null);
