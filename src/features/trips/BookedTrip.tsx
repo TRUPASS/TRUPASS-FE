@@ -8,6 +8,7 @@ import type {
   TripScheduleType,
   TripSummary,
 } from '@/shared/api/trips';
+import { AddToCalendar } from './AddToCalendar';
 import { CancelNotice } from './CancelNotice';
 import { shownStatus, type CancelStage } from './cancelStage';
 import { LoadFailed, Loading } from './LoadNotice';
@@ -112,11 +113,12 @@ export function BookedTrip({
   busy: boolean;
   retry: () => void;
 }) {
+  const status = shownStatus(stage, summary.status);
   const hasFree = detail?.schedule.some((day) => day.items.includes('FREE')) ?? false;
   return (
     <TripFrame
       title={summary.title}
-      badge={<TripStatusBadge status={shownStatus(stage, summary.status)} />}
+      badge={<TripStatusBadge status={status} />}
       when={whenText(summary)}
       facts={[
         ['기간', periodText(summary)],
@@ -158,6 +160,7 @@ export function BookedTrip({
           )}
         </div>
       )}
+      {status === 'CONFIRMED' && <AddToCalendar trip={summary} />}
     </TripFrame>
   );
 }

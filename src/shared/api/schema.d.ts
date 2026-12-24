@@ -697,6 +697,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/trips/{tripId}/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 여행 일정 캘린더 파일(.ics)
+         * @description 가는 편 · 오는 편(시각이 있는 일정)과 숙소(종일 일정)를 담은 iCalendar 파일이다. 성공하면 ApiResponse 로 감싸지 않은 text/calendar 이고, 실패하면 다른 API 처럼 JSON 이다. Authorization 헤더가 필요해 링크로 바로 열 수 없다(받아서 blob 으로 저장한다). 파일 이름은 trupass-{orderNo}.ics 를 쓴다(Content-Disposition 은 CORS 로 읽을 수 없다). 예약번호와 여행자 이름은 넣지 않는다.
+         */
+        get: operations["downloadTripCalendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trips/{tripId}/documents": {
         parameters: {
             query?: never;
@@ -4602,6 +4622,37 @@ export interface operations {
                 };
             };
             /** @description COMMON400_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadTripCalendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 캘린더 파일 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/calendar": string;
+                };
+            };
+            /** @description TRIP404_1 · TRIP409_1(취소했거나 취소하는 중이거나 확인 중인 여행) · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;

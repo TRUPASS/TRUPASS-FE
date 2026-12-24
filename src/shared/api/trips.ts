@@ -1,5 +1,6 @@
 // 내 여행 (백엔드 TripController). 로그인이 필요하다. 예약이 끝난 주문만 나오고, 여행 ID 는 주문 ID(checkoutId)와 같다.
 // 값은 주문할 때의 것이라 검색에서 조합을 바꿔도 달라지지 않는다. 금액은 서버 값을 그대로 쓰고 더하거나 빼지 않는다.
+import { authFetchAs } from '@/shared/auth/authFetch';
 import { isCalendarDate } from '@/shared/lib/seoulDate';
 import { apiClient, type Schemas } from './client';
 import {
@@ -13,6 +14,7 @@ import {
   Malformed,
   need,
   orNull,
+  readFile,
   readResult,
   record,
   type Check,
@@ -238,4 +240,17 @@ export async function getTrip(tripId: number): Promise<TripDetail> {
     if (detail.summary.tripId !== tripId) throw new Malformed();
     return detail;
   });
+}
+
+/**
+ * 여행 일정 캘린더 파일(.ics). 버튼을 누른 사람(owner)의 토큰으로만 보낸다.
+ * 취소했거나 취소하는 중이거나 확인 중인 여행이면 TRIP409_1
+ */
+export async function getTripCalendar(tripId: number, owner: number): Promise<Blob> {
+  const res = await apiClient.GET('/trips/{tripId}/calendar', {
+    params: { path: { tripId } },
+    parseAs: 'blob',
+    fetch: authFetchAs(owner),
+  });
+  return readFile(res, 'text/calendar');
 }
