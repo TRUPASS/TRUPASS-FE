@@ -64,6 +64,9 @@ function refreshOnChange(client: QueryClient, { checkoutId, status }: CheckoutPr
   for (const queryKey of FOLLOWS) void client.invalidateQueries({ queryKey, refetchType });
 }
 
+/** 화면에서 버린 초안의 주문 번호. 그 뒤에 온 답의 초안(여행자 정보가 들어 있다)은 캐시에 넣지 않는다 */
+const dropped = new WeakMap<QueryClient, Set<number>>();
+
 /**
  * 주문의 진행 상태. 진행 중이면 끝날 때까지 다시 읽는다. checkoutId 가 null 이면 조회하지 않는다.
  * 조회가 실패해도 결제가 실패한 것이 아니므로, 이미 받은 상태는 그대로 두고 계속 읽는다.
@@ -77,7 +80,9 @@ export function useCheckout(checkoutId: number | null) {
       if (owner === undefined) throw new AccountChangedError();
       const progress = await getCheckout(checkoutId!, owner);
       refreshOnChange(queryClient, progress);
-      return progress;
+      return dropped.get(queryClient)?.has(progress.checkoutId)
+        ? { ...progress, draft: null }
+        : progress;
     },
     enabled: checkoutId !== null,
     // 화면을 열 때마다 지금 상태를 묻는다. 끝난 주문도 결제가 결제사에서 취소되면 운영자 확인으로 바뀔 수 있다
@@ -167,9 +172,10 @@ export function useKeepCheckout() {
       },
       [queryClient],
     ),
-    /** 버린 초안(여행자 정보가 들어 있다)을 캐시에서 지운다. 진행 상태에 딸려 온 것도 지운다 */
+    /** 버린 초안(여행자 정보가 들어 있다)을 캐시에서 지운다. 진행 상태에 딸려 온 것도 지우고, 나중에 다시 읽어도 넣지 않는다 */
     drop: useCallback(
       (checkoutId: number) => {
+        dropped.set(queryClient, (dropped.get(queryClient) ?? new Set()).add(checkoutId));
         queryClient.removeQueries({ queryKey: queryKeys.checkoutDraft(checkoutId) });
         queryClient.setQueryData<CheckoutProgress>(queryKeys.checkout(checkoutId), (prev) =>
           prev?.draft ? { ...prev, draft: null } : prev,

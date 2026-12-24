@@ -52,6 +52,8 @@ interface FlowInput {
   savedStuck: boolean;
   /** saved 를 이어받았다 */
   onResume: () => void;
+  /** 쓰고 있거나 견주고 있는 초안의 번호가 바뀌었다. 없으면 null */
+  onDraft?: (checkoutId: number | null) => void;
 }
 
 const inTime = (draft: CheckoutDraft) => Date.parse(draft.expiresAt) > Date.now();
@@ -73,6 +75,7 @@ export function useCheckoutFlow({
   savedMatches,
   savedStuck,
   onResume,
+  onDraft,
 }: FlowInput) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -119,19 +122,17 @@ export function useCheckoutFlow({
   }
 
   // 화면에서 버린 초안은 캐시에서도 지운다 (여행자 이름 · 가린 여권번호가 들어 있다).
-  // 받자마자 버려 화면에 한 번도 나오지 않은 초안도 있어 그릴 때마다 본다
+  // 만들자마자 버려 화면에 한 번도 나오지 않은 초안도 있어 그릴 때마다 본다
   const { draft: keepDraft, drop } = keep;
   const kept = useRef<number | null>(null);
   const owner = useSignedInUser()?.userId;
   useEffect(() => {
     if (!waiting) return;
     keepDraft(owner, waiting);
-    kept.current = waiting.checkoutId;
   }, [waiting, owner, keepDraft]);
-  // 유효시간이 지나 이어받지 않은 초안은 진행 상태에 딸려 온 채로 남아 있다
   useEffect(() => {
-    if (saved && !inTime(saved)) drop(saved.checkoutId);
-  }, [saved, drop]);
+    if (saved && saved.checkoutId !== draftId) drop(saved.checkoutId);
+  }, [saved, draftId, drop]);
   useEffect(() => {
     if (kept.current === null || kept.current === draftId) return;
     drop(kept.current);
@@ -145,11 +146,16 @@ export function useCheckoutFlow({
     setParams((now) => withCheckoutId(now, draftId), { replace: true, preventScrollReset: true });
   }, [noted, draftId, setParams]);
 
-  const expiresAt = held && draft && !busy && !unsure ? Date.parse(draft.expiresAt) : null;
+  useEffect(() => onDraft?.(draftId), [onDraft, draftId]);
+
+  // 견주는 동안에 유효시간이 지난 초안도 이어받지 않는다
+  const timed = waiting ?? (held ? draft : null);
+  const expiresAt = timed && !busy && !unsure ? Date.parse(timed.expiresAt) : null;
   useEffect(() => {
     if (expiresAt === null) return;
     const timer = window.setTimeout(
       () => {
+        setWaiting(null);
         setHeld(null);
         setProblem(EXPIRED);
       },
