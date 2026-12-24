@@ -1,5 +1,6 @@
 // 주문(결제) (백엔드 CheckoutController). 로그인이 필요하다.
 // 초안(createCheckout) → 승인(approveCheckout) → 진행 상태(getCheckout) 순서다. 돈은 승인한 뒤에만 움직인다.
+// 승인하기 전이면 진행 상태에 초안이 함께 온다. 새로고침한 결제 확인이 이것으로 이어진다.
 // 끝난 예약은 환불 견적(getCancellationQuote)을 본 뒤 취소(cancelCheckout)하고, 진행 상태로 결과를 본다.
 // 금액은 모두 서버가 정한 값이고 여기서 더하거나 빼지 않는다. 여행자 · 재확인 토큰은 저장소 · console · 에러 리포트에 넣지 않는다.
 import { authFetchAs } from '@/shared/auth/authFetch';
@@ -74,19 +75,23 @@ export interface CancellationQuote {
   items: { title: string; amount: number; refundAmount: number; feeAmount: number }[];
 }
 
-/** 주문 진행 상태. 상품 · 판매자 이름과 단계별 시각은 오지 않는다 */
+/** 주문 진행 상태. 판매자 이름과 단계별 시각은 오지 않는다 */
 export interface CheckoutProgress {
   checkoutId: number;
   status: CheckoutStatus;
   totalAmount: number;
   currency: string;
   failureCode: string | null;
+  /** 주문 항목. 단계와 merchantId 로 맞춘다. 하나라도 읽지 못했으면 비어 있다 */
+  items: CheckoutDraftItem[];
   steps: CheckoutStep[];
   createdAt: string;
   approvedAt: string | null;
   finishedAt: string | null;
   /** 마지막 예약 취소 요청. 취소를 요청한 적이 없으면 null */
   cancellation: CheckoutCancellation | null;
+  /** 승인 전 초안. 승인했거나 읽지 못했으면 null */
+  draft: CheckoutDraft | null;
 }
 
 const isCategory = isOneOf<OfferCategory>('FLIGHT', 'STAY', 'EXPERIENCE');
@@ -205,17 +210,21 @@ function parseProgress(v: unknown): CheckoutProgress | null {
   if (failureCode !== null && !isText(failureCode)) return null;
   if (approvedAt !== null && !isTime(approvedAt)) return null;
   if (finishedAt !== null && !isTime(finishedAt)) return null;
+  // 초안과 항목은 읽지 못해도 진행 상태를 버리지 않는다: 이미 승인된 주문인지는 알아야 한다
+  const draft = status === 'DRAFT' ? parseDraft(v.draft) : null;
   return {
     checkoutId,
     status: isStatus(status) ? status : 'UNKNOWN',
     totalAmount,
     currency,
     failureCode,
+    items: parseAll(v.items, parseDraftItem) ?? [],
     steps,
     createdAt,
     approvedAt,
     finishedAt,
     cancellation,
+    draft: draft?.checkoutId === checkoutId ? draft : null,
   };
 }
 
@@ -254,9 +263,12 @@ export async function approveCheckout(
   return progress;
 }
 
-/** 주문의 진행 상태 */
-export async function getCheckout(checkoutId: number): Promise<CheckoutProgress> {
-  const res = await apiClient.GET('/checkouts/{checkoutId}', { params: { path: { checkoutId } } });
+/** 주문의 진행 상태. 승인 전이면 여행자 정보가 든 초안이 함께 오므로 owner(묻기 시작한 사람)의 토큰으로만 묻는다 */
+export async function getCheckout(checkoutId: number, owner: number): Promise<CheckoutProgress> {
+  const res = await apiClient.GET('/checkouts/{checkoutId}', {
+    params: { path: { checkoutId } },
+    fetch: authFetchAs(owner),
+  });
   const progress = parseProgress(unwrapResult(res));
   if (progress?.checkoutId !== checkoutId) throw new ApiError(res.response.status, res.data);
   return progress;

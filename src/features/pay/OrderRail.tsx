@@ -140,6 +140,7 @@ const BUSY_LABEL = {
   quote: '금액을 확인하는 중',
   approve: '승인하는 중',
   check: '주문 상태를 확인하는 중',
+  resume: '앞서 확인한 금액을 불러오는 중',
 } as const;
 
 /**

@@ -542,7 +542,7 @@ export interface paths {
         };
         /**
          * 주문 진행 상태
-         * @description 결제 진행 화면이 승인 뒤 1~2초 간격으로 다시 읽는다. IN_PROGRESS · COMPENSATING · CANCELLING 이면 진행 중, COMPLETED 면 예약 완료, COMPENSATED 면 실패해 모두 되돌렸고(failureCode 에 원인), NEEDS_MANUAL_REVIEW 면 자동으로 마무리하지 못해 운영자가 확인한다. COMPLETED 뒤에도 결제가 결제사에서 취소되면 NEEDS_MANUAL_REVIEW(failureCode CHECKOUT409_6)로 바뀔 수 있다. 예약을 취소하면 CANCELLING 을 거쳐 CANCELLED 가 된다. 판매자가 거절하면 COMPLETED 로 돌아오고 cancellation.errorCode 에 까닭이 있다. 취소를 끝내지 못하면 NEEDS_MANUAL_REVIEW(failureCode CHECKOUT500_3)다. 상품 이름과 판매자 이름은 오지 않는다(초안의 items 에만 있다).
+         * @description 결제 진행 화면이 승인 뒤 1~2초 간격으로 다시 읽는다. IN_PROGRESS · COMPENSATING · CANCELLING 이면 진행 중, COMPLETED 면 예약 완료, COMPENSATED 면 실패해 모두 되돌렸고(failureCode 에 원인), NEEDS_MANUAL_REVIEW 면 자동으로 마무리하지 못해 운영자가 확인한다. COMPLETED 뒤에도 결제가 결제사에서 취소되면 NEEDS_MANUAL_REVIEW(failureCode CHECKOUT409_6)로 바뀔 수 있다. 예약을 취소하면 CANCELLING 을 거쳐 CANCELLED 가 된다. 판매자가 거절하면 COMPLETED 로 돌아오고 cancellation.errorCode 에 까닭이 있다. 취소를 끝내지 못하면 NEEDS_MANUAL_REVIEW(failureCode CHECKOUT500_3)다. 상품 이름은 items 에 있고 steps 와 merchantId 로 맞춘다. 판매자 이름은 오지 않는다. 승인 전(DRAFT)이면 draft 에 POST /checkouts 의 응답과 같은 초안을 준다. 판매자 · 결제 권한을 다시 보지 않아 견적이 만료됐거나 결제 권한이 바뀐 초안도 그대로 준다(승인할 때 거절한다). 승인하지 않은 초안은 승인 기한이 지나고 하루 뒤에 지워져 CHECKOUT404_1 이 된다.
          */
         get: operations["getCheckout"];
         put?: never;
@@ -1892,7 +1892,7 @@ export interface components {
             status: components["schemas"]["CheckoutStepStatus"];
             errorCode?: string | null;
         };
-        /** @description 주문 진행 상태. 단계별 시각과 상품 · 판매자 이름은 오지 않는다 */
+        /** @description 주문 진행 상태. 단계별 시각과 판매자 이름은 오지 않는다 */
         CheckoutProgress: {
             /** Format: int64 */
             checkoutId: number;
@@ -1903,6 +1903,8 @@ export interface components {
             currency: string;
             /** @description 실패한 단계의 에러 코드 (예 PAYMENT422_1 카드 거절, MERCHANT409_1 품절) */
             failureCode?: string | null;
+            /** @description 주문 항목(판매자마다 하나). steps 와 merchantId 로 맞춘다. 상태와 상관없이 늘 준다 */
+            items: components["schemas"]["CheckoutDraftItem"][];
             steps: components["schemas"]["CheckoutProgressStep"][];
             /** Format: date-time */
             createdAt: string;
@@ -1912,6 +1914,8 @@ export interface components {
             finishedAt?: string | null;
             /** @description 마지막 예약 취소 요청. 취소를 요청한 적이 없으면 null */
             cancellation?: components["schemas"]["CheckoutCancellation"] | null;
+            /** @description 승인 전 초안. status 가 DRAFT 일 때만 있고 POST /checkouts 의 응답과 같다. 승인한 뒤에는 null */
+            draft?: components["schemas"]["CheckoutDraft"] | null;
         };
         /** @description 예약 취소 요청의 진행과 결과 */
         CheckoutCancellation: {

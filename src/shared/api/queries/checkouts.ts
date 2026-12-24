@@ -1,6 +1,7 @@
-// 주문(결제). 초안은 다시 조회할 수 없어 받은 값을 쿼리 캐시(메모리)에만 둔다. 새로고침하면 사라지고, 로그아웃하면 clearOnSignOut 이 지운다.
+// 주문(결제). 초안에는 여행자 정보가 있어 쿼리 캐시(메모리)에만 둔다. 새로고침하면 사라져 진행 상태의 draft 로 다시 받고, 로그아웃하면 clearOnSignOut 이 지운다.
 import { skipToken, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
+import { AccountChangedError } from '@/shared/auth/accountChanged';
 import { session } from '@/shared/auth/session';
 import {
   getCancellationQuote,
@@ -18,7 +19,7 @@ export const CHECKOUT_POLL_MS = 1500;
 export const CANCEL_POLL_MS = 10_000;
 const CANCEL_QUICK_READS = 20;
 
-/** 받아 둔 초안을 버리지 않는 시간. 결제 진행 화면이 상품 이름을 여기서 읽는다 */
+/** 받아 둔 초안을 버리지 않는 시간. 결제 진행 화면이 카드를 여기서 읽는다 */
 const DRAFT_KEEP_MS = 30 * 60 * 1000;
 
 /** 아직 끝나지 않아 다시 읽어야 하는 상태인가 */
@@ -72,7 +73,9 @@ export function useCheckout(checkoutId: number | null) {
   return useQuery({
     queryKey: queryKeys.checkout(checkoutId ?? 0),
     queryFn: async () => {
-      const progress = await getCheckout(checkoutId!);
+      const owner = session.get()?.user.userId;
+      if (owner === undefined) throw new AccountChangedError();
+      const progress = await getCheckout(checkoutId!, owner);
       refreshOnChange(queryClient, progress);
       return progress;
     },
@@ -130,7 +133,7 @@ export function useBookingUpdate(checkoutId: number) {
   };
 }
 
-/** 이 탭에서 만든 초안. 없으면(새로고침 등) null */
+/** 이 탭에서 만들었거나 이어받은 초안. 없으면(결제 진행에서 새로고침 등) null */
 export function useCheckoutDraft(checkoutId: number | null): CheckoutDraft | null {
   const { data } = useQuery<CheckoutDraft>({
     queryKey: queryKeys.checkoutDraft(checkoutId ?? 0),
@@ -164,10 +167,14 @@ export function useKeepCheckout() {
       },
       [queryClient],
     ),
-    /** 버린 초안(여행자 정보가 들어 있다)을 캐시에서 지운다 */
+    /** 버린 초안(여행자 정보가 들어 있다)을 캐시에서 지운다. 진행 상태에 딸려 온 것도 지운다 */
     drop: useCallback(
-      (checkoutId: number) =>
-        queryClient.removeQueries({ queryKey: queryKeys.checkoutDraft(checkoutId) }),
+      (checkoutId: number) => {
+        queryClient.removeQueries({ queryKey: queryKeys.checkoutDraft(checkoutId) });
+        queryClient.setQueryData<CheckoutProgress>(queryKeys.checkout(checkoutId), (prev) =>
+          prev?.draft ? { ...prev, draft: null } : prev,
+        );
+      },
       [queryClient],
     ),
   };

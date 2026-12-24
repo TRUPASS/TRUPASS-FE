@@ -1,4 +1,4 @@
-import type { CheckoutDraft, CheckoutProgress } from '@/shared/api/checkout';
+import type { CheckoutProgress } from '@/shared/api/checkout';
 import { formatMoney } from '@/shared/lib/format';
 import { Status } from '@/shared/ui/Status';
 import { collectOf, sellersOf, stepCount, type SellerStage, type StepView } from './progress';
@@ -16,15 +16,10 @@ const Stage = ({ view }: { view: StepView | null }) =>
  * 주문의 진행 상황: 내 카드 결제와 판매자별 확보 → 결제 → 확정이 어디까지 갔는지 보여 준다.
  * 진행률은 성공한 단계 수다. 좁은 화면에서는 표가 판매자마다 묶음으로 쌓인다.
  */
-export function OrderProgress({
-  progress,
-  draft,
-}: {
-  progress: CheckoutProgress;
-  /** 이 탭에서 만든 초안. 상품 이름과 항목별 금액은 여기에만 있다 */
-  draft: CheckoutDraft | null;
-}) {
+export function OrderProgress({ progress }: { progress: CheckoutProgress }) {
   const { done, all } = stepCount(progress);
+  const sellers = sellersOf(progress);
+  const priced = sellers.some((s) => s.amount !== null);
   const collect = collectOf(progress);
   const running = progress.status === 'IN_PROGRESS';
   return (
@@ -65,7 +60,7 @@ export function OrderProgress({
                 {name}
               </th>
             ))}
-            {draft && (
+            {priced && (
               <th scope="col" className="tr">
                 금액
               </th>
@@ -73,7 +68,7 @@ export function OrderProgress({
           </tr>
         </thead>
         <tbody>
-          {sellersOf(progress, draft).map((seller) => (
+          {sellers.map((seller) => (
             <tr key={seller.merchantId}>
               <th scope="row">
                 <span className="t-md w6">{seller.name}</span>
@@ -83,9 +78,9 @@ export function OrderProgress({
                   <Stage view={seller.stages[stage]} />
                 </td>
               ))}
-              {draft && (
+              {priced && (
                 <td className="tr t-md num w5">
-                  {seller.amount === null ? '-' : formatMoney(seller.amount, draft.currency)}
+                  {seller.amount === null ? '-' : formatMoney(seller.amount, progress.currency)}
                 </td>
               )}
             </tr>

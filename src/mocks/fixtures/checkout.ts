@@ -1,5 +1,5 @@
 // Mock 주문(결제). 백엔드(CheckoutDraftService · CheckoutService · CheckoutErrorCode)와 같은 검사 순서 · 문구로 돌려준다.
-// 진행 상태는 승인한 뒤 흐른 시간으로 정한다. 여행자 · 여권 정보는 주문에 저장하지 않는다(초안 응답에만 싣는다).
+// 진행 상태는 승인한 뒤 흐른 시간으로 정한다. 여행자 · 여권 정보는 주문에 저장하지 않는다(초안에만 있고, 초안은 메모리에만 둔다).
 import type { Schemas } from '@/shared/api/client';
 import { seoulDate } from '@/shared/lib/seoulDate';
 import type { MockMandate } from '../db';
@@ -351,11 +351,13 @@ function paymentProgressOf(order: MockCheckout, now: number): Progress {
     totalAmount,
     currency,
     failureCode,
+    items: order.items,
     steps: PLAN.map(([type, merchantId], i) => ({ type, merchantId, ...stepOf(i) })),
     createdAt: iso(order.createdAt),
     approvedAt: approvedAt === undefined ? null : iso(approvedAt),
     finishedAt: finishedAt === null ? null : iso(finishedAt),
     cancellation: null,
+    draft: null,
   });
   if (approvedAt === undefined)
     return view('DRAFT', () => ({ status: 'PENDING', errorCode: null }));

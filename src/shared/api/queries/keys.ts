@@ -36,7 +36,7 @@ export const queryKeys = {
   mandateCertificate: (mandateId: number) => ['mandate-certificates', mandateId] as const,
   // 주문 한 건의 진행 상태
   checkout: (checkoutId: number) => ['checkouts', checkoutId] as const,
-  // 방금 만든 주문 초안(항목 이름 · 금액 · 카드). 다시 조회할 수 없는 값이라 진행 상태와 따로 둔다
+  // 결제 확인에서 쓰는 주문 초안(금액 · 카드 · 여행자). 버리면 지우고, 승인한 뒤에도 카드를 읽도록 진행 상태와 따로 둔다
   checkoutDraft: (checkoutId: number) => ['checkout-drafts', checkoutId] as const,
   // 예약 취소 환불 견적. 창을 열 때마다 새로 받는다. 사람마다 따로 둔다
   cancellationQuote: (owner: number, checkoutId: number) =>
