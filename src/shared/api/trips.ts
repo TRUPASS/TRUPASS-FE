@@ -2,7 +2,7 @@
 // 값은 주문할 때의 것이라 검색에서 조합을 바꿔도 달라지지 않는다. 금액은 서버 값을 그대로 쓰고 더하거나 빼지 않는다.
 import { authFetchAs } from '@/shared/auth/authFetch';
 import { isCalendarDate } from '@/shared/lib/seoulDate';
-import { apiClient, type Schemas } from './client';
+import { ApiError, apiClient, type Schemas } from './client';
 import {
   all,
   isCount,
@@ -242,6 +242,9 @@ export async function getTrip(tripId: number): Promise<TripDetail> {
   });
 }
 
+/** 캘린더 파일의 처음과 끝. 다른 본문이거나 받다 끊긴 파일이면 캘린더 앱이 열지 못한다 */
+const CALENDAR = /^BEGIN:VCALENDAR\r?\n[^]*\nEND:VCALENDAR\s*$/;
+
 /**
  * 여행 일정 캘린더 파일(.ics). 버튼을 누른 사람(owner)의 토큰으로만 보낸다.
  * 취소했거나 취소하는 중이거나 확인 중인 여행이면 TRIP409_1
@@ -252,5 +255,7 @@ export async function getTripCalendar(tripId: number, owner: number): Promise<Bl
     parseAs: 'blob',
     fetch: authFetchAs(owner),
   });
-  return readFile(res, 'text/calendar');
+  const file = readFile(res, 'text/calendar');
+  if (!CALENDAR.test(await file.text())) throw new ApiError(res.response.status, undefined);
+  return file;
 }
