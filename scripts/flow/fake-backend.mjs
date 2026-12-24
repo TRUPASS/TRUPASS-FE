@@ -1622,11 +1622,14 @@ export function createFakeBackend({ now = Date.now } = {}) {
     remindTomorrow(checkoutId) {
       const at = now();
       const order = orders.get(checkoutId);
-      if (tripStatus(checkoutProgress(order, at)) !== 'CONFIRMED') return;
-      noticesOf(order.userId, at); // 앞서 정해진 주문의 결과를 먼저 적는다
+      if (!order || tripStatus(checkoutProgress(order, at)) !== 'CONFIRMED') return;
+      const type = 'DEPARTURE_TOMORROW';
+      // 앞서 정해진 주문의 결과를 먼저 적는다
+      const known = noticesOf(order.userId, at);
+      if (known.some((n) => n.type === type && n.checkoutId === checkoutId)) return;
       const subject = tripDetail(order, at).summary.title;
       addNotice(order.userId, {
-        type: 'DEPARTURE_TOMORROW',
+        type,
         subject,
         checkoutId,
         createdAt: iso(at),

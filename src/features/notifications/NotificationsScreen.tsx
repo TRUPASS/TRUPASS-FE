@@ -5,6 +5,7 @@ import { stampText } from '@/features/search/progressText';
 import { Loading, LoadFailed } from '@/features/trips/LoadNotice';
 import type { NotificationItem } from '@/shared/api/notifications';
 import { useMarkRead, useNotifications } from '@/shared/api/queries/notifications';
+import { useSeoulToday } from '@/shared/hooks/useSeoulToday';
 import { cx } from '@/shared/lib/cx';
 import { whenVisible } from '@/shared/lib/whenVisible';
 import { Icon } from '@/shared/ui/Icon';
@@ -12,8 +13,17 @@ import { Tag } from '@/shared/ui/Status';
 import { noticeView } from './view';
 
 /** 알림 한 줄. 갈 곳이 있으면 누를 수 있다 */
-function Notice({ item, first }: { item: NotificationItem; first: boolean }) {
-  const { icon, title, text, urgent, path } = noticeView(item);
+function Notice({
+  item,
+  today,
+  first,
+}: {
+  item: NotificationItem;
+  /** 오늘의 한국 날짜 */
+  today: string;
+  first: boolean;
+}) {
+  const { icon, title, text, urgent, path } = noticeView(item, today);
   const cls = cx('li', path !== null && 'trip-row', first && 'first');
   const body = (
     <>
@@ -47,6 +57,7 @@ function Notice({ item, first }: { item: NotificationItem; first: boolean }) {
 export function NotificationsScreen({ owner }: { owner: number }) {
   const list = useNotifications(owner);
   const markRead = useMarkRead();
+  const today = useSeoulToday();
   const { data, isError, isFetching, isFetchedAfterMount, dataUpdatedAt } = list;
   const latest = data?.pages[0];
   const upTo = latest?.items[0]?.notificationId;
@@ -95,7 +106,7 @@ export function NotificationsScreen({ owner }: { owner: number }) {
         ) : (
           <ul>
             {items.map((item, i) => (
-              <Notice key={item.notificationId} item={item} first={i === 0} />
+              <Notice key={item.notificationId} item={item} today={today} first={i === 0} />
             ))}
           </ul>
         )}
