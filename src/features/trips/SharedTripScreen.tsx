@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
 import { AppFooter } from '@/app/layout/AppFooter';
 import { hotelMapUrl } from '@/features/places/placeView';
-import { ApiError } from '@/shared/api/client';
-import { SHARE_NONE, useSharedTrip } from '@/shared/api/queries/tripShare';
+import { useSharedTrip } from '@/shared/api/queries/tripShare';
 import type { SharedTrip } from '@/shared/api/tripShare';
 import { Logo } from '@/shared/ui/Logo';
 import { Note } from '@/shared/ui/Status';
@@ -89,9 +88,9 @@ function Shared({ trip }: { trip: SharedTrip }) {
 
 /** 공유받은 일정 (/shared/:token). 로그인 없이 열린다. 끊었는지 취소했는지 기간이 지났는지는 서버가 알려 주지 않는다 */
 export function SharedTripScreen({ token }: { token: string }) {
-  const { data, error, isError, isFetching, refetch } = useSharedTrip(token);
+  const { data, isError, isFetching, refetch } = useSharedTrip(token);
   const retry = () => void refetch();
-  if (error instanceof ApiError && error.code === SHARE_NONE) {
+  if (data === null) {
     return (
       <SharedShell>
         <Box>

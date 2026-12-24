@@ -70,8 +70,12 @@ const mine = (tripId: number, owner: number) => ({
 });
 
 /** 지금 열려 있는 링크. 만들지 않았거나 닫혔으면 null */
-export async function getTripShare(tripId: number, owner: number): Promise<TripShareLink | null> {
-  const res = await apiClient.GET('/trips/{tripId}/share', mine(tripId, owner));
+export async function getTripShare(
+  tripId: number,
+  owner: number,
+  signal?: AbortSignal,
+): Promise<TripShareLink | null> {
+  const res = await apiClient.GET('/trips/{tripId}/share', { ...mine(tripId, owner), signal });
   return readResult(res, (raw) => {
     const { link } = record(raw);
     return link == null ? null : readLink(link);
@@ -96,7 +100,7 @@ export async function revokeTripShare(tripId: number, owner: number): Promise<vo
  * 공유받은 일정. 로그인해 있어도 토큰을 붙이지 않는다(authFetch 의 OPEN_PATH).
  * 없는 링크 · 끊은 링크 · 취소한 여행 · 기간이 지난 링크는 모두 TRIP404_2 다
  */
-export async function getSharedTrip(token: string): Promise<SharedTrip> {
-  const res = await apiClient.GET('/shared-trips/{token}', { params: { path: { token } } });
+export async function getSharedTrip(token: string, signal?: AbortSignal): Promise<SharedTrip> {
+  const res = await apiClient.GET('/shared-trips/{token}', { params: { path: { token } }, signal });
   return readResult(res, readSharedTrip);
 }

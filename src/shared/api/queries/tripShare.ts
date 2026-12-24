@@ -1,18 +1,19 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { session } from '@/shared/auth/session';
+import { ApiError } from '../client';
 import { getSharedTrip, getTripShare, type TripShareLink } from '../tripShare';
 import { queryKeys } from './keys';
 import { retryTrip } from './trips';
 
 /** 공유가 끝났거나 없는 링크 (끊음 · 취소 · 기간 지남을 구분하지 않는다) */
-export const SHARE_NONE = 'TRIP404_2';
+const SHARE_NONE = 'TRIP404_2';
 
-/** 지금 열려 있는 공유 링크. 창을 열 때마다 새로 묻고, 닫으면 받아 둔 token 을 버린다 */
+/** 지금 열려 있는 공유 링크. 창을 열 때마다 새로 묻고, 닫으면 묻던 것을 그만두고 받아 둔 token 을 버린다 */
 export const useTripShare = (tripId: number, owner: number) =>
   useQuery({
     queryKey: queryKeys.tripShare(owner, tripId),
-    queryFn: () => getTripShare(tripId, owner),
+    queryFn: ({ signal }) => getTripShare(tripId, owner, signal),
     staleTime: 0,
     gcTime: 0,
     retry: retryTrip,
@@ -40,11 +41,21 @@ export function useEditTripShare(tripId: number, owner: number) {
   };
 }
 
-/** 공유받은 일정. 주인이 언제든 끊을 수 있어, 화면으로 돌아올 때마다 다시 묻는다 */
+/**
+ * 공유받은 일정. 주인이 언제든 끊을 수 있어, 화면으로 돌아올 때마다 다시 묻는다.
+ * 공유가 끝났거나 없으면 null 이다. 오류로 두면 다음 조회가 연결 문제로 실패했을 때 앞서 받은 일정이 다시 보인다
+ */
 export const useSharedTrip = (token: string) =>
   useQuery({
     queryKey: queryKeys.sharedTrip(token),
-    queryFn: () => getSharedTrip(token),
+    queryFn: async ({ signal }) => {
+      try {
+        return await getSharedTrip(token, signal);
+      } catch (error) {
+        if (error instanceof ApiError && error.code === SHARE_NONE) return null;
+        throw error;
+      }
+    },
     staleTime: 0,
     gcTime: 0,
     retry: retryTrip,
