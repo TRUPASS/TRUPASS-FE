@@ -1635,13 +1635,13 @@ if (only !== 'auto') {
   backend.expireAccessTokens();
   const mark = backend.calls.length;
   await page.reload();
-  // 새 검색 화면은 회원 정보 · 내 결제 권한 · 최근 검색 · 읽지 않은 알림 수를 함께 묻는다. 모두 401 을 받아도 재발급은 한 번이고, 네 요청을 다시 보낸다
-  const seq = await settle(mark, 9);
+  // 새 검색 화면은 회원 정보 · 내 결제 권한 · 내 자동 결제 · 최근 검색 · 읽지 않은 알림 수를 함께 묻는다. 모두 401 을 받아도 재발급은 한 번이고, 다섯 요청을 다시 보낸다
+  const seq = await settle(mark, 11);
   const after = await stored();
   const cut = seq.indexOf('POST /auth/refresh');
   const asked = (list) => [...list].sort().join(', ');
   const all =
-    'GET /mandates/me (토큰), GET /notifications/unread-count (토큰), GET /searches (토큰), GET /users/me (토큰)';
+    'GET /auto-payments/me (토큰), GET /mandates/me (토큰), GET /notifications/unread-count (토큰), GET /searches (토큰), GET /users/me (토큰)';
   ok(
     'access token 이 만료되면 refresh token 으로 새 쌍을 받아 같은 요청을 다시 보낸다',
     seq.filter((c) => c === 'POST /auth/refresh').length === 1 &&

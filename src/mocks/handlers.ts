@@ -3,6 +3,8 @@ import type { Schemas } from '@/shared/api/client';
 import { MOCK_SCENARIO_PARAM } from '@/shared/api/client';
 import { env } from '@/shared/lib/env';
 import { seoulDate } from '@/shared/lib/seoulDate';
+import { autoPaymentView, newAutoPayment, stopped } from './autoPaymentEngine';
+import { pendingAutoPayment, settleAutoPayments } from './autoPayments';
 import { mockDb, type MockUser } from './db';
 import {
   ACCESS_TTL_S,
@@ -55,7 +57,15 @@ import {
   mailOf,
   pdfOf,
 } from './fixtures/documents';
-import { AUTO_PAY_CLOSED, autoPaymentBlock } from './fixtures/autoPayment';
+import {
+  AUTO_PAY_CLOSED,
+  AUTO_PAY_SOON,
+  AUTO_PAY_SOON_MS,
+  AUTO_PAYMENT_ERRORS,
+  autoPaymentBlock,
+  autoPaymentErrors,
+  type AutoPaymentErrorCode,
+} from './fixtures/autoPayment';
 import { calendarNameOf, calendarOf } from './fixtures/calendar';
 import { selectionError, type MockSelection } from './fixtures/offers';
 import {
@@ -198,7 +208,28 @@ function signedInUser(request: Request): MockUser | Response {
   if (!user) return json(failure('USER404_1', '사용자를 찾을 수 없습니다.'), 404);
   // 탈퇴한 회원의 access token 은 만료까지 남지만 백엔드처럼 USER401_1 로 거절한다
   if (user.withdrawnAt) return json(failure('USER401_1', '탈퇴한 계정입니다.'), 401);
+  // 자동 결제는 서버가 혼자 진행한다. 요청을 받을 때 그사이 일어났어야 할 일을 먼저 적는다
+  settleAutoPayments(user.userId, Date.now());
   return user;
+}
+
+/** 자동 결제 에러 응답 (백엔드 AutoPaymentErrorCode 와 같은 상태 · 문구) */
+function autoPaymentFailure(code: AutoPaymentErrorCode): Response {
+  const { status, message } = AUTO_PAYMENT_ERRORS[code];
+  return json(failure(code, message), status);
+}
+
+/** 지금 자동 결제를 켤 수 있는가. available 은 서버가 이 회원에게 열었는지, blocked 는 켤 수 없는 까닭 */
+function autoPaymentReady(request: Request, { userId }: MockUser, now: number) {
+  const available = new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM) !== AUTO_PAY_CLOSED;
+  const pending = pendingAutoPayment(userId);
+  const blocked = autoPaymentBlock(
+    available,
+    pending !== undefined,
+    mockDb.activeMandateOf(userId, now),
+    mockDb.paymentMethodsOf(userId),
+  );
+  return { available, pending, blocked };
 }
 
 /** 패스키 · 재확인 에러 응답 (백엔드 PasskeyErrorCode 와 같은 상태 · 문구) */
@@ -1225,17 +1256,47 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       const user = signedInUser(request);
       if (user instanceof Response) return user;
       const now = Date.now();
-      const available =
-        new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM) !== AUTO_PAY_CLOSED;
-      const mandate = mockDb.activeMandateOf(user.userId, now);
-      const cards = mockDb.paymentMethodsOf(user.userId);
+      const { available, blocked, pending } = autoPaymentReady(request, user, now);
       return json(
         ok({
           serverTime: new Date(now).toISOString(),
           available,
-          blocked: autoPaymentBlock(available, mandate, cards),
-          pending: null,
+          blocked,
+          pending: pending ? autoPaymentView(pending) : null,
         }),
+      );
+    }),
+
+    http.get(api('/searches/:searchId/versions/:versionNo/auto-payment'), ({ request, params }) => {
+      const search = ownSearch(request, params);
+      if (search instanceof Response) return search;
+      const found = mockDb.findAutoPayment(search.searchId, search.versionNo);
+      return json(
+        ok({
+          serverTime: new Date().toISOString(),
+          autoPayment: found ? autoPaymentView(found) : null,
+        }),
+      );
+    }),
+
+    // 멈추기. 이미 멈췄거나 결제하지 않고 끝난 것이면 지금 상태를 그대로 준다
+    http.post(api('/auto-payments/:autoPaymentId/cancel'), async ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      await delay();
+      const now = Date.now();
+      settleAutoPayments(user.userId, now);
+      const found = mockDb
+        .autoPaymentsOf(user.userId)
+        .find((p) => p.autoPaymentId === Number(params.autoPaymentId));
+      if (!found) return autoPaymentFailure('AUTOPAY404_1');
+      if (['PAYING', 'COMPLETED', 'FAILED'].includes(found.status)) {
+        return autoPaymentFailure('AUTOPAY409_2');
+      }
+      const next = stopped(found, 'USER', now);
+      mockDb.saveAutoPayment(next);
+      return json(
+        ok({ serverTime: new Date(now).toISOString(), autoPayment: autoPaymentView(next) }),
       );
     }),
 
@@ -1337,6 +1398,9 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       const scenario =
         searchScenario ??
         parseSearchScenario(new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM));
+      const body = (await request.json().catch(() => null)) as Record<string, string> | null;
+      await delay();
+      // 여기부터 저장할 때까지 기다리지 않는다: 함께 온 두 요청이 모두 통과하지 않게 한다.
       // 한 사람이 동시에 하나만 돌릴 수 있다
       if (mockDb.searchesOf(user.userId).some((s) => searchRunning(s, Date.now()))) {
         return IN_PROGRESS();
@@ -1350,12 +1414,25 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
           429,
         );
       }
-      const body = (await request.json().catch(() => null)) as Record<string, string> | null;
-      const errors = sentenceErrors(body);
-      if (errors || !body) {
-        return json(failure('COMMON400_1', '입력값이 올바르지 않습니다.', errors ?? {}), 400);
+      const asked = (body as { autoPayment?: Schemas['AutoPaymentRequest'] } | null)?.autoPayment;
+      const errors = { ...sentenceErrors(body), ...(asked && autoPaymentErrors(asked)) };
+      if (Object.keys(errors).length > 0 || !body) {
+        return json(failure('COMMON400_1', '입력값이 올바르지 않습니다.', errors), 400);
       }
-      await delay();
+      if (asked) {
+        // 켤 수 없으면 검색도 시작하지 않는다
+        const { blocked } = autoPaymentReady(request, user, Date.now());
+        if (blocked) {
+          // 코드에 상태가 적혀 있다 (MANDATE404_2 → 404)
+          const status = Number(/\d{3}/.exec(blocked.code)![0]);
+          return json(failure(blocked.code, blocked.message), status);
+        }
+        for (const id of asked.travelerIds) {
+          const found = ownTraveler(user, id);
+          if (found instanceof Response) return found;
+          if (!found.passport) return checkoutFailure('CHECKOUT400_3');
+        }
+      }
       const search = mockDb.createSearch({
         userId: user.userId,
         flightSentence: body.flightSentence!,
@@ -1364,6 +1441,19 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         scenario,
         startedAt: Date.now(),
       });
+      const soon = new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM) === AUTO_PAY_SOON;
+      const autoPayment =
+        asked &&
+        mockDb.addAutoPayment(
+          newAutoPayment({
+            userId: user.userId,
+            searchId: search.searchId,
+            versionNo: search.versionNo,
+            travelerIds: asked.travelerIds,
+            createdAt: search.startedAt,
+            waitMs: soon ? AUTO_PAY_SOON_MS : undefined,
+          }),
+        );
       const { status, progressStep, startedAt } = progressOf(search, search.startedAt);
       return json(
         ok({
@@ -1372,6 +1462,7 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
           status,
           progressStep,
           startedAt,
+          autoPaymentId: autoPayment?.autoPaymentId ?? null,
         }),
       );
     }),

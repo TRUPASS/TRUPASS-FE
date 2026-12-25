@@ -717,6 +717,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/searches/{searchId}/versions/{versionNo}/auto-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 이 검색의 자동 결제 상태
+         * @description 자동 결제를 켜지 않은 검색과 수정 요청으로 만든 버전은 autoPayment 가 null 이다. 화면은 결제를 요청하지 않고 이 조회로 상태만 읽는다.
+         */
+        get: operations["getSearchAutoPayment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auto-payments/{autoPaymentId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 자동 결제 멈추기
+         * @description 본문이 없다. 이미 CANCELLED · SKIPPED 면 지금 상태를 그대로 준다. PAYING · COMPLETED · FAILED 면 AUTOPAY409_2
+         */
+        post: operations["cancelAutoPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trips/{tripId}/calendar": {
         parameters: {
             query?: never;
@@ -2239,6 +2279,22 @@ export interface components {
             /** @description 기다리거나 결제하는 중인 자동 결제. 없으면 null */
             pending?: components["schemas"]["AutoPayment"] | null;
         };
+        /** @description 한 검색의 자동 결제 상태 */
+        AutoPaymentState: {
+            /**
+             * Format: date-time
+             * @description 서버의 현재 시각. 남은 시간은 scheduledAt - serverTime 으로 계산한다
+             */
+            serverTime: string;
+            /** @description 자동 결제를 켜지 않은 검색이면 null */
+            autoPayment?: components["schemas"]["AutoPayment"] | null;
+        };
+        ApiResponseAutoPaymentState: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["AutoPaymentState"];
+        };
         ApiResponseMyAutoPayment: {
             isSuccess?: boolean;
             code?: string;
@@ -2595,6 +2651,15 @@ export interface components {
              * @example 미술관과 건축물 탐방 위주로 조용하게. 쇼핑은 하루만.
              */
             experienceSentence: string;
+            /** @description 자동 결제를 켤 때만 보낸다. 켤 수 없으면 검색도 시작하지 않는다 */
+            autoPayment?: components["schemas"]["AutoPaymentRequest"] | null;
+        };
+        /** @description 자동 결제. 검색이 끝나면 1순위 조합을 메일로 알리고 3분 뒤 등록한 카드로 결제한다 */
+        AutoPaymentRequest: {
+            /** @description 함께 갈 여행자 번호. 겹치지 않게 1~10명. 문장에서 해석한 성인 수와 다르면 결제하지 않는다 */
+            travelerIds: number[];
+            /** @description 항공사 · 숙소에 여행자 정보를 제공하는 데 동의. true 여야 한다 */
+            personalInfoAgreed: boolean;
         };
         /** @enum {string} */
         SearchStatus: "IN_PROGRESS" | "COMPLETED" | "FAILED" | "CANCELED";
@@ -2622,6 +2687,11 @@ export interface components {
              * @example 2026-11-10T05:01:55Z
              */
             startedAt: string;
+            /**
+             * Format: int64
+             * @description 자동 결제를 켰으면 그 번호, 아니면 null
+             */
+            autoPaymentId?: number | null;
         };
         SearchProgress: {
             /** Format: int64 */
@@ -4895,6 +4965,69 @@ export interface operations {
             };
         };
     };
+    getSearchAutoPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                searchId: components["parameters"]["SearchId"];
+                versionNo: components["parameters"]["VersionNo"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 자동 결제 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseAutoPaymentState"];
+                };
+            };
+            /** @description SEARCH404_1 · SEARCH404_2 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelAutoPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                autoPaymentId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 멈춘 뒤의 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseAutoPaymentState"];
+                };
+            };
+            /** @description AUTOPAY404_1(없거나 남의 것) · AUTOPAY409_2(이미 결제가 시작됐다) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     downloadTripCalendar: {
         parameters: {
             query?: never;
@@ -5199,7 +5332,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponseSearchStarted"];
                 };
             };
-            /** @description COMMON400_1(항공 문장이 비었거나 500자 초과) · COMMON401 · SEARCH409_1(이미 진행 중인 검색이 있음) · SEARCH429_1(하루 검색 횟수 초과) */
+            /** @description COMMON400_1(항공 문장이 비었거나 500자 초과) · COMMON401 · SEARCH409_1(이미 진행 중인 검색이 있음) · SEARCH429_1(하루 검색 횟수 초과). 자동 결제를 켰으면 더해서 AUTOPAY503_1(지금은 켤 수 없음) · AUTOPAY409_1(이미 기다리는 자동 결제가 있음) · MANDATE404_2(결제 권한 없음) · MANDATE409_2(자동 결제를 허락하지 않는 권한) · MANDATE422_1(항공권이나 숙소가 꺼져 있음) · PAYMENT404_2(카드 없음) · TRAVELER404_1 · CHECKOUT400_3(여권 정보 없음) · CHECKOUT503_1. 거절되면 검색도 시작하지 않는다 */
             default: {
                 headers: {
                     [name: string]: unknown;

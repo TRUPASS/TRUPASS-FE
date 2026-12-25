@@ -1,5 +1,6 @@
 import type { Schemas } from '@/shared/api/client';
 import { seoulDate } from '@/shared/lib/seoulDate';
+import type { MockAutoPayment } from './autoPaymentEngine';
 import type { MockCheckout } from './fixtures/checkout';
 import type { MockNotification } from './fixtures/notifications';
 import type { MockPlaces } from './fixtures/places';
@@ -118,6 +119,29 @@ function saveNotifications(list: MockNotification[]) {
 }
 
 const allNotifications = () => (notifications ??= loadNotifications());
+
+// 자동 결제도 검색 · 주문과 함께 sessionStorage 에 둔다. 여행자는 번호만 남긴다
+const AUTO_PAYMENTS_KEY = 'tp.mock.autoPayments';
+let autoPayments: MockAutoPayment[] | null = null;
+
+function loadAutoPayments(): MockAutoPayment[] {
+  try {
+    const raw = sessionStorage.getItem(AUTO_PAYMENTS_KEY);
+    return raw ? (JSON.parse(raw) as MockAutoPayment[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveAutoPayments(list: MockAutoPayment[]) {
+  try {
+    sessionStorage.setItem(AUTO_PAYMENTS_KEY, JSON.stringify(list));
+  } catch {
+    // 저장소를 쓸 수 없으면 이 탭에서만 기억한다
+  }
+}
+
+const allAutoPayments = () => (autoPayments ??= loadAutoPayments());
 
 /** 등록한 패스키. 공개키는 두지 않는다 (Mock 은 서명을 검증하지 않는다) */
 export interface MockPasskey {
@@ -575,6 +599,25 @@ export const mockDb = {
   draftOf(checkoutId: number): Schemas['CheckoutDraft'] | undefined {
     return drafts.get(checkoutId);
   },
+  autoPaymentsOf(userId: number): MockAutoPayment[] {
+    return allAutoPayments().filter((p) => p.userId === userId);
+  },
+  findAutoPayment(searchId: number, versionNo: number): MockAutoPayment | undefined {
+    return allAutoPayments().find((p) => p.searchId === searchId && p.versionNo === versionNo);
+  },
+  /** 자동 결제를 적는다. 번호는 1부터 차례로 붙는다 */
+  addAutoPayment(payment: Omit<MockAutoPayment, 'autoPaymentId'>): MockAutoPayment {
+    const list = allAutoPayments();
+    const added: MockAutoPayment = { autoPaymentId: list.length + 1, ...payment };
+    list.push(added);
+    saveAutoPayments(list);
+    return added;
+  },
+  saveAutoPayment(payment: MockAutoPayment) {
+    const list = allAutoPayments();
+    list[list.findIndex((p) => p.autoPaymentId === payment.autoPaymentId)] = payment;
+    saveAutoPayments(list);
+  },
   /** 한 사람의 알림을 최근 순으로 */
   notificationsOf(userId: number): MockNotification[] {
     return allNotifications()
@@ -833,6 +876,7 @@ export function resetMockDb() {
   checkouts = null;
   drafts.clear();
   notifications = null;
+  autoPayments = null;
   places.clear();
   travelers = [];
   travelerSeq = 0;
@@ -855,6 +899,7 @@ export function resetMockDb() {
     sessionStorage.removeItem(SEARCHES_KEY);
     sessionStorage.removeItem(CHECKOUTS_KEY);
     sessionStorage.removeItem(NOTIFICATIONS_KEY);
+    sessionStorage.removeItem(AUTO_PAYMENTS_KEY);
   } catch {
     // 저장소가 없는 환경
   }

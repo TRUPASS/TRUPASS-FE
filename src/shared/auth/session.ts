@@ -27,6 +27,8 @@ export interface Session {
   refreshExpiresAt: number;
   /** 세션이 끝나는 때(절대 만료). 토큰을 바꿔도 미뤄지지 않는다. 예전 백엔드의 응답과 예전에 저장한 값에는 없다 */
   sessionExpiresAt?: number;
+  /** 로그인한 때. 토큰을 바꿔도 그대로다. 같은 사람이 다시 로그인한 것을 가려낼 때 쓴다. 예전에 저장한 값에는 없다 */
+  signedInAt?: number;
   user: SessionUser;
 }
 
@@ -79,6 +81,7 @@ function parseSession(v: unknown): Session | null {
     refreshExpiresAt: v.refreshExpiresAt,
     // 예전에 저장한 값에는 없다. 없으면 refresh token 만료만 본다
     ...(isTime(v.sessionExpiresAt) ? { sessionExpiresAt: v.sessionExpiresAt } : {}),
+    ...(isTime(v.signedInAt) ? { signedInAt: v.signedInAt } : {}),
     user,
   };
 }
@@ -319,7 +322,7 @@ export function sessionOver(s: Session, now = Date.now()): boolean {
   return Math.min(s.refreshExpiresAt, s.sessionExpiresAt ?? Infinity) + END_GRACE_MS <= now;
 }
 
-/** 백엔드가 준 유효 시간(초)으로 만료 시각을 정해 로그인 상태를 만든다 */
+/** 백엔드가 준 유효 시간(초)으로 만료 시각을 정해 로그인 상태를 만든다. 토큰을 바꾼 것이면 로그인한 때는 부르는 쪽이 이어 준다 */
 export function sessionFrom(
   tokens: {
     accessToken: string;
@@ -340,6 +343,7 @@ export function sessionFrom(
     ...(tokens.sessionExpiresIn === undefined
       ? {}
       : { sessionExpiresAt: now + tokens.sessionExpiresIn * 1000 }),
+    signedInAt: now,
     user,
   };
 }

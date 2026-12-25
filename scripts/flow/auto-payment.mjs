@@ -83,5 +83,86 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop }
     AUTO.test(doc) && AUTO.test(saved) && at(page, '/account/payment-methods'),
     saved,
   );
+
+  // 새 검색의 스위치: 늘 꺼진 채로 시작하고, 켜면 여행자 · 동의 · 카드와 한도를 보여 준다
+  const started = () => backend.calls.filter((c) => c.startsWith('POST /searches ')).length;
+  const toggle = page.getByRole('switch', { name: 'AI 자동 결제' });
+  await page.goto(url('/search'));
+  await toggle.waitFor({ timeout: 4000, state: 'attached' });
+  const off = !(await toggle.isChecked());
+  for (const [i, t] of ['1월 9일 부산에서 오사카, 성인 2명', '난바역 근처', '미술관'].entries()) {
+    await page.locator('.ask input').nth(i).fill(t);
+  }
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  const panel = await text('.home-ap:has(ul)');
+  ok(
+    '자동 결제 스위치: 꺼진 채로 시작하고, 키보드로 켜면 여행자 · 동의 · 카드와 한도가 나온다',
+    off &&
+      (await toggle.isChecked()) &&
+      ['문장에 적은 인원만큼 골라 주세요', '동의합니다', '목업카드 ···· 4821', '1회'].every((t) =>
+        panel.includes(t),
+      ) &&
+      (await text('.home-f ~ .home-p')).includes('3분 뒤'),
+    panel,
+  );
+  await page.setViewportSize({ width: 360, height: 800 });
+  const wideSwitch = await spills(page);
+  ok(
+    '자동 결제 스위치: 360px 폭에서 넘치지 않는다',
+    wideSwitch.length === 0,
+    wideSwitch.join(' | '),
+  );
+  await page.setViewportSize(desktop.viewport);
+
+  const last = page.locator('.ask input').nth(2);
+  await last.press('Enter');
+  const held = await text('.home-m[role="alert"]');
+  ok(
+    '자동 결제 스위치: 동의하지 않으면 시작하지 않고 까닭을 알린다. 끄지도 않는다',
+    held.includes('동의해 주세요') && started() === 0 && (await toggle.isChecked()),
+    held,
+  );
+  await page.click('.home-ap button:has-text("고르기")');
+  await page.click('.mdl li:has-text("KIM MINSU") .chk', { timeout: 4000 });
+  await page.click('.mdl button:has-text("완료")');
+  await page.locator('.home-ap .chk:has-text("동의합니다")').click();
+  await go(page, '**/search/progress?**', () => last.press('Enter'), '.srch-ap');
+  const running = await text('.srch-ap');
+  ok(
+    '자동 결제 스위치: 켜고 시작하면 검색 중 화면에 "자동 결제 켜짐"이 보인다',
+    started() === 1 && running.includes('자동 결제 켜짐') && running.includes('멈추기'),
+    running,
+  );
+  await page.setViewportSize({ width: 360, height: 800 });
+  const wideRunning = await spills(page);
+  ok(
+    '검색 중 자동 결제: 360px 폭에서 넘치지 않는다',
+    wideRunning.length === 0,
+    wideRunning.join(' | '),
+  );
+  await page.setViewportSize(desktop.viewport);
+  await page.click('.srch-ap button');
+  const stopped = await text('.srch-ap:not(:has(button))');
+  ok(
+    '검색 중 자동 결제: [멈추기]를 누르면 멈췄다고 알리고 검색은 계속된다',
+    stopped.includes('자동 결제를 멈췄습니다. 검색은 계속됩니다.') &&
+      backend.calls.some((c) => c.startsWith('POST /auto-payments/1/cancel')) &&
+      !backend.calls.some((c) => c.startsWith('POST /searches/1/versions/1/cancel')) &&
+      at(page, '/search/progress?searchId=1&versionNo=1'),
+    stopped,
+  );
+  await page.waitForURL('**/results?**', { timeout: 15_000 }).catch(() => {});
+  ok(
+    '검색 중 자동 결제: 멈춘 뒤에도 검색이 끝나면 결과 화면으로 간다',
+    at(page, '/results?searchId=1&versionNo=1'),
+    page.url(),
+  );
+  await page.goto(url('/search'));
+  await toggle.waitFor({ timeout: 4000, state: 'attached' });
+  ok(
+    '자동 결제 스위치: 한 번 켜고 검색했어도 다음 검색에서는 다시 꺼져 있다',
+    !(await toggle.isChecked()),
+  );
   await ctx.close();
 }

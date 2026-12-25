@@ -3,10 +3,17 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { AppFooter } from '@/app/layout/AppFooter';
 import { AppHeader } from '@/app/layout/AppHeader';
 import { routes } from '@/app/routes';
+import { AUTO_PAY_ID, AUTO_PAY_PROMISE, AutoPaySwitch } from '@/features/autoPay/AutoPaySwitch';
+import { useAutoPayChoice } from '@/features/autoPay/useAutoPayChoice';
 import { readNotice } from '@/features/search/notice';
 import { dateText, stampText } from '@/features/search/progressText';
 import { searchApiOn, searchPaths, START_PARAM } from '@/features/search/searchRef';
-import { SENTENCE_MAX, useStartSearch, type Sentences } from '@/features/search/useStartSearch';
+import {
+  SENTENCE_MAX,
+  sentenceProblem,
+  useStartSearch,
+  type Sentences,
+} from '@/features/search/useStartSearch';
 import type { Mandate } from '@/shared/api/mandate';
 import { useMyMandate } from '@/shared/api/queries/mandates';
 import { useRecentSearches, type RecentSearch } from '@/shared/api/queries/searches';
@@ -98,6 +105,7 @@ function MandateBox({ enabled }: { enabled: boolean }) {
  *   칸은 시안 문장으로 미리 채우지 않는다(적어 둔 문장만 다시 채운다). 항공 문장만 꼭 적어야 하고 숙소 · 체험은 비워도 된다.
  *   [결제 권한] 칸에는 지금 유효한 결제 권한의 한도와 유효기간이, 없으면 [지금 등록]이 보인다.
  *   [최근 검색] 칸에는 내 검색이 최근 것부터 줄로 보이고, 줄을 누르면 그 검색의 결과(진행 중이면 검색 중) 화면을 다시 연다.
+ *   [AI 자동 결제]는 서버가 연 회원에게만 보인다. 늘 꺼진 채로 시작하고, 주소로 시작한 검색(?start=1)에는 켜지 않는다.
  * - 로그인 없이 화면만 볼 때(off): 시안 문장을 채워 보여 주고, 예시 검색 중 화면으로 간다.
  */
 export function SearchPage() {
@@ -109,6 +117,7 @@ export function SearchPage() {
   const asked = examplePrompts();
   const last = asked.length - 1;
   const { start, busy, error } = useStartSearch();
+  const autoPay = useAutoPayChoice();
   // 검색 중 화면에서 실패 · 취소로 돌아왔을 때의 안내. 다시 검색하면 지운다
   const [notice, setNotice] = useState(() => readNotice(location.state));
   // 최근 검색은 로그인한 회원에게만 있다
@@ -126,7 +135,14 @@ export function SearchPage() {
     const sentences = sentencesIn(asks.current);
     // 항공 문장이 비었으면 그 칸으로 커서를 옮긴다 (안내 문구는 start 가 보인다)
     if (!sentences.flight) asks.current[0]?.focus();
-    start(sentences);
+    // 자동 결제를 켠 채로 시작할 수 없으면 끄고 검색하지 않는다. 까닭을 보여 주고 사용자가 정하게 한다
+    if (autoPay.on && !autoPay.request && !sentenceProblem(sentences)) {
+      autoPay.hold();
+      document.getElementById(AUTO_PAY_ID)?.focus();
+      return;
+    }
+    autoPay.clear();
+    start(sentences, autoPay.request);
   };
 
   const auto = searchApiOn && new URLSearchParams(location.search).get(START_PARAM) === '1';
@@ -139,7 +155,15 @@ export function SearchPage() {
     start(sentencesIn(asks.current));
   }, [auto, navigate, start]);
 
-  const message = error ? { tone: 'fail' as const, text: error } : notice;
+  const fail = (text: string) => ({ tone: 'fail' as const, text });
+  const messages = [
+    autoPay.problem ? fail(autoPay.problem) : error ? fail(error) : notice,
+    autoPay.closed
+      ? fail(
+          '지금은 자동 결제를 켤 수 없어 스위치를 껐습니다. 자동 결제 없이 검색하려면 다시 검색해 주세요.',
+        )
+      : null,
+  ].filter((m) => m !== null);
 
   return (
     <>
@@ -180,8 +204,17 @@ export function SearchPage() {
             <p className="vh" role="status">
               {busy ? '검색을 시작하고 있습니다.' : ''}
             </p>
-            {message && (
-              <div className="home-m" role={message.tone === 'fail' ? 'alert' : 'status'}>
+            {autoPay.on && (
+              <p className="home-p w6" role="status">
+                {AUTO_PAY_PROMISE}
+              </p>
+            )}
+            {messages.map((message) => (
+              <div
+                key={message.text}
+                className="home-m"
+                role={message.tone === 'fail' ? 'alert' : 'status'}
+              >
                 <Note
                   tone={message.tone === 'fail' ? 'y' : 'b'}
                   icon={message.tone === 'fail' ? 'warning--alt' : 'information'}
@@ -189,7 +222,7 @@ export function SearchPage() {
                   {message.text}
                 </Note>
               </div>
-            )}
+            ))}
             <div className="home-e">
               <span className="t-sm fn">예시</span>
               <Chips
@@ -197,6 +230,7 @@ export function SearchPage() {
                 onPick={(text) => asks.current[last]?.fill(text)}
               />
             </div>
+            <AutoPaySwitch auto={autoPay} busy={busy} />
           </div>
         </section>
         <section className="home-b">

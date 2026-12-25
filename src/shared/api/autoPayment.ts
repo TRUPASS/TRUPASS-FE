@@ -58,6 +58,11 @@ export interface MyAutoPayment extends ServerClock {
   pending: AutoPayment | null;
 }
 
+/** 한 검색의 자동 결제. 켜지 않은 검색이면 autoPayment 가 null 이다 */
+export interface AutoPaymentState extends ServerClock {
+  autoPayment: AutoPayment | null;
+}
+
 const knownStatus = isOneOf<Schemas['AutoPaymentStatus']>(
   'PREPARING',
   'SCHEDULED',
@@ -134,6 +139,41 @@ const readClock = (v: Record<string, unknown>, receivedAt: number): ServerClock 
   serverTime: need(v.serverTime, isTime),
   receivedAt,
 });
+
+type Result = { data?: { result?: unknown }; error?: unknown; response: Response };
+
+const readState = (res: Result, receivedAt: number): AutoPaymentState =>
+  readResult(res, (raw) => {
+    const v = record(raw);
+    return {
+      ...readClock(v, receivedAt),
+      autoPayment: v.autoPayment == null ? null : readAutoPayment(v.autoPayment),
+    };
+  });
+
+/** 이 검색의 자동 결제 상태 */
+export async function getSearchAutoPayment(
+  owner: number,
+  { searchId, versionNo }: { searchId: number; versionNo: number },
+): Promise<AutoPaymentState> {
+  const res = await apiClient.GET('/searches/{searchId}/versions/{versionNo}/auto-payment', {
+    params: { path: { searchId, versionNo } },
+    fetch: authFetchAs(owner),
+  });
+  return readState(res, performance.now());
+}
+
+/** 자동 결제를 멈춘다. 이미 결제가 시작됐으면 AUTOPAY409_2 다 */
+export async function cancelAutoPayment(
+  owner: number,
+  autoPaymentId: number,
+): Promise<AutoPaymentState> {
+  const res = await apiClient.POST('/auto-payments/{autoPaymentId}/cancel', {
+    params: { path: { autoPaymentId } },
+    fetch: authFetchAs(owner),
+  });
+  return readState(res, performance.now());
+}
 
 /** 내 자동 결제: 켤 수 있는지와 기다리는 것. owner(화면을 연 사람)의 토큰으로만 묻는다 */
 export async function getMyAutoPayment(owner: number): Promise<MyAutoPayment> {

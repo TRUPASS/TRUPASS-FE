@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import type { ReactNode } from 'react';
 import { failure, ok } from '@/mocks/fixtures/auth';
-import { signInMock } from '@/test/mockSession';
+import { signInMock, signInMockElsewhere } from '@/test/mockSession';
 import { server } from '@/test/server';
-import { useAutoPaymentOpen, useMyAutoPayment } from './autoPayments';
+import { useAutoPaymentOpen, useMyAutoPayment, useStopAutoPayment } from './autoPayments';
+import { queryKeys } from './keys';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
 
@@ -137,5 +138,45 @@ describe('내 자동 결제 (useMyAutoPayment)', () => {
     expect(result.current.mine.data).toBeUndefined();
     rerender(undefined);
     expect(result.current.mine.fetchStatus).toBe('idle');
+  });
+});
+
+describe('자동 결제 멈추기 (useStopAutoPayment)', () => {
+  it('응답을 기다리는 사이 다른 계정으로 바뀌면 그 응답을 어느 계정에도 넣지 않는다', async () => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    let asked = false;
+    server.use(
+      http.post('*/auto-payments/3/cancel', async () => {
+        asked = true;
+        await held;
+        const stopped = { ...PENDING, status: 'CANCELLED', reason: 'USER', cancellable: false };
+        return HttpResponse.json(ok({ serverTime: MINE.serverTime, autoPayment: stopped }));
+      }),
+    );
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { userId: first } = signInMock();
+    const stop = renderHook(
+      (owner: number) => useStopAutoPayment(owner, { searchId: 11, versionNo: 1 }),
+      { wrapper, initialProps: first },
+    );
+    act(() => stop.result.current.mutate(3));
+    await waitFor(() => expect(asked).toBe(true));
+
+    const { userId: second } = signInMockElsewhere({
+      sub: 'other',
+      email: 'other@example.com',
+      name: '다른 사람',
+    });
+    expect(second).not.toBe(first);
+    stop.rerender(second);
+    answer();
+    await waitFor(() => expect(stop.result.current.isSuccess).toBe(true));
+    for (const owner of [first, second]) {
+      expect(client.getQueryData(queryKeys.searchAutoPayment(owner, 11, 1))).toBeUndefined();
+    }
   });
 });
