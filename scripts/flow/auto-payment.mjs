@@ -164,5 +164,144 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop }
     '자동 결제 스위치: 한 번 켜고 검색했어도 다음 검색에서는 다시 꺼져 있다',
     !(await toggle.isChecked()),
   );
+
+  // 남은 시간 화면과 결과 화면의 상태. 서버의 시각은 skip 으로 앞당기고, 화면은 탭이 다시 보일 때처럼 바로 다시 읽게 한다
+  const RESULT = '.ap-line';
+  const reread = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  const phone = async (name) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    const wide = await spills(page);
+    ok(`${name}: 360px 폭에서 넘치지 않는다`, wide.length === 0, wide.join(' | '));
+    await page.setViewportSize(desktop.viewport);
+  };
+  /** 자동 결제를 켜고 검색해 결과 화면까지 간다 */
+  const searchOn = async () => {
+    await page.goto(url('/search'));
+    await toggle.waitFor({ timeout: 4000, state: 'attached' });
+    await toggle.focus();
+    await page.keyboard.press('Space');
+    await page.click('.home-ap button:has-text("고르기")');
+    await page.click('.mdl li:has-text("KIM MINSU") .chk', { timeout: 4000 });
+    await page.click('.mdl button:has-text("완료")');
+    await page.locator('.home-ap .chk:has-text("동의합니다")').click();
+    await go(page, '**/search/progress?**', () => last.press('Enter'), '.srch-ap');
+    await go(page, '**/results?**', () => backend.skip(20_000), RESULT);
+  };
+  const paid = () => backend.calls.filter((c) => /^(POST|PUT) \/checkouts/.test(c));
+
+  await searchOn();
+  const arrived = await text(RESULT);
+  await page.keyboard.press('Shift');
+  const stayed = await text(RESULT);
+  ok(
+    '결과 화면의 자동 결제: 검색 중 화면에서 넘어오면 곧 넘어간다고 알리고, 키를 누르면 그만둔다',
+    arrived.includes('초 뒤 남은 시간 화면으로 넘어갑니다') &&
+      !stayed.includes('넘어갑니다') &&
+      stayed.includes('남은 시간 보기'),
+    `${arrived} → ${stayed}`,
+  );
+  await phone('결과 화면의 자동 결제');
+  backend.skip(4000);
+  await go(page, '**/pay/auto?searchId=2&versionNo=1', () => page.click(`${RESULT} a`), '.ap-left');
+  const counting = await text('main');
+  ok(
+    '남은 시간: 조합 · 확정 금액 · 카드 · 남은 시간을 보여 준다',
+    [
+      '결제까지 남은 시간',
+      '결제할 조합',
+      '확정 금액',
+      '목업카드 ···· 4821',
+      '자동 결제 멈추기',
+    ].every((t) => counting.includes(t)) && /[23]분 \d\d초/.test(await text('.ap-left')),
+    counting,
+  );
+  await phone('남은 시간');
+  await page.reload();
+  await page.waitForSelector('.ap-left', { timeout: 4000 }).catch(() => {});
+  const cancel = page.getByRole('button', { name: '자동 결제 멈추기' });
+  await cancel.focus();
+  await page.keyboard.press('Enter');
+  const halted = await text('section[aria-label="자동 결제 결과"]');
+  ok(
+    '남은 시간: 새로고침해도 이어지고, 키보드로 멈추면 되묻지 않고 멈췄다고 알린다',
+    halted.includes('카드에서 돈이 빠지지 않았습니다') &&
+      halted.includes('직접 결제') &&
+      (await text('h1')) === '자동 결제를 멈췄습니다' &&
+      backend.calls.some((c) => c.startsWith('POST /auto-payments/2/cancel')) &&
+      at(page, '/pay/auto?searchId=2&versionNo=1'),
+    halted,
+  );
+  await phone('자동 결제 결과');
+
+  await searchOn();
+  backend.skip(4000);
+  await reread();
+  await page.waitForURL('**/pay/auto?searchId=3&versionNo=1', { timeout: 14_000 }).catch(() => {});
+  ok(
+    '결과 화면의 자동 결제: 그대로 두면 10초 뒤 남은 시간 화면으로 넘어간다',
+    at(page, '/pay/auto?searchId=3&versionNo=1'),
+    page.url(),
+  );
+  await page.waitForSelector('.ap-left', { timeout: 4000 }).catch(() => {});
+  await page.goBack();
+  const returned = await text(RESULT);
+  await page.goForward();
+  await page.waitForSelector('.ap-left', { timeout: 4000 }).catch(() => {});
+  ok(
+    '결과 화면의 자동 결제: 뒤로 가기로 돌아오면 다시 넘기지 않는다',
+    returned.includes('남은 시간 보기') && !returned.includes('넘어갑니다'),
+    returned,
+  );
+  // 예정 시각은 지났지만 서버가 아직 알아채지 못한 때로 간다
+  const [, min, sec] = /(\d)분 (\d\d)초/.exec(await text('.ap-left')) ?? [];
+  backend.skip((Number(min) * 60 + Number(sec)) * 1000);
+  await reread();
+  const starting = await page
+    .waitForFunction(
+      () => document.querySelector('main')?.textContent.includes('결제를 시작하고'),
+      {
+        timeout: 4000,
+      },
+    )
+    .then(() => true)
+    .catch(() => false);
+  ok(
+    '남은 시간: 0초가 되면 결제를 시작하고 있다고 적고, 결제를 요청하지 않는다',
+    starting && paid().length === 0,
+    paid().join(' | '),
+  );
+  backend.skip(2000);
+  await page
+    .waitForURL('**/pay/processing?checkoutId=*&searchId=3&versionNo=1', { timeout: 6000 })
+    .catch(() => {});
+  const paying = page.url();
+  backend.skip(60_000);
+  await page.waitForURL('**/pay/complete?**', { timeout: 6000 }).catch(() => {});
+  ok(
+    '남은 시간: 서버가 결제를 시작하면 결제 진행을 거쳐 완료 화면으로 간다. 화면은 결제를 요청하지 않았다',
+    paying.includes('/pay/processing?') &&
+      page.url().includes('/pay/complete?') &&
+      paid().length === 0,
+    `${paying} → ${page.url()}`,
+  );
+
+  // 같은 날짜의 여행이 확정돼 있어 결제하지 않고 끝난다
+  await searchOn();
+  backend.skip(4000);
+  await reread();
+  await page
+    .waitForFunction(() => document.querySelector('.ap-line')?.textContent.includes('않았습니다'), {
+      timeout: 4000,
+    })
+    .catch(() => {});
+  const skipped = await text(RESULT);
+  await go(page, '**/pay/auto?searchId=4&versionNo=1', () => page.click(`${RESULT} a`), 'h1');
+  const buttons = await page.locator('section[aria-label="자동 결제 결과"] a').allTextContents();
+  ok(
+    '자동 결제 결과: 결제하지 않은 까닭과 돈이 빠지지 않았다는 것을 결과 화면에서 알리고, 이어서 할 일을 보여 준다',
+    ['이미 확정된 여행', '돈이 빠지지 않았습니다'].every((t) => skipped.includes(t)) &&
+      buttons.join() === '내 여행 보기,직접 결제,조합 다시 보기',
+    `${skipped} → ${buttons.join()}`,
+  );
   await ctx.close();
 }
