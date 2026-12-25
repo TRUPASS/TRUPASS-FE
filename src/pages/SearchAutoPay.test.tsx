@@ -235,16 +235,15 @@ describe('새 검색: 자동 결제를 켜고 시작하기', () => {
     expect(count('POST /searches')).toBe(0);
   });
 
-  it('여권 유효기간이 지난 여행자가 있으면 시작을 막는다', async () => {
+  it('여권 유효기간이 지난 여행자가 있으면 알린다. 국내 여행이면 결제할 수 있으므로 막지는 않는다', async () => {
     readyToPay({ ...AUTO, passportUntil: '2020-01-01' });
-    const { count } = spy();
-    await turnOn();
+    const router = await turnOn();
+    expect(
+      await panel().findByText(/유효기간이 지난 여행자가 있습니다. 해외 여행이면/),
+    ).toBeInTheDocument();
     await fillIn();
     await submit();
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      '여권 유효기간이 지난 여행자가 있습니다',
-    );
-    expect(count('POST /searches')).toBe(0);
+    await waitFor(() => expect(where(router)).toBe(PROGRESS));
   });
 
   it('고른 여행자와 동의를 함께 보내고, 검색 중 화면에 켜진 것을 보여 준다', async () => {

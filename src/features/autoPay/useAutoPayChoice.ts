@@ -77,15 +77,13 @@ export function useAutoPayChoice() {
         ? '자동 결제로 예약할 여행자를 골라 주세요.'
         : picked.some((t) => !t.passport)
           ? '여권 정보가 없는 여행자가 있습니다. 여권 정보를 넣거나 다른 여행자를 골라 주세요.'
-          : picked.some((t) => t.passport && t.passport.expiresOn < today)
-            ? '여권 유효기간이 지난 여행자가 있습니다. 여권 정보를 고치거나 다른 여행자를 골라 주세요.'
-            : !agreed
-              ? '항공사와 숙소에 여행자 정보를 제공하는 데 동의해 주세요.'
-              : !mandate.data || mandate.isError
-                ? mandate.isFetching
-                  ? '결제할 카드와 한도를 확인하는 중입니다.'
-                  : '결제할 카드와 한도를 확인하지 못했습니다.'
-                : null;
+          : !agreed
+            ? '항공사와 숙소에 여행자 정보를 제공하는 데 동의해 주세요.'
+            : !mandate.data || mandate.isError
+              ? mandate.isFetching
+                ? '결제할 카드와 한도를 확인하는 중입니다.'
+                : '결제할 카드와 한도를 확인하지 못했습니다.'
+              : null;
 
   const request: AutoPayStart | null =
     on && !blocker && owner !== undefined
@@ -116,6 +114,8 @@ export function useAutoPayChoice() {
     },
     travelers,
     picked,
+    /** 고른 여행자 가운데 여권이 만료된 사람이 있다. 해외 여행이면 서버가 결제하지 않는다. 국내인지는 문장을 해석해야 알 수 있어 막지 않는다 */
+    expired: picked.some((t) => t.passport && t.passport.expiresOn < today),
     ids,
     choose: (chosen: number[]) => update({ chosen }),
     agreed,

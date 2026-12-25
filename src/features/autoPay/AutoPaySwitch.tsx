@@ -77,6 +77,13 @@ function Travelers({ auto, busy }: { auto: AutoPayChoice; busy: boolean }) {
           ))}
         </ul>
       )}
+      {auto.expired && (
+        <div role="status">
+          <Note tone="y" icon="warning--alt">
+            여권 유효기간이 지난 여행자가 있습니다. 해외 여행이면 자동 결제하지 않습니다.
+          </Note>
+        </div>
+      )}
       {open && (
         <Modal
           title="자동 결제로 예약할 여행자 고르기"
