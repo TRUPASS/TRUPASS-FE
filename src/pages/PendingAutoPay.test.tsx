@@ -99,6 +99,21 @@ describe.each([routes.trips, routes.notifications])('끝나지 않은 자동 결
     },
   );
 
+  it('다시 읽지 못하면 앞의 값을 보이지 않고 오류도 알리지 않는다. 다시 읽으면 보인다', async () => {
+    signInMock();
+    serveEmpty();
+    const mine = servePending(SCHEDULED);
+    open(path);
+    await line();
+    mine.down = true;
+    comeBack();
+    await waitFor(() => expect(screen.queryByRole('region', LINE)).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
+    mine.down = false;
+    comeBack();
+    await line();
+  });
+
   it('보는 동안 끝나면 줄을 치우고, 그 결과를 다시 읽는다', async () => {
     signInMock();
     const asked = serveEmpty();

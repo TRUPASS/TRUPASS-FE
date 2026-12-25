@@ -22,9 +22,10 @@ function wording(auto: AutoPayment) {
 /**
  * 내 여행 · 알림 화면의 위쪽: 끝나지 않은 자동 결제가 있으면 남은 시간이나 결제 진행 화면으로 잇는다.
  * 이미 켠 것이라 서버가 자동 결제를 닫았어도 보여 준다. 없거나 조회하지 못했으면 아무것도 보이지 않는다.
+ * 다시 읽지 못한 동안에도 앞의 값을 지금 상태처럼 보이지 않는다. 다시 읽으면 보인다.
  */
 export function PendingAutoPay() {
-  const { data } = useMyAutoPayment(useSignedInUser()?.userId, whilePending);
+  const { data, isError } = useMyAutoPayment(useSignedInUser()?.userId, whilePending);
   const client = useQueryClient();
   const auto = data?.pending;
   const id = auto?.autoPaymentId;
@@ -40,7 +41,7 @@ export function PendingAutoPay() {
     last.current = id;
   }, [id, known, client]);
 
-  if (!auto) return null;
+  if (!auto || isError) return null;
   const { name, text } = wording(auto);
   return (
     <AutoPayLine
