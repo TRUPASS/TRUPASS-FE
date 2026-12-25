@@ -19,6 +19,7 @@ import { Note, Spinner } from '@/shared/ui/Status';
 import { autoPayPoll, clockLeft, useSecondsLeft } from './countdown';
 import { autoPayMoney, autoPayResult, autoPayUnpaid, autoPayWaiting } from './result';
 import { STOP_TOO_LATE, stopFailureText } from './stop';
+import { TestPaymentNote } from './TestPaymentNote';
 
 const TAB = '자동 결제';
 const STARTING = '결제를 시작하고 있습니다';
@@ -294,6 +295,7 @@ function Waiting({
               </div>
             </div>
           )}
+          {autoPayWaiting(auto) && <TestPaymentNote />}
           {auto.cancellable && (
             <Button
               kind="pri"
