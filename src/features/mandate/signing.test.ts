@@ -69,6 +69,7 @@ describe('결제 권한 서명 준비 (prepareMandateSigning)', () => {
     ['만료 시각이 시각이 아님', { ...SIGNING, expiresAt: '곧' }],
     ['증명서 없음', { ...SIGNING, document: undefined }],
     ['증명서의 한도 없음', { ...SIGNING, document: { ...SIGNING.document, monthlyLimit: null } }],
+    ['모르는 승인 방식', { ...SIGNING, document: { ...SIGNING.document, approvalMode: 'BY_AI' } }],
     ['모르는 허용 항목', { ...SIGNING, document: { ...SIGNING.document, allowedItems: ['CAR'] } }],
   ])('응답이 약속한 형식이 아니면 실패로 본다: %s', async (_, result) => {
     signInMock();

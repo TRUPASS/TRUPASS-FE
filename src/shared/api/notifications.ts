@@ -4,6 +4,7 @@ import { apiClient, type Schemas } from './client';
 import {
   all,
   isCount,
+  isFlag,
   isId,
   isOneOf,
   isText,
@@ -12,7 +13,6 @@ import {
   orNull,
   readResult,
   record,
-  type Check,
 } from './read';
 
 /** 알림 종류. FE 가 모르는 종류는 UNKNOWN 으로 두고 일반 문장으로 보여 준다 */
@@ -47,7 +47,6 @@ const known = isOneOf(
   'PASSKEY_RESET_REQUESTED',
   'PASSKEY_RESET_COMPLETED',
 );
-const isFlag: Check<boolean> = (v): v is boolean => typeof v === 'boolean';
 
 function readItem(raw: unknown): NotificationItem {
   const v = record(raw);

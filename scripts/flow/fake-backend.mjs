@@ -11,6 +11,7 @@
 //                     — GET …/offers · PUT …/combination · POST /searches/{id}/versions · GET /searches/{id}/versions
 //                       금액은 아래에 미리 적어 둔 값이다 (추가 선택은 두지 않는다)
 //   결제 권한 등록 — GET /payment-methods · GET /passkeys (카드와 패스키가 하나씩 있다) · POST /mandates/signing-options · POST /mandates · GET /mandates/me · GET · DELETE /mandates/{id}
+//   자동 결제    — GET /auto-payments/me. 실제 서버처럼 처음에는 닫혀 있고, openAutoPayment() 로 연다 (AutoPaymentQueryService)
 //   재확인       — POST /step-up/options · POST /step-up/verify. 받은 토큰은 그 동작 · 대상에 한 번만 쓴다 (StepUpService)
 //   주문(결제)   — POST /checkouts · POST /checkouts/{id}/approve · GET /checkouts/{id} (CheckoutDraftService · CheckoutService)
 //                       진행 상태는 승인한 뒤 흐른 시간으로 정한다 (단계마다 0.6초)
@@ -698,6 +699,11 @@ function outcomesOf(order, now) {
   ].filter(Boolean);
 }
 
+const NO_MANDATE = [
+  'MANDATE404_2',
+  '사용할 수 있는 결제 권한이 없습니다. 결제 권한을 먼저 등록해 주세요.',
+];
+
 /** now: 지금 시각(ms)을 주는 함수. 결제 권한의 유효기간과 만료를 이 시계로 정한다 */
 export function createFakeBackend({ now = Date.now } = {}) {
   const users = new Map(); // 계정 이름 → 사용자
@@ -707,7 +713,11 @@ export function createFakeBackend({ now = Date.now } = {}) {
   const calls = [];
   let seq = 0;
   const searches = new Map(); // searchId → 그 검색의 버전들 (v1, v2 …)
-  const mandates = new Map(); // userId → 등록한 결제 권한
+  const mandates = new Map(); // userId → 등록한 결제 권한 (마지막 것)
+  const signings = new Map(); // userId → 서명을 기다리는 권한의 요청 번호와 조건
+  let signingSeq = 0;
+  let mandateSeq = 0;
+  let autoPaymentOpen = false;
   const stepUps = new Map(); // 재확인 토큰 → { userId, action, targetId }. 확인하면 지운다
   const asking = new Map(); // userId → 진행 중인 재확인 { action, targetId }
   const orders = new Map(); // checkoutId → 주문. 여행자는 담지 않는다
@@ -774,6 +784,30 @@ export function createFakeBackend({ now = Date.now } = {}) {
   const userOf = (bearer) => {
     const userId = access.get(bearer);
     return userId ? [...users.values()].find((u) => u.userId === userId) : null;
+  };
+
+  /** 지금 유효한 결제 권한. 폐기됐거나 유효기간(한국 날짜 마지막 날까지)이 지났으면 null */
+  const mandateOf = (userId, at) => {
+    const saved = mandates.get(userId);
+    return saved?.status === 'ACTIVE' && saved.validUntil >= seoulDate(at) ? saved : null;
+  };
+  /** 자동 결제를 켤 수 없는 까닭. 켤 수 있으면 null (AutoPaymentReservationService.requireReady 와 같은 순서) */
+  const autoPaymentBlock = (userId, at) => {
+    const block = (code, message) => ({ code, message });
+    if (!autoPaymentOpen) return block('AUTOPAY503_1', '지금은 자동 결제를 켤 수 없습니다.');
+    const mandate = mandateOf(userId, at);
+    if (!mandate) return block(...NO_MANDATE);
+    if (mandate.approvalMode !== 'AUTO_AFTER_NOTICE') {
+      return block(
+        'MANDATE409_2',
+        '지금 결제 권한은 자동 결제를 허락하지 않습니다. 폐기하고 자동 결제로 다시 등록해 주세요.',
+      );
+    }
+    if (!mandate.allowFlight || !mandate.allowStay) {
+      return block('MANDATE422_1', '결제 권한에서 허용하지 않은 항목이 있습니다.');
+    }
+    if (wiped.has(userId)) return block('PAYMENT404_2', '결제수단을 찾을 수 없습니다.');
+    return null;
   };
 
   async function handle(route) {
@@ -859,35 +893,32 @@ export function createFakeBackend({ now = Date.now } = {}) {
         }
         const { email, name } = [...users.values()].find((u) => u.userId === userId);
         if (path === '/mandates/me') {
-          // 폐기됐거나 유효기간(한국 날짜 마지막 날까지)이 지난 권한은 없는 것으로 본다
-          const saved = mandates.get(userId);
-          const valid = saved?.status === 'ACTIVE' && saved.validUntil >= seoulDate(now());
-          const mandate = valid ? saved : null;
+          const mandate = mandateOf(userId, now());
           return ok({ registered: mandate !== null, mandate });
         }
         if (path === '/mandates') {
-          const signed = body.signingRequestId === 'msr_flow' && body.credential?.id === 'flow';
+          const signing = signings.get(userId);
+          const signed =
+            signing !== undefined &&
+            body.signingRequestId === signing.requestId &&
+            body.credential?.id === 'flow';
           if (!signed) return fail(400, 'MANDATE400_2', '서명을 확인하지 못했습니다.');
           const term = mandateTerm(now());
+          mandateSeq += 1;
           const result = {
-            mandateId: 1,
-            mandateNo: `TP-M-${term.validFrom.slice(2).replaceAll('-', '')}01`,
+            mandateId: mandateSeq,
+            mandateNo: `TP-M-${term.validFrom.slice(2).replaceAll('-', '')}${String(mandateSeq).padStart(2, '0')}`,
             holderName: name,
             paymentMethod: { paymentMethodId: 1, cardCompany: '목업카드', cardLast4: '4821' },
-            perPaymentLimit: 2000000,
-            monthlyLimit: 5000000,
-            allowFlight: true,
-            allowStay: true,
-            allowExperience: false,
-            termType: 'ONE_YEAR',
+            ...signing.terms,
             ...term,
-            approvalMode: 'PASSKEY_EVERY_PAYMENT',
             status: 'ACTIVE',
             signedAt: iso(now()),
             revokedAt: null,
             monthlyUsedAmount: 0,
           };
           mandates.set(userId, result);
+          signings.delete(userId);
           return send(201, {
             isSuccess: true,
             code: 'COMMON201',
@@ -895,22 +926,39 @@ export function createFakeBackend({ now = Date.now } = {}) {
             result,
           });
         }
+        const { perPaymentLimit, monthlyLimit, termType, approvalMode } = body;
+        const { allowFlight, allowStay, allowExperience } = body;
+        // 새로 준비하면 앞서 준비한 서명은 쓸 수 없다
+        signingSeq += 1;
+        const requestId = `msr_flow_${signingSeq}`;
+        signings.set(userId, {
+          requestId,
+          terms: {
+            perPaymentLimit,
+            monthlyLimit,
+            allowFlight,
+            allowStay,
+            allowExperience,
+            termType,
+            approvalMode,
+          },
+        });
         return ok({
-          signingRequestId: 'msr_flow',
+          signingRequestId: requestId,
           document: {
             holderName: name,
             email,
             cardCompany: CARD.cardCompany,
             cardLast4: CARD.cardLast4,
-            perPaymentLimit: body.perPaymentLimit,
-            monthlyLimit: body.monthlyLimit,
+            perPaymentLimit,
+            monthlyLimit,
             allowedItems: [
-              ...(body.allowFlight ? ['FLIGHT'] : []),
-              ...(body.allowStay ? ['STAY'] : []),
-              ...(body.allowExperience ? ['EXPERIENCE'] : []),
+              ...(allowFlight ? ['FLIGHT'] : []),
+              ...(allowStay ? ['STAY'] : []),
+              ...(allowExperience ? ['EXPERIENCE'] : []),
             ],
             ...mandateTerm(now()),
-            approvalMode: body.approvalMode,
+            approvalMode,
           },
           signedPayload: '{}',
           publicKey: { challenge: 'Zmxvdw', rpId: '127.0.0.1', allowCredentials: [] },
@@ -985,6 +1033,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
         if (path === '/trips' || path.startsWith('/trips/')) return tripRoute();
         if (path.startsWith('/shared-trips/')) return sharedTripRoute();
         if (path === '/payments' || path.startsWith('/notifications')) return historyRoute();
+        if (path === '/auto-payments/me') return autoPaymentRoute();
         // 권한 증명서(등록한 권한에 서명한 원문을 더해 준다)와 폐기. 없거나 남의 권한이면 MANDATE404_1
         if (['GET', 'DELETE'].includes(req.method()) && /^\/mandates\/\d+$/.test(path)) {
           const userId = access.get(bearer);
@@ -1125,15 +1174,8 @@ export function createFakeBackend({ now = Date.now } = {}) {
       const userId = access.get(bearer);
       if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
       const at = now();
-      const saved = mandates.get(userId);
-      const mandate =
-        saved?.status === 'ACTIVE' && saved.validUntil >= seoulDate(at) ? saved : null;
-      const noMandate = () =>
-        fail(
-          404,
-          'MANDATE404_2',
-          '사용할 수 있는 결제 권한이 없습니다. 결제 권한을 먼저 등록해 주세요.',
-        );
+      const mandate = mandateOf(userId, at);
+      const noMandate = () => fail(404, ...NO_MANDATE);
       if (req.method() === 'POST' && path === '/checkouts') {
         const { searchId, versionNo, travelerIds, personalInfoAgreed } = body;
         if (!Array.isArray(travelerIds) || personalInfoAgreed !== true) {
@@ -1190,7 +1232,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
           totalAmount: c.totalAmount,
           currency: 'KRW',
           priceChanged: false,
-          passkeyRequired: mandate.approvalMode === 'PASSKEY_EVERY_PAYMENT',
+          passkeyRequired: mandate.approvalMode !== 'AUTO_WITHIN_LIMIT',
           expiresAt: iso(expiresAt),
           card: { cardCompany: CARD.cardCompany, cardLast4: CARD.cardLast4 },
           travelers: picked.map((t) => ({
@@ -1264,11 +1306,28 @@ export function createFakeBackend({ now = Date.now } = {}) {
           );
         }
         if (!mandate) return noMandate();
-        if (!confirmed('CHECKOUT_APPROVE')) return notConfirmed();
+        if (mandate.mandateId !== order.mandateId) {
+          return fail(409, 'CHECKOUT409_5', '결제 권한이 바뀌었습니다. 주문을 다시 만들어 주세요.');
+        }
+        const askPasskey = mandate.approvalMode !== 'AUTO_WITHIN_LIMIT';
+        if (askPasskey && !confirmed('CHECKOUT_APPROVE')) return notConfirmed();
         order.approvedAt = at;
         return ok(checkoutProgress(order, at));
       }
       return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
+    }
+
+    // 자동 결제: 켤 수 있는지. 닫혀 있으면 켤 수 없는 까닭도 AUTOPAY503_1 이다
+    function autoPaymentRoute() {
+      const userId = access.get(bearer);
+      if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
+      const at = now();
+      return ok({
+        serverTime: iso(at),
+        available: autoPaymentOpen,
+        blocked: autoPaymentBlock(userId, at),
+        pending: null,
+      });
     }
 
     // 결제 내역 · 알림. 목록을 읽어도 읽음으로 바뀌지 않고, POST /notifications/read 가 그 번호까지 읽은 것으로 한다
@@ -1677,6 +1736,20 @@ export function createFakeBackend({ now = Date.now } = {}) {
   return {
     handle,
     calls,
+    /** 회원 정보까지 입력한 회원을 미리 만들어 둔다. 로그인하면 바로 새 검색으로 간다 */
+    addMember(name) {
+      const at = iso(now());
+      users.set(name, {
+        userId: users.size + 1,
+        ...ACCOUNTS[name],
+        createdAt: at,
+        profile: { nickname: ACCOUNTS[name].name, birthYear: 1994, savedAt: at },
+      });
+    },
+    /** 자동 결제를 연다 (서버의 TRUPASS_AUTO_PAYMENT_ENABLED 를 켠 것처럼) */
+    openAutoPayment() {
+      autoPaymentOpen = true;
+    },
     /** 지금까지 내준 access token 을 모두 만료시킨다 (30분이 지난 것처럼) */
     expireAccessTokens() {
       access.clear();

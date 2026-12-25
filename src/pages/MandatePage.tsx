@@ -19,6 +19,7 @@ import { readSearchKey, searchPaths } from '@/features/search/searchRef';
 import { ApiError } from '@/shared/api/client';
 import { prepareMandateSigning, type MandateSigning } from '@/shared/api/mandate';
 import type { PaymentMethod } from '@/shared/api/paymentMethod';
+import { useAutoPaymentOpen } from '@/shared/api/queries/autoPayments';
 import { useMyMandate, useRefreshMyMandate, useSetMyMandate } from '@/shared/api/queries/mandates';
 import { usePasskeys, useRefreshPasskeys } from '@/shared/api/queries/passkeys';
 import {
@@ -26,6 +27,7 @@ import {
   usePaymentMethods,
   useRefreshPaymentMethods,
 } from '@/shared/api/queries/paymentMethods';
+import { useSignedInUser } from '@/shared/auth/member';
 import { authMode } from '@/shared/auth/mode';
 import { session } from '@/shared/auth/session';
 import { formatKrw } from '@/shared/lib/format';
@@ -38,6 +40,8 @@ import { Note, Spinner } from '@/shared/ui/Status';
 
 const SAMPLE_CARDS: PaymentMethod[] = [SAMPLE_CARD];
 const NO_CARDS: PaymentMethod[] = [];
+const AUTO_PAYMENT_CLOSED =
+  '지금은 자동 결제를 고를 수 없어 결제 승인 방식을 처음 값으로 되돌렸습니다. 내용을 확인하고 다시 진행해 주세요.';
 
 /** 먼저 해야 할 일과 그 화면으로 가는 버튼 */
 function Before({
@@ -90,6 +94,7 @@ export function MandatePage() {
   const methods = usePaymentMethods({ enabled: signedIn });
   const passkeys = usePasskeys({ enabled: signedIn });
   const mine = useMyMandate({ enabled: signedIn });
+  const autoPaymentOpen = useAutoPaymentOpen(useSignedInUser()?.userId);
   /**
    * 이미 결제 권한이 있어 이 화면을 건너뛸지. 화면을 열고 처음 받은 답으로 한 번만 정한다
    * (받아 둔 값은 낡았을 수 있다. 정한 뒤에 다른 탭에서 등록하거나 여기서 등록해도 쓰던 화면을 갑자기 떠나지 않는다)
@@ -110,7 +115,9 @@ export function MandatePage() {
   /** 한 번이라도 제출했다. 그때부터 칸별 에러를 보여 주고, 고치는 대로 지운다 */
   const [tried, setTried] = useState(false);
   const [preparing, setPreparing] = useState(false);
-  const [signing, setSigning] = useState<MandateSigning | null>(null);
+  const [prepared, setSigning] = useState<MandateSigning | null>(null);
+  // 받는 사이 승인 방식이 바뀐 증명서에는 서명하지 않는다
+  const signing = prepared?.document.approvalMode === draft.approvalMode ? prepared : null;
   /** 패스키로 서명하고 등록하는 중 */
   const [registering, setRegistering] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -132,8 +139,17 @@ export function MandatePage() {
   // 패스키 목록을 불러오지 못했으면 막지 않는다. 서버가 다시 확인한다
   const noPasskey = signedIn && supported && passkeys.data?.length === 0;
 
+  // 고른 뒤에 자동 결제가 닫혔으면 보이지 않는 승인 방식으로 등록하지 않는다. 받아 둔 증명서도 버리고 알린다
+  // (서명을 보내는 중이면 결과를 기다린다)
+  if (draft.approvalMode === 'AUTO_AFTER_NOTICE' && !autoPaymentOpen && !registering) {
+    setDraft((current) => ({ ...current, approvalMode: INITIAL_DRAFT.approvalMode }));
+    setSigning(null);
+    setFailure(AUTO_PAYMENT_CLOSED);
+  }
+
   const change = (changes: Partial<MandateDraft>) => {
     setDraft((current) => ({ ...current, ...changes }));
+    setSigning(null);
     setFailure(null);
   };
 
@@ -274,6 +290,7 @@ export function MandatePage() {
             }
             step={registering ? 'signing' : signing ? 'review' : preparing ? 'preparing' : 'edit'}
             submitLabel={signedIn ? '서명할 내용 확인' : '패스키로 서명하고 등록'}
+            autoPaymentOpen={autoPaymentOpen}
             blocked={signedIn && (!supported || noPasskey)}
             failure={signing ? null : failure}
             onSubmit={() => void submit()}

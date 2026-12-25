@@ -1,0 +1,155 @@
+// 자동 결제 (백엔드 AutoPaymentController, docs/auto-payment-api.md). 화면은 결제를 요청하지 않고 상태만 읽는다.
+import { authFetchAs } from '@/shared/auth/authFetch';
+import { apiClient, type Schemas } from './client';
+import {
+  isCount,
+  isFlag,
+  isId,
+  isOneOf,
+  isText,
+  isTime,
+  need,
+  orNull,
+  readResult,
+  record,
+} from './read';
+
+/** 상태. FE 가 모르는 상태는 UNKNOWN 으로 두고, 기다리는 것으로도 끝난 것으로도 보지 않는다 */
+export type AutoPaymentStatus = Schemas['AutoPaymentStatus'] | 'UNKNOWN';
+/** 결제하지 않고 끝난 까닭. 모르는 까닭은 UNKNOWN 으로 두고 "자동 결제하지 않았습니다"로 보여 준다 */
+export type AutoPaymentReason = Schemas['AutoPaymentReason'] | 'UNKNOWN';
+/** 돈이 어떻게 됐는지. 모르는 값이면 돈이 빠지지 않았다고 말하지 않는다 */
+export type AutoPaymentCharge = Schemas['AutoPaymentCharge'] | 'UNKNOWN';
+
+/** 검색할 때 켠 자동 결제 한 건. 견적을 받기 전에는 주문 · 금액 · 카드가 null 이다 */
+export interface AutoPayment {
+  autoPaymentId: number;
+  searchId: number;
+  versionNo: number;
+  status: AutoPaymentStatus;
+  reason: AutoPaymentReason | null;
+  charge: AutoPaymentCharge;
+  checkoutId: number | null;
+  orderName: string | null;
+  /** 확정 금액. 이 금액으로 결제한다 */
+  amount: number | null;
+  /** 검색에서 본 금액 */
+  searchedAmount: number | null;
+  card: { cardCompany: string; cardLast4: string } | null;
+  /** 결제 예정 시각. 조합 안내 메일을 보내기 전에는 null */
+  scheduledAt: string | null;
+  /** 지금 멈출 수 있는지 */
+  cancellable: boolean;
+}
+
+/** 서버의 시각과 그것을 받은 때. 남은 시간은 이 둘로 세고, 기기의 시각과 비교하지 않는다 */
+export interface ServerClock {
+  serverTime: string;
+  /** 응답을 받은 때 (performance.now()). 캐시에서 꺼낸 값도 그동안 흐른 시간을 뺄 수 있게 함께 둔다 */
+  receivedAt: number;
+}
+
+export interface MyAutoPayment extends ServerClock {
+  /** true 가 아니면 자동 결제 화면을 보여 주지 않는다 */
+  available: boolean;
+  /** 지금 켤 수 없는 까닭. 켤 수 있으면 null */
+  blocked: { code: string; message: string } | null;
+  /** 기다리거나 결제하는 중인 자동 결제. 없으면 null */
+  pending: AutoPayment | null;
+}
+
+const knownStatus = isOneOf<Schemas['AutoPaymentStatus']>(
+  'PREPARING',
+  'SCHEDULED',
+  'PAYING',
+  'COMPLETED',
+  'SKIPPED',
+  'CANCELLED',
+  'FAILED',
+);
+const knownReason = isOneOf<Schemas['AutoPaymentReason']>(
+  'SEARCH_FAILED',
+  'TRAVELER_COUNT_MISMATCH',
+  'TRAVELER_CHANGED',
+  'PASSPORT_EXPIRES',
+  'OVER_BUDGET',
+  'OVER_PAYMENT_LIMIT',
+  'OVER_MONTHLY_LIMIT',
+  'MANDATE_UNAVAILABLE',
+  'CARD_UNAVAILABLE',
+  'DATE_CONFLICT',
+  'QUOTE_FAILED',
+  'QUOTE_TOO_SHORT',
+  'NOTICE_NOT_SENT',
+  'FEATURE_OFF',
+  'QUOTE_EXPIRED',
+  'OTHER_PAYMENT_RUNNING',
+  'CARD_DECLINED',
+  'BOOKING_FAILED',
+  'UNDER_REVIEW',
+  'PAYMENT_FAILED',
+  'USER',
+  'MAIL_LINK',
+  'SEARCH_CANCELED',
+  'COMBINATION_CHANGED',
+  'REVISION_REQUESTED',
+  'DIRECT_PAYMENT',
+  'WITHDRAWN',
+);
+const knownCharge = isOneOf<Schemas['AutoPaymentCharge']>(
+  'NONE',
+  'PENDING',
+  'PAID',
+  'REFUNDED',
+  'UNDER_REVIEW',
+);
+
+function readAutoPayment(raw: unknown): AutoPayment {
+  const v = record(raw);
+  const status = need(v.status, isText);
+  const reason = orNull(v.reason, isText);
+  const charge = need(v.charge, isText);
+  const card = v.card == null ? null : record(v.card);
+  return {
+    autoPaymentId: need(v.autoPaymentId, isId),
+    searchId: need(v.searchId, isId),
+    versionNo: need(v.versionNo, isId),
+    status: knownStatus(status) ? status : 'UNKNOWN',
+    reason: reason === null || knownReason(reason) ? reason : 'UNKNOWN',
+    charge: knownCharge(charge) ? charge : 'UNKNOWN',
+    checkoutId: orNull(v.checkoutId, isId),
+    orderName: orNull(v.orderName, isText),
+    amount: orNull(v.amount, isCount),
+    searchedAmount: orNull(v.searchedAmount, isCount),
+    card: card && {
+      cardCompany: need(card.cardCompany, isText),
+      cardLast4: need(card.cardLast4, isText),
+    },
+    scheduledAt: orNull(v.scheduledAt, isTime),
+    cancellable: need(v.cancellable, isFlag),
+  };
+}
+
+const readClock = (v: Record<string, unknown>, receivedAt: number): ServerClock => ({
+  serverTime: need(v.serverTime, isTime),
+  receivedAt,
+});
+
+/** 내 자동 결제: 켤 수 있는지와 기다리는 것. owner(화면을 연 사람)의 토큰으로만 묻는다 */
+export async function getMyAutoPayment(owner: number): Promise<MyAutoPayment> {
+  const res = await apiClient.GET('/auto-payments/me', { fetch: authFetchAs(owner) });
+  const receivedAt = performance.now();
+  return readResult(res, (raw) => {
+    const v = record(raw);
+    const blocked = v.blocked == null ? null : record(v.blocked);
+    return {
+      ...readClock(v, receivedAt),
+      available: need(v.available, isFlag),
+      blocked: blocked && {
+        code: need(blocked.code, isText),
+        message: need(blocked.message, isText),
+      },
+      pending: v.pending == null ? null : readAutoPayment(v.pending),
+    };
+  });
+}

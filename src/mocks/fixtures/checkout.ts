@@ -3,6 +3,7 @@
 import type { Schemas } from '@/shared/api/client';
 import { seoulDate } from '@/shared/lib/seoulDate';
 import type { MockMandate } from '../db';
+import { asksPasskey } from './mandate';
 import type { MockTraveler } from './travelers';
 import type { MockTrip } from './trips';
 
@@ -237,7 +238,7 @@ export function draftView(
     totalAmount: order.totalAmount,
     currency: order.currency,
     priceChanged: order.items.some((i) => i.amount !== i.searchedAmount),
-    passkeyRequired: mandate.document.approvalMode === 'PASSKEY_EVERY_PAYMENT',
+    passkeyRequired: asksPasskey(mandate),
     expiresAt: new Date(order.expiresAt).toISOString(),
     card: { cardCompany: mandate.document.cardCompany, cardLast4: mandate.document.cardLast4 },
     travelers: travelers.map((t) => ({
