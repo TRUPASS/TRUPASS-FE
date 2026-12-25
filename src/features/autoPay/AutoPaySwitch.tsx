@@ -9,6 +9,7 @@ import { Checkbox } from '@/shared/ui/Check';
 import { Modal } from '@/shared/ui/Modal';
 import { Note, Spinner, Status } from '@/shared/ui/Status';
 import type { BlockGuide } from './blocked';
+import { TestPaymentNote } from './TestPaymentNote';
 import { TRAVELERS_MAX, type AutoPayChoice } from './useAutoPayChoice';
 
 /** 스위치 칸. 켠 채로 시작할 수 없으면 여기로 초점을 옮긴다 */
@@ -166,7 +167,8 @@ export function AutoPaySwitch({ auto, busy }: { auto: AutoPayChoice; busy: boole
             켜고 검색하면 결제 버튼을 누르지 않아도 1순위 조합을 결제합니다. 결제 전 3분 동안
             화면이나 메일에서 멈출 수 있고, 이번 검색에만 적용됩니다.
           </p>
-          <div className="home-ap-b" role="status">
+          <div className="home-ap-b g8" role="status">
+            {on && <TestPaymentNote />}
             {blocked && <Blocked {...blocked} />}
           </div>
         </div>

@@ -508,7 +508,7 @@ describe('결제 권한 등록', () => {
       renderPage();
       expect(await screen.findByRole('radio', AUTO)).not.toBeChecked();
       expect(screen.getByRole('radio', { name: /매 결제마다 패스키/ })).toBeChecked();
-      expect(screen.queryByText(/버튼을 누르지 않아도/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/버튼을 누르지 않아도|테스트 결제/)).not.toBeInTheDocument();
     });
 
     it.each([
@@ -545,6 +545,11 @@ describe('결제 권한 등록', () => {
       expect(note).toHaveTextContent('버튼을 누르지 않아도 등록한 카드로 결제됩니다.');
       expect(note).toHaveTextContent('3분 안에 화면이나 메일에서 멈출 수 있습니다');
       expect(note).toHaveTextContent('직접 결제할 때는 패스키로 본인을 확인합니다');
+      expect(
+        screen.getByText(
+          '지금은 테스트 결제입니다. 카드에서 돈이 빠지지 않고 실제로 예약되지 않습니다.',
+        ),
+      ).toBeInTheDocument();
 
       await user.click(await reviewButton());
       await signButton();

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { routes } from '@/app/routes';
+import { TestPaymentNote } from '@/features/autoPay/TestPaymentNote';
 import { APPROVAL_LABEL, dotted, ITEM_LABEL, TERM_LABEL } from '@/features/mandate/labels';
 import {
   FIELD_ID,
@@ -294,14 +295,17 @@ export function MandateForm({
             ))}
           </div>
           {autoPaymentOpen && (
-            <div role="status">
+            <div className="g8" role="status">
               {draft.approvalMode === 'AUTO_AFTER_NOTICE' && (
-                <Note tone="y" icon="warning--alt">
-                  <strong>버튼을 누르지 않아도 등록한 카드로 결제됩니다.</strong> 검색할 때 자동
-                  결제를 켠 경우에만 그렇고, 조합 안내 메일을 보낸 뒤 3분 안에 화면이나 메일에서
-                  멈출 수 있습니다. 항공권과 숙소를 모두 허용해야 합니다. 이 권한으로 직접 결제할
-                  때는 패스키로 본인을 확인합니다.
-                </Note>
+                <>
+                  <Note tone="y" icon="warning--alt">
+                    <strong>버튼을 누르지 않아도 등록한 카드로 결제됩니다.</strong> 검색할 때 자동
+                    결제를 켠 경우에만 그렇고, 조합 안내 메일을 보낸 뒤 3분 안에 화면이나 메일에서
+                    멈출 수 있습니다. 항공권과 숙소를 모두 허용해야 합니다. 이 권한으로 직접 결제할
+                    때는 패스키로 본인을 확인합니다.
+                  </Note>
+                  <TestPaymentNote />
+                </>
               )}
             </div>
           )}

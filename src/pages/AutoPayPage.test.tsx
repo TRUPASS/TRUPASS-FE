@@ -59,6 +59,11 @@ describe('남은 시간', () => {
     openPay(AUTO_PAY);
     expect(await heading('곧 자동으로 결제합니다')).toBeInTheDocument();
     expect(await timer()).toHaveTextContent('2분 41초');
+    expect(
+      screen.getByText(
+        '지금은 테스트 결제입니다. 카드에서 돈이 빠지지 않고 실제로 예약되지 않습니다.',
+      ),
+    ).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: '결제할 조합' })).toBeInTheDocument();
     const amount = within(screen.getByRole('region', { name: '결제 금액' }));
     expect(amount.getByText('912,000원')).toBeInTheDocument();
