@@ -552,6 +552,34 @@ describe('결제 권한 등록', () => {
       expect(side().getByText(/3분 뒤 자동 결제/)).toBeInTheDocument();
     });
 
+    it('서명하기 전에 자동 결제가 닫히면 받아 둔 증명서를 버리고, 되돌린 승인 방식을 알린다', async () => {
+      ready('4821');
+      const bodies = captureRequests();
+      const { client } = renderPage();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('radio', AUTO));
+      await user.click(await reviewButton());
+      await signButton();
+
+      server.use(
+        http.get('*/auto-payments/me', () =>
+          HttpResponse.json(ok({ serverTime: '2026-12-25T00:00:00Z', available: false })),
+        ),
+      );
+      await act(() => client.invalidateQueries({ queryKey: queryKeys.autoPayments }));
+      expect(await screen.findByText(/지금은 자동 결제를 고를 수 없어/)).toBeInTheDocument();
+      expect(screen.queryByRole('radio', AUTO)).not.toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: /매 결제마다 패스키/ })).toBeChecked();
+
+      // 다시 받은 증명서는 되돌린 승인 방식이다
+      await user.click(await reviewButton());
+      await signButton();
+      expect(bodies.map((b) => (b as { approvalMode: string }).approvalMode)).toEqual([
+        'AUTO_AFTER_NOTICE',
+        'PASSKEY_EVERY_PAYMENT',
+      ]);
+    });
+
     it('항공권이나 숙소를 허용하지 않으면 서명할 내용을 묻기 전에 막는다', async () => {
       ready('4821');
       const bodies = captureRequests();

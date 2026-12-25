@@ -15,7 +15,7 @@ export const useMyAutoPayment = (owner: number | undefined) =>
     retry: false,
   });
 
-/** 자동 결제 화면을 보여 줘도 되는가. 서버가 열었다고 답했을 때만 true 다 (묻는 중이거나 실패했으면 숨긴다) */
+/** 자동 결제 화면을 보여 줘도 되는가. 서버가 열었다고 답했을 때만 true 다 (처음 묻는 중이거나 실패했으면 숨기고, 다시 묻는 동안에는 마지막 답을 쓴다) */
 export function useAutoPaymentOpen(owner: number | undefined): boolean {
   const mine = useMyAutoPayment(owner);
   return mine.isSuccess && mine.data.available;

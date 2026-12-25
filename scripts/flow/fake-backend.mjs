@@ -714,7 +714,8 @@ export function createFakeBackend({ now = Date.now } = {}) {
   let seq = 0;
   const searches = new Map(); // searchId → 그 검색의 버전들 (v1, v2 …)
   const mandates = new Map(); // userId → 등록한 결제 권한 (마지막 것)
-  const signings = new Map(); // userId → 서명을 기다리는 권한의 조건
+  const signings = new Map(); // userId → 서명을 기다리는 권한의 요청 번호와 조건
+  let signingSeq = 0;
   let mandateSeq = 0;
   let autoPaymentOpen = false;
   const stepUps = new Map(); // 재확인 토큰 → { userId, action, targetId }. 확인하면 지운다
@@ -896,7 +897,11 @@ export function createFakeBackend({ now = Date.now } = {}) {
           return ok({ registered: mandate !== null, mandate });
         }
         if (path === '/mandates') {
-          const signed = body.signingRequestId === 'msr_flow' && body.credential?.id === 'flow';
+          const signing = signings.get(userId);
+          const signed =
+            signing !== undefined &&
+            body.signingRequestId === signing.requestId &&
+            body.credential?.id === 'flow';
           if (!signed) return fail(400, 'MANDATE400_2', '서명을 확인하지 못했습니다.');
           const term = mandateTerm(now());
           mandateSeq += 1;
@@ -905,7 +910,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
             mandateNo: `TP-M-${term.validFrom.slice(2).replaceAll('-', '')}${String(mandateSeq).padStart(2, '0')}`,
             holderName: name,
             paymentMethod: { paymentMethodId: 1, cardCompany: '목업카드', cardLast4: '4821' },
-            ...signings.get(userId),
+            ...signing.terms,
             ...term,
             status: 'ACTIVE',
             signedAt: iso(now()),
@@ -913,6 +918,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
             monthlyUsedAmount: 0,
           };
           mandates.set(userId, result);
+          signings.delete(userId);
           return send(201, {
             isSuccess: true,
             code: 'COMMON201',
@@ -922,17 +928,23 @@ export function createFakeBackend({ now = Date.now } = {}) {
         }
         const { perPaymentLimit, monthlyLimit, termType, approvalMode } = body;
         const { allowFlight, allowStay, allowExperience } = body;
+        // 새로 준비하면 앞서 준비한 서명은 쓸 수 없다
+        signingSeq += 1;
+        const requestId = `msr_flow_${signingSeq}`;
         signings.set(userId, {
-          perPaymentLimit,
-          monthlyLimit,
-          allowFlight,
-          allowStay,
-          allowExperience,
-          termType,
-          approvalMode,
+          requestId,
+          terms: {
+            perPaymentLimit,
+            monthlyLimit,
+            allowFlight,
+            allowStay,
+            allowExperience,
+            termType,
+            approvalMode,
+          },
         });
         return ok({
-          signingRequestId: 'msr_flow',
+          signingRequestId: requestId,
           document: {
             holderName: name,
             email,
@@ -1294,6 +1306,9 @@ export function createFakeBackend({ now = Date.now } = {}) {
           );
         }
         if (!mandate) return noMandate();
+        if (mandate.mandateId !== order.mandateId) {
+          return fail(409, 'CHECKOUT409_5', '결제 권한이 바뀌었습니다. 주문을 다시 만들어 주세요.');
+        }
         const askPasskey = mandate.approvalMode !== 'AUTO_WITHIN_LIMIT';
         if (askPasskey && !confirmed('CHECKOUT_APPROVE')) return notConfirmed();
         order.approvedAt = at;

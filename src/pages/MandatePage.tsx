@@ -40,6 +40,8 @@ import { Note, Spinner } from '@/shared/ui/Status';
 
 const SAMPLE_CARDS: PaymentMethod[] = [SAMPLE_CARD];
 const NO_CARDS: PaymentMethod[] = [];
+const AUTO_PAYMENT_CLOSED =
+  '지금은 자동 결제를 고를 수 없어 결제 승인 방식을 처음 값으로 되돌렸습니다. 내용을 확인하고 다시 진행해 주세요.';
 
 /** 먼저 해야 할 일과 그 화면으로 가는 버튼 */
 function Before({
@@ -113,7 +115,9 @@ export function MandatePage() {
   /** 한 번이라도 제출했다. 그때부터 칸별 에러를 보여 주고, 고치는 대로 지운다 */
   const [tried, setTried] = useState(false);
   const [preparing, setPreparing] = useState(false);
-  const [signing, setSigning] = useState<MandateSigning | null>(null);
+  const [prepared, setSigning] = useState<MandateSigning | null>(null);
+  // 받는 사이 승인 방식이 바뀐 증명서에는 서명하지 않는다
+  const signing = prepared?.document.approvalMode === draft.approvalMode ? prepared : null;
   /** 패스키로 서명하고 등록하는 중 */
   const [registering, setRegistering] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -129,22 +133,23 @@ export function MandatePage() {
   const cards = signedIn ? (methods.data?.paymentMethods ?? NO_CARDS) : SAMPLE_CARDS;
   // 고르기 전이거나 고른 카드가 목록에서 사라졌으면 가장 최근에 등록한 카드로 한다
   const card = cards.find((c) => c.paymentMethodId === draft.paymentMethodId) ?? cards[0];
-  const values: MandateDraft = {
-    ...draft,
-    paymentMethodId: card?.paymentMethodId ?? null,
-    // 고른 뒤에 자동 결제가 닫혔으면 보이지 않는 승인 방식으로 등록하지 않는다
-    approvalMode:
-      draft.approvalMode === 'AUTO_AFTER_NOTICE' && !autoPaymentOpen
-        ? INITIAL_DRAFT.approvalMode
-        : draft.approvalMode,
-  };
+  const values: MandateDraft = { ...draft, paymentMethodId: card?.paymentMethodId ?? null };
   const checked = readDraft(values, today);
   const errors = tried && 'errors' in checked ? checked.errors : {};
   // 패스키 목록을 불러오지 못했으면 막지 않는다. 서버가 다시 확인한다
   const noPasskey = signedIn && supported && passkeys.data?.length === 0;
 
+  // 고른 뒤에 자동 결제가 닫혔으면 보이지 않는 승인 방식으로 등록하지 않는다. 받아 둔 증명서도 버리고 알린다
+  // (서명을 보내는 중이면 결과를 기다린다)
+  if (draft.approvalMode === 'AUTO_AFTER_NOTICE' && !autoPaymentOpen && !registering) {
+    setDraft((current) => ({ ...current, approvalMode: INITIAL_DRAFT.approvalMode }));
+    setSigning(null);
+    setFailure(AUTO_PAYMENT_CLOSED);
+  }
+
   const change = (changes: Partial<MandateDraft>) => {
     setDraft((current) => ({ ...current, ...changes }));
+    setSigning(null);
     setFailure(null);
   };
 
