@@ -6,6 +6,8 @@ import { useMyMandate } from '@/shared/api/queries/mandates';
 import { useTravelers } from '@/shared/api/queries/travelers';
 import type { Traveler } from '@/shared/api/travelers';
 import { useSignedInUser } from '@/shared/auth/member';
+import { useSession } from '@/shared/auth/session';
+import { useSeoulToday } from '@/shared/hooks/useSeoulToday';
 import { blockGuide } from './blocked';
 
 /** 한 번에 고를 수 있는 여행자 수 (계약: 1~10명) */
@@ -13,6 +15,8 @@ export const TRAVELERS_MAX = 10;
 
 interface Choice {
   owner: number;
+  /** 켤 때의 로그인 (Session.signedInAt) */
+  signedInAt: number | undefined;
   on: boolean;
   /** 고른 여행자. 아직 고르지 않았으면 null (본인) */
   chosen: number[] | null;
@@ -26,6 +30,8 @@ interface Choice {
  */
 export function useAutoPayChoice() {
   const owner = useSignedInUser()?.userId;
+  const signedInAt = useSession()?.signedInAt;
+  const today = useSeoulToday();
   const mine = useMyAutoPayment(searchApiOn ? owner : undefined);
   const shown = mine.isSuccess && mine.data.available;
   const blocked = mine.data?.blocked ? blockGuide(mine.data.blocked) : null;
@@ -34,8 +40,8 @@ export function useAutoPayChoice() {
   const [closed, setClosed] = useState(false);
   /** 켠 채로 시작하려다 막혔다 */
   const [held, setHeld] = useState(false);
-  // 다른 사람으로 바뀌면 앞 사람이 켠 것과 고른 여행자를 버린다
-  const own = choice?.owner === owner ? choice : null;
+  // 다른 사람으로 바뀌면 앞 사람이 켠 것과 고른 여행자를 버린다. 다른 탭에서 로그아웃했다가 같은 사람이 다시 로그인해도 다시 켜게 한다
+  const own = choice?.owner === owner && choice?.signedInAt === signedInAt ? choice : null;
   if (choice && !own) {
     setChoice(null);
     setClosed(false);
@@ -47,7 +53,7 @@ export function useAutoPayChoice() {
   const on = shown && (own?.on ?? false);
   const update = (change: Partial<Choice>) => {
     if (owner === undefined) return;
-    setChoice({ owner, on: false, chosen: null, agreed: false, ...own, ...change });
+    setChoice({ owner, signedInAt, on: false, chosen: null, agreed: false, ...own, ...change });
   };
 
   const travelers = useTravelers({ enabled: on });
@@ -71,13 +77,15 @@ export function useAutoPayChoice() {
         ? '자동 결제로 예약할 여행자를 골라 주세요.'
         : picked.some((t) => !t.passport)
           ? '여권 정보가 없는 여행자가 있습니다. 여권 정보를 넣거나 다른 여행자를 골라 주세요.'
-          : !agreed
-            ? '항공사와 숙소에 여행자 정보를 제공하는 데 동의해 주세요.'
-            : !mandate.data || mandate.isError
-              ? mandate.isFetching
-                ? '결제할 카드와 한도를 확인하는 중입니다.'
-                : '결제할 카드와 한도를 확인하지 못했습니다.'
-              : null;
+          : picked.some((t) => t.passport && t.passport.expiresOn < today)
+            ? '여권 유효기간이 지난 여행자가 있습니다. 여권 정보를 고치거나 다른 여행자를 골라 주세요.'
+            : !agreed
+              ? '항공사와 숙소에 여행자 정보를 제공하는 데 동의해 주세요.'
+              : !mandate.data || mandate.isError
+                ? mandate.isFetching
+                  ? '결제할 카드와 한도를 확인하는 중입니다.'
+                  : '결제할 카드와 한도를 확인하지 못했습니다.'
+                : null;
 
   const request: AutoPayStart | null =
     on && !blocker && owner !== undefined

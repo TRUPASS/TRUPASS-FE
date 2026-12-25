@@ -386,7 +386,7 @@ input:disabled:checked + .box {
   padding: 0 3px;
   border-radius: 12px;
   background: var(--n-300);
-  border-color: var(--n-300);
+  border-color: var(--edge);
 }
 .chk.toggle .box .ic {
   display: none;

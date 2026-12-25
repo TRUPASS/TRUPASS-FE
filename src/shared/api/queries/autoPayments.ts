@@ -5,6 +5,7 @@ import {
   getSearchAutoPayment,
   type AutoPaymentState,
 } from '../autoPayment';
+import { session } from '@/shared/auth/session';
 import { queryKeys } from './keys';
 import { retryOnce, type SearchKey } from './searches';
 
@@ -48,18 +49,23 @@ export const useSearchAutoPayment = (
  */
 export function useStopAutoPayment(owner: number | undefined, { searchId, versionNo }: SearchKey) {
   const client = useQueryClient();
-  const stateKey = queryKeys.searchAutoPayment(owner ?? 0, searchId, versionNo);
   return useMutation({
+    // 응답을 기다리는 사이 계정이나 검색이 바뀌면 아래 콜백은 바뀐 값으로 불린다. 보낼 때의 값을 적어 두고 그것만 쓴다
+    onMutate: () => ({
+      owner,
+      stateKey: queryKeys.searchAutoPayment(owner ?? 0, searchId, versionNo),
+    }),
     mutationFn: (autoPaymentId: number) => cancelAutoPayment(owner!, autoPaymentId),
     // 연결이 끊겼으면 나중에 보내려고 미뤄 두지 않고 바로 알린다
     networkMode: 'always',
-    onSuccess: async (state) => {
+    onSuccess: async (state, _autoPaymentId, sent) => {
+      const changed = () => sent.owner !== session.get()?.user.userId;
+      if (sent.owner === undefined || changed()) return;
       // 먼저 보낸 조회가 늦게 와서 멈추기 전의 상태로 덮지 않게 한다
-      await client.cancelQueries({ queryKey: stateKey });
-      client.setQueryData(stateKey, state);
-      if (owner !== undefined) {
-        void client.invalidateQueries({ queryKey: queryKeys.myAutoPayment(owner) });
-      }
+      await client.cancelQueries({ queryKey: sent.stateKey });
+      if (changed()) return;
+      client.setQueryData(sent.stateKey, state);
+      void client.invalidateQueries({ queryKey: queryKeys.myAutoPayment(sent.owner) });
     },
     onError: () => void client.invalidateQueries({ queryKey: queryKeys.autoPayments }),
   });

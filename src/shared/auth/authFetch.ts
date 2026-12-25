@@ -176,7 +176,10 @@ async function rotate(used: string): Promise<Session | null> {
   if (!tokens) return null;
   if (replacedSince(current)) return sameUserNow(current);
   // 같은 세션이다. 응답을 기다리는 사이 회원 정보 저장 등으로 사용자 정보가 바뀌었을 수 있으니 지금 값을 쓴다
-  const next = sessionFrom(tokens, session.get()?.user ?? current.user);
+  const next = {
+    ...sessionFrom(tokens, session.get()?.user ?? current.user),
+    signedInAt: current.signedInAt,
+  };
   session.set(next);
   return next;
 }
