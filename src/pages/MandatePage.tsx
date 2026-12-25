@@ -19,6 +19,7 @@ import { readSearchKey, searchPaths } from '@/features/search/searchRef';
 import { ApiError } from '@/shared/api/client';
 import { prepareMandateSigning, type MandateSigning } from '@/shared/api/mandate';
 import type { PaymentMethod } from '@/shared/api/paymentMethod';
+import { useAutoPaymentOpen } from '@/shared/api/queries/autoPayments';
 import { useMyMandate, useRefreshMyMandate, useSetMyMandate } from '@/shared/api/queries/mandates';
 import { usePasskeys, useRefreshPasskeys } from '@/shared/api/queries/passkeys';
 import {
@@ -26,6 +27,7 @@ import {
   usePaymentMethods,
   useRefreshPaymentMethods,
 } from '@/shared/api/queries/paymentMethods';
+import { useSignedInUser } from '@/shared/auth/member';
 import { authMode } from '@/shared/auth/mode';
 import { session } from '@/shared/auth/session';
 import { formatKrw } from '@/shared/lib/format';
@@ -90,6 +92,7 @@ export function MandatePage() {
   const methods = usePaymentMethods({ enabled: signedIn });
   const passkeys = usePasskeys({ enabled: signedIn });
   const mine = useMyMandate({ enabled: signedIn });
+  const autoPaymentOpen = useAutoPaymentOpen(useSignedInUser()?.userId);
   /**
    * 이미 결제 권한이 있어 이 화면을 건너뛸지. 화면을 열고 처음 받은 답으로 한 번만 정한다
    * (받아 둔 값은 낡았을 수 있다. 정한 뒤에 다른 탭에서 등록하거나 여기서 등록해도 쓰던 화면을 갑자기 떠나지 않는다)
@@ -126,7 +129,15 @@ export function MandatePage() {
   const cards = signedIn ? (methods.data?.paymentMethods ?? NO_CARDS) : SAMPLE_CARDS;
   // 고르기 전이거나 고른 카드가 목록에서 사라졌으면 가장 최근에 등록한 카드로 한다
   const card = cards.find((c) => c.paymentMethodId === draft.paymentMethodId) ?? cards[0];
-  const values: MandateDraft = { ...draft, paymentMethodId: card?.paymentMethodId ?? null };
+  const values: MandateDraft = {
+    ...draft,
+    paymentMethodId: card?.paymentMethodId ?? null,
+    // 고른 뒤에 자동 결제가 닫혔으면 보이지 않는 승인 방식으로 등록하지 않는다
+    approvalMode:
+      draft.approvalMode === 'AUTO_AFTER_NOTICE' && !autoPaymentOpen
+        ? INITIAL_DRAFT.approvalMode
+        : draft.approvalMode,
+  };
   const checked = readDraft(values, today);
   const errors = tried && 'errors' in checked ? checked.errors : {};
   // 패스키 목록을 불러오지 못했으면 막지 않는다. 서버가 다시 확인한다
@@ -274,6 +285,7 @@ export function MandatePage() {
             }
             step={registering ? 'signing' : signing ? 'review' : preparing ? 'preparing' : 'edit'}
             submitLabel={signedIn ? '서명할 내용 확인' : '패스키로 서명하고 등록'}
+            autoPaymentOpen={autoPaymentOpen}
             blocked={signedIn && (!supported || noPasskey)}
             failure={signing ? null : failure}
             onSubmit={() => void submit()}

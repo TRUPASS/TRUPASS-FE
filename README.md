@@ -56,17 +56,17 @@ http://localhost:5173 을 열면 랜딩부터 결제 완료 · 내 여행까지 
 
 ## 스크립트
 
-| 명령                    | 설명                                                        |
-| ----------------------- | ----------------------------------------------------------- |
-| `pnpm dev`              | 개발 서버                                                   |
-| `pnpm build`            | 타입 체크 + 프로덕션 빌드                                   |
-| `pnpm lint`             | ESLint                                                      |
-| `pnpm typecheck`        | TypeScript 타입 체크                                        |
-| `pnpm test`             | Vitest (watch). CI 에서는 `pnpm test --run`                 |
-| `pnpm test:flow`        | 빌드한 앱을 실제 브라우저로 눌러 보는 흐름 검사 (아래 참고) |
-| `pnpm format`           | Prettier                                                    |
-| `pnpm gen:api`          | `openapi/trupass.yaml` → `src/shared/api/schema.d.ts` 생성  |
-| `pnpm gen:api --remote` | `${VITE_API_BASE_URL}/v3/api-docs` (백엔드) → 타입 생성     |
+| 명령                    | 설명                                                                                                            |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`              | 개발 서버                                                                                                       |
+| `pnpm build`            | 타입 체크 + 프로덕션 빌드                                                                                       |
+| `pnpm lint`             | ESLint                                                                                                          |
+| `pnpm typecheck`        | TypeScript 타입 체크                                                                                            |
+| `pnpm test`             | Vitest (watch). CI 에서는 `pnpm test --run`                                                                     |
+| `pnpm test:flow`        | 빌드한 앱을 실제 브라우저로 눌러 보는 흐름 검사 (아래 참고). `--only=main` · `--only=auto` 로 나눠 돌릴 수 있다 |
+| `pnpm format`           | Prettier                                                                                                        |
+| `pnpm gen:api`          | `openapi/trupass.yaml` → `src/shared/api/schema.d.ts` 생성                                                      |
+| `pnpm gen:api --remote` | `${VITE_API_BASE_URL}/v3/api-docs` (백엔드) → 타입 생성                                                         |
 
 ## 화면
 
@@ -401,6 +401,15 @@ DELETE /travelers/{id}                 여행자 삭제
 - **금액**: 결제한 금액과 돌려준 금액은 서버가 준 값만 적습니다. 수수료를 빼서 계산하지 않습니다. `PARTIALLY_REFUNDED` 인데 `refundedAmount` 가 0이면 환불 금액이 없다고 적습니다.
 - **`tripId` 가 null 이면** 예약이 끝난 적 없는 주문입니다. 여행과 영수증 대신 [주문 상태 보기](`/pay/processing?checkoutId=`)만 둡니다. 있으면 여행 상세와 영수증 PDF(`…/documents/pdf?type=RECEIPT`)로 잇고, 환불하는 중 · 확인 중에는 서버가 문서를 주지 않으므로 영수증을 두지 않습니다.
 - **모르는 상태**가 오면 "상태 확인 필요"라고 적고 나머지 줄은 그대로 보여 줍니다.
+
+### 자동 결제
+
+검색할 때 자동 결제를 켜면 서버가 1순위 조합을 메일로 알리고 3분 뒤 등록한 카드로 결제합니다. 계약은 백엔드의 `docs/auto-payment-api.md` 이고, 화면은 결제를 요청하지 않고 상태만 읽습니다(`src/shared/api/autoPayment.ts`).
+
+- **보여 주는 때**: `GET /auto-payments/me` 의 `available` 이 true 일 때만 보여 줍니다(`useAutoPaymentOpen`). 묻는 중이거나 실패했으면 숨기고, 오류를 알리지 않습니다.
+- **승인 방식**: 결제 권한 등록에 "조합을 메일로 알리고 3분 뒤 자동 결제"(`AUTO_AFTER_NOTICE`)가 더해집니다. 항공권과 숙소를 모두 허용해야 하므로 하나라도 꺼져 있으면 서명하기 전에 막습니다. `AUTO_WITHIN_LIMIT` 는 직접 결제할 때 본인 확인을 건너뛰는 방식이고 자동 결제에 동의한 것이 아닙니다.
+- **모르는 승인 방식**: 이미 등록한 권한에 FE 가 모르는 방식이 오면 `UNKNOWN` 으로 두고 나머지는 그대로 보여 줍니다. 서명할 증명서에 오면 서명하지 않고 멈춥니다.
+- **Mock**: 자동 결제가 열려 있습니다. 주소에 `?mockScenario=autoPayClosed` 를 붙이면 열지 않은 서버처럼 답합니다. 흐름 검사의 가짜 백엔드는 실제 서버처럼 닫힌 채로 시작하고 `openAutoPayment()` 로 엽니다.
 
 ### 알림 (`/notifications`)
 

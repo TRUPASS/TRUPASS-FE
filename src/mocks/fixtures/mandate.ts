@@ -20,6 +20,11 @@ export const MANDATE_ERRORS = {
     message: '사용할 수 있는 결제 권한이 없습니다. 결제 권한을 먼저 등록해 주세요.',
   },
   MANDATE409_1: { status: 409, message: '이미 폐기되거나 만료된 결제 권한입니다.' },
+  MANDATE409_2: {
+    status: 409,
+    message:
+      '지금 결제 권한은 자동 결제를 허락하지 않습니다. 폐기하고 자동 결제로 다시 등록해 주세요.',
+  },
   MANDATE410_1: { status: 410, message: '서명 요청이 만료됐습니다. 다시 시도해 주세요.' },
   MANDATE422_1: { status: 422, message: '결제 권한에서 허용하지 않은 항목이 있습니다.' },
   MANDATE422_2: { status: 422, message: '결제 권한의 1회 결제 한도를 넘었습니다.' },
@@ -28,7 +33,15 @@ export const MANDATE_ERRORS = {
 export type MandateErrorCode = keyof typeof MANDATE_ERRORS;
 
 const TERM_TYPES: readonly unknown[] = ['SIX_MONTHS', 'ONE_YEAR', 'CUSTOM'];
-const APPROVAL_MODES: readonly unknown[] = ['PASSKEY_EVERY_PAYMENT', 'AUTO_WITHIN_LIMIT'];
+const APPROVAL_MODES: readonly unknown[] = [
+  'PASSKEY_EVERY_PAYMENT',
+  'AUTO_WITHIN_LIMIT',
+  'AUTO_AFTER_NOTICE',
+];
+
+/** 이 권한으로 직접 결제할 때 패스키로 확인하는가. 자동 결제에 동의한 권한도 직접 결제할 때는 확인한다 (ApprovalMode.passkeyRequired) */
+export const asksPasskey = ({ document }: MockMandate) =>
+  document.approvalMode !== 'AUTO_WITHIN_LIMIT';
 const ITEM_FIELDS = ['allowFlight', 'allowStay', 'allowExperience'] as const;
 const AMOUNT_FIELDS = ['perPaymentLimit', 'monthlyLimit'] as const;
 const REQUIRED = [

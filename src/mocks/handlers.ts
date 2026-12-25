@@ -31,6 +31,7 @@ import {
   type CheckoutErrorCode,
 } from './fixtures/checkout';
 import {
+  asksPasskey,
   challengeOf,
   documentOf,
   MANDATE_ERRORS,
@@ -54,6 +55,7 @@ import {
   mailOf,
   pdfOf,
 } from './fixtures/documents';
+import { AUTO_PAY_CLOSED, autoPaymentBlock } from './fixtures/autoPayment';
 import { calendarNameOf, calendarOf } from './fixtures/calendar';
 import { selectionError, type MockSelection } from './fixtures/offers';
 import {
@@ -1079,7 +1081,7 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       const refused = mandateRefusal(mandate, order.totalAmount, usedThisMonth(mine, now));
       if (refused || !mandate) return mandateFailure(refused ?? 'MANDATE404_2');
       if (mandate.mandateId !== order.mandateId) return checkoutFailure('CHECKOUT409_5');
-      if (mandate.document.approvalMode === 'PASSKEY_EVERY_PAYMENT') {
+      if (asksPasskey(mandate)) {
         const denied = consumeStepUp(request, user, 'CHECKOUT_APPROVE', String(order.checkoutId));
         if (denied) return denied;
       }
@@ -1216,6 +1218,25 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       return trip
         ? json(ok(trip))
         : json(failure('TRIP404_2', '공유가 끝났거나 없는 일정입니다.'), 404);
+    }),
+
+    // ── 자동 결제 (백엔드 AutoPaymentQueryService) ──
+    http.get(api('/auto-payments/me'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const now = Date.now();
+      const available =
+        new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM) !== AUTO_PAY_CLOSED;
+      const mandate = mockDb.activeMandateOf(user.userId, now);
+      const cards = mockDb.paymentMethodsOf(user.userId);
+      return json(
+        ok({
+          serverTime: new Date(now).toISOString(),
+          available,
+          blocked: autoPaymentBlock(available, mandate, cards),
+          pending: null,
+        }),
+      );
     }),
 
     // ── 결제 내역 (백엔드 PaymentHistoryService) ──

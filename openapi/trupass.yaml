@@ -20,6 +20,7 @@ tags:
   - name: checkouts
   - name: payments
   - name: notifications
+  - name: auto-payments
 paths:
   # 로그인 · 사용자: 백엔드(core)에 구현된 그대로 옮겼다 (AuthController, UserController).
   # 응답은 모두 공통 형식 {isSuccess, code, message, result} 이다. 백엔드처럼 응답 필드는 필수로 표시하지 않는다.
@@ -1073,6 +1074,28 @@ paths:
                 $ref: '#/components/schemas/ApiResponseUnreadCount'
         default:
           description: 'COMMON400_1 · 401'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  # 자동 결제: 백엔드 docs/auto-payment-api.md 와 autopayment/controller · dto · exception 을 옮겨 적었다.
+  /auto-payments/me:
+    get:
+      tags: [auto-payments]
+      operationId: getMyAutoPayment
+      summary: 내 자동 결제 — 켤 수 있는지와 기다리는 것
+      description: >-
+        available 이 false 면 자동 결제 화면을 보여 주지 않는다. blocked 는 지금 켜면 POST /searches 가 돌려줄 오류다. 여행자 문제는 여기서 보지 않는다.
+        pending 은 기다리거나 결제하는 중인 자동 결제이고 한 사람에 하나뿐이다.
+      responses:
+        '200':
+          description: 내 자동 결제
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseMyAutoPayment'
+        default:
+          description: 401
           content:
             application/json:
               schema:
@@ -2498,8 +2521,10 @@ components:
       enum: [SIX_MONTHS, ONE_YEAR, CUSTOM]
     MandateApprovalMode:
       type: string
-      description: 결제할 때의 승인 방식. PASSKEY_EVERY_PAYMENT(결제마다 패스키로 확인) · AUTO_WITHIN_LIMIT(한도 안이면 확인 없이 진행)
-      enum: [PASSKEY_EVERY_PAYMENT, AUTO_WITHIN_LIMIT]
+      description: >-
+        결제할 때의 승인 방식. PASSKEY_EVERY_PAYMENT(결제마다 패스키로 확인) · AUTO_WITHIN_LIMIT(한도 안이면 확인 없이 진행. 자동 결제에
+        동의한 것은 아니다) · AUTO_AFTER_NOTICE(조합을 메일로 알리고 3분 뒤 자동 결제. 직접 결제할 때는 패스키로 확인한다)
+      enum: [PASSKEY_EVERY_PAYMENT, AUTO_WITHIN_LIMIT, AUTO_AFTER_NOTICE]
     MandateSigningBody:
       type: object
       required:
@@ -3348,6 +3373,165 @@ components:
           type: string
         result:
           $ref: '#/components/schemas/UnreadCount'
+    AutoPaymentStatus:
+      type: string
+      description: >-
+        PREPARING(준비 중, 아직 시간을 세지 않는다) · SCHEDULED(메일을 보냈고 3분을 세는 중) · PAYING(결제 · 예약 진행) · COMPLETED(예약 확정) ·
+        SKIPPED(조건이 안 맞아 결제하지 않음) · CANCELLED(사용자가 멈춤) · FAILED(실패)
+      enum: [PREPARING, SCHEDULED, PAYING, COMPLETED, SKIPPED, CANCELLED, FAILED]
+    AutoPaymentReason:
+      type: string
+      description: SKIPPED · CANCELLED · FAILED 의 까닭
+      enum:
+        - SEARCH_FAILED
+        - TRAVELER_COUNT_MISMATCH
+        - TRAVELER_CHANGED
+        - PASSPORT_EXPIRES
+        - OVER_BUDGET
+        - OVER_PAYMENT_LIMIT
+        - OVER_MONTHLY_LIMIT
+        - MANDATE_UNAVAILABLE
+        - CARD_UNAVAILABLE
+        - DATE_CONFLICT
+        - QUOTE_FAILED
+        - QUOTE_TOO_SHORT
+        - NOTICE_NOT_SENT
+        - FEATURE_OFF
+        - QUOTE_EXPIRED
+        - OTHER_PAYMENT_RUNNING
+        - CARD_DECLINED
+        - BOOKING_FAILED
+        - UNDER_REVIEW
+        - PAYMENT_FAILED
+        - USER
+        - MAIL_LINK
+        - SEARCH_CANCELED
+        - COMBINATION_CHANGED
+        - REVISION_REQUESTED
+        - DIRECT_PAYMENT
+        - WITHDRAWN
+    AutoPaymentCharge:
+      type: string
+      description: >-
+        돈이 어떻게 됐는지. NONE(빠지지 않음) · PENDING(결제하는 중) · PAID(결제함) · REFUNDED(결제했다가 모두 돌려줌) ·
+        UNDER_REVIEW(운영자가 확인 중)
+      enum: [NONE, PENDING, PAID, REFUNDED, UNDER_REVIEW]
+    AutoPayment:
+      type: object
+      description: 검색할 때 켠 자동 결제 한 건
+      required: [autoPaymentId, searchId, versionNo, status, charge, cancellable, createdAt]
+      properties:
+        autoPaymentId:
+          type: integer
+          format: int64
+        searchId:
+          type: integer
+          format: int64
+        versionNo:
+          type: integer
+          format: int32
+        status:
+          $ref: '#/components/schemas/AutoPaymentStatus'
+        reason:
+          description: SKIPPED · CANCELLED · FAILED 의 까닭. 그 밖에는 null
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/AutoPaymentReason'
+        charge:
+          $ref: '#/components/schemas/AutoPaymentCharge'
+        checkoutId:
+          type: integer
+          format: int64
+          nullable: true
+          description: 결제할 주문. 견적을 받기 전에는 null
+        orderName:
+          type: string
+          nullable: true
+          description: 주문 이름. 견적을 받기 전에는 null
+          example: 대한항공 항공권 · 도쿄 신주쿠 호텔 2박
+        amount:
+          type: integer
+          format: int64
+          nullable: true
+          description: 확정 금액(판매자 견적). 이 금액으로 결제한다. 견적을 받기 전에는 null
+        searchedAmount:
+          type: integer
+          format: int64
+          nullable: true
+          description: 검색에서 본 금액. 견적을 받기 전에는 null
+        currency:
+          type: string
+          nullable: true
+          example: KRW
+        card:
+          description: 결제할 카드. 견적을 받기 전에는 null
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/CheckoutCard'
+        noticeSentAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 조합 안내 메일을 보낸 시각. 보내기 전에는 null
+        scheduledAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 결제 예정 시각(메일을 보낸 시각 + 3분). 보내기 전에는 null
+        cancellable:
+          type: boolean
+          description: 지금 멈출 수 있는지
+        createdAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+    AutoPaymentBlock:
+      type: object
+      description: 지금 켤 수 없는 까닭. 켜면 POST /searches 가 돌려줄 오류와 같다
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: MANDATE404_2
+        message:
+          type: string
+          example: 사용할 수 있는 결제 권한이 없습니다. 결제 권한을 먼저 등록해 주세요.
+    MyAutoPayment:
+      type: object
+      description: 켤 수 있는지와 기다리는 자동 결제
+      required: [serverTime, available]
+      properties:
+        serverTime:
+          type: string
+          format: date-time
+          description: 서버의 현재 시각. 남은 시간은 scheduledAt - serverTime 으로 계산한다
+        available:
+          type: boolean
+          description: false 면 스위치를 숨긴다. 기능이 꺼져 있거나 이 회원에게 열지 않았다
+        blocked:
+          description: 켤 수 있으면 null
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/AutoPaymentBlock'
+        pending:
+          description: 기다리거나 결제하는 중인 자동 결제. 없으면 null
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/AutoPayment'
+    ApiResponseMyAutoPayment:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/MyAutoPayment'
     TripPhase:
       type: string
       description: 여행이 언제인가 (한국 날짜 기준)

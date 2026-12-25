@@ -10,6 +10,7 @@ export const isId: Check<number> = (v): v is number => Number.isSafeInteger(v) &
 export const isCount: Check<number> = (v): v is number =>
   Number.isSafeInteger(v) && (v as number) >= 0;
 export const isNumber: Check<number> = (v): v is number => Number.isFinite(v);
+export const isFlag: Check<boolean> = (v): v is boolean => typeof v === 'boolean';
 export const isTime: Check<string> = (v): v is string => isText(v) && !Number.isNaN(Date.parse(v));
 export const isOneOf =
   <T extends string>(...values: T[]): Check<T> =>
