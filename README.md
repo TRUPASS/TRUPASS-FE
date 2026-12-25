@@ -420,7 +420,7 @@ DELETE /travelers/{id}                 여행자 삭제
 - **메일에서 멈추기** (`/auto-payment/stop#token=…`, `StopByMailScreen`): 로그인 없이 열립니다. 토큰은 `#` 뒤에서 꺼내 화면의 상태로만 두고 바로 주소에서 지우며, 저장소 · 로그 · 분석(`src/app/analytics.ts`)에 남기지 않습니다. 메일 서비스가 링크를 미리 열어 볼 수 있어 여는 것만으로는 멈추지 않고, 버튼을 눌렀을 때만 `POST /auto-payments/cancel-by-token` 을 보냅니다. 만료된 로그인이 남아 있어도 멈출 수 있게 `Authorization` 을 붙이지 않습니다(`authFetch` 의 `OPEN_PATH`). 멈췄다는 말은 서버가 `CANCELLED` 라고 답했을 때만 쓰고, 답을 받지 못했거나 15초 안에 다 받지 못했으면 아직 멈추지 않았을 수 있다고 알리고 버튼을 남깁니다. 검색에 걸리지 않고 주소가 밖으로 나가지 않게 하는 틀은 공유받은 일정과 함께 씁니다(`OpenLinkShell`).
 - **내 여행 · 알림의 위쪽** (`PendingAutoPay`): 끝나지 않은 자동 결제(`pending`)가 있으면 남은 시간 화면으로, 결제하는 중이면 결제 진행 화면으로 잇습니다. 있는 동안에만 10초마다 다시 읽고, 보는 동안 끝나면 내 여행과 알림을 다시 읽습니다.
 - **"자동 결제" 표시**: `GET /checkouts/{id}` 의 `autoPaid` 가 true 면 결제 진행 · 완료의 승인 기록을 "결제 기록"으로 바꾸고 자동 결제라고 적습니다(`OrderApproval`). 회원이 승인했다는 말은 쓰지 않습니다. 값이 없으면 false 로 봅니다.
-- **배포를 되돌릴 때**: 이미 나간 메일의 링크는 `/auto-payment/stop` 으로 옵니다. 이 화면이 없던 배포나 `cancel-by-token` 이 없던 백엔드로 되돌리면 로그인하지 못하는 사람은 멈출 수 없습니다. 되돌려야 하면 백엔드에서 자동 결제를 먼저 끕니다. 끄면 기다리던 것도 결제하지 않습니다.
+- **배포를 되돌릴 때**: 이미 나간 메일의 링크는 `/auto-payment/stop` 으로 옵니다. 이 화면이 없던 배포나 `cancel-by-token` 이 없던 백엔드로 되돌리면 로그인하지 못하는 사람은 멈출 수 없습니다. 되돌려야 하면 백엔드에서 자동 결제를 먼저 끕니다. 끄면 기다리던 것도 결제하지 않고 끝냅니다(`SKIPPED` · `FEATURE_OFF`, 백엔드의 `AutoPaymentWatcher` · `AutoPaymentPayer`). 이미 시작한 결제는 그대로 끝까지 갑니다.
 - **모르는 승인 방식**: 이미 등록한 권한에 FE 가 모르는 방식이 오면 `UNKNOWN` 으로 두고 나머지는 그대로 보여 줍니다. 서명할 증명서에 오면 서명하지 않고 멈춥니다.
 - **Mock**: 자동 결제가 열려 있습니다. 주소에 `?mockScenario=autoPayClosed` 를 붙이면 열지 않은 서버처럼 답합니다. 흐름 검사의 가짜 백엔드는 실제 서버처럼 닫힌 채로 시작하고 `openAutoPayment()` 로 엽니다. 검색을 시작할 때 `?mockScenario=autoPaySoon` 이 붙어 있으면 3분 대신 20초를 기다리고, 가짜 백엔드는 `skip(ms)` 로 서버의 시각을 앞당깁니다. 상태를 정하는 규칙은 둘이 한 파일(`src/mocks/autoPaymentEngine.ts`)을 함께 씁니다.
 

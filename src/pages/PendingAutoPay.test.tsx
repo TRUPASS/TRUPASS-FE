@@ -41,7 +41,11 @@ function open(path: string) {
     ],
     { initialEntries: [path] },
   );
-  renderWithQuery(<RouterProvider router={router} />, newQueryClient());
+  // 앱(providers.tsx)처럼 탭에 돌아와도 목록은 스스로 다시 읽지 않는다. 자동 결제만 다시 읽는다
+  const client = newQueryClient();
+  const { queries } = client.getDefaultOptions();
+  client.setDefaultOptions({ queries: { ...queries, refetchOnWindowFocus: false } });
+  renderWithQuery(<RouterProvider router={router} />, client);
 }
 const EMPTY = {
   [routes.trips]: '아직 예약한 여행이 없습니다.',
@@ -121,12 +125,34 @@ describe.each([routes.trips, routes.notifications])('끝나지 않은 자동 결
     open(path);
     await line();
     await screen.findByText(EMPTY[path]!);
-    const before = path === routes.trips ? asked.trips : asked.notices;
+    const read = () => (path === routes.trips ? asked.trips : asked.notices);
+    const before = read();
     mine.pending = null;
     comeBack();
     await waitFor(() => expect(screen.queryByRole('region', LINE)).toBeNull());
-    await waitFor(() =>
-      expect(path === routes.trips ? asked.trips : asked.notices).toBeGreaterThan(before),
+    await waitFor(() => expect(read()).toBeGreaterThan(before));
+  });
+
+  it('그대로면 목록을 다시 읽지 않고, 앞의 것이 끝나고 다른 것이 기다리면 다시 읽는다', async () => {
+    signInMock();
+    const asked = serveEmpty();
+    const mine = servePending(SCHEDULED);
+    open(path);
+    await line();
+    await screen.findByText(EMPTY[path]!);
+    const read = () => (path === routes.trips ? asked.trips : asked.notices);
+    const before = read();
+    comeBack();
+    await waitFor(() => expect(mine.asked).toBe(2));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(read()).toBe(before);
+
+    mine.pending = { ...SCHEDULED, autoPaymentId: SCHEDULED.autoPaymentId + 1, searchId: 2 };
+    comeBack();
+    await waitFor(() => expect(read()).toBeGreaterThan(before));
+    expect((await line()).getByRole('link', { name: '남은 시간 보기' })).toHaveAttribute(
+      'href',
+      '/pay/auto?searchId=2&versionNo=1',
     );
   });
 

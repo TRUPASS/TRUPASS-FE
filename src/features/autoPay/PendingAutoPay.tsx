@@ -25,21 +25,24 @@ function wording(auto: AutoPayment) {
  * 다시 읽지 못한 동안에도 앞의 값을 지금 상태처럼 보이지 않는다. 다시 읽으면 보인다.
  */
 export function PendingAutoPay() {
-  const { data, isError } = useMyAutoPayment(useSignedInUser()?.userId, whilePending);
+  const owner = useSignedInUser()?.userId;
+  const { data, isError } = useMyAutoPayment(owner, whilePending);
   const client = useQueryClient();
   const auto = data?.pending;
   const id = auto?.autoPaymentId;
-  const last = useRef<number | undefined>(undefined);
+  const last = useRef<{ owner?: number; id?: number }>({});
 
-  // 보는 동안 끝났으면 그 결과(예약한 여행 · 알림)를 다시 읽는다. 계정이 바뀌어 사라진 것(data 도 없다)은 끝난 것이 아니다
+  // 보는 동안 끝났으면 그 결과(예약한 여행 · 알림)를 다시 읽는다. 회원마다 하나뿐이라 다른 것이 기다리면 앞의 것은 끝난 것이다.
+  // 계정이 바뀌어 달라진 것은 끝난 것이 아니다
   const known = data !== undefined;
   useEffect(() => {
-    if (last.current !== undefined && id === undefined && known) {
-      void client.invalidateQueries({ queryKey: queryKeys.trips });
-      void client.invalidateQueries({ queryKey: queryKeys.notifications });
-    }
-    last.current = id;
-  }, [id, known, client]);
+    if (!known) return;
+    const before = last.current;
+    last.current = { owner, id };
+    if (before.owner !== owner || before.id === undefined || before.id === id) return;
+    void client.invalidateQueries({ queryKey: queryKeys.trips });
+    void client.invalidateQueries({ queryKey: queryKeys.notifications });
+  }, [owner, id, known, client]);
 
   if (!auto || isError) return null;
   const { name, text } = wording(auto);
