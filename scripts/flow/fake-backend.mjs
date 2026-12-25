@@ -33,6 +33,7 @@ import {
   autoPaymentActive,
   autoPaymentView,
   newAutoPayment,
+  notPaidNotice,
   stopped,
   stopTokenOf,
 } from '../../src/mocks/autoPaymentEngine.ts';
@@ -751,14 +752,26 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
   const wiped = new Set(); // 초기화를 끝내 패스키와 카드가 없는 사람
 
   const addNotice = (userId, item) =>
-    notices.push({ userId, item: { notificationId: notices.length + 1, ...item } });
+    notices.push({
+      userId,
+      item: { notificationId: notices.length + 1, searchId: null, ...item },
+    });
   /** 그사이 정해진 주문의 결과를 알림으로 적고, 이 사람의 알림을 최근 순으로 준다 */
   const noticesOf = (userId, at) => {
-    const known = ({ type, checkoutId }) =>
-      notices.some(({ item }) => item.type === type && item.checkoutId === checkoutId);
-    [...orders.values()]
-      .filter((o) => o.userId === userId)
-      .flatMap((o) => outcomesOf(o, at))
+    // 주문의 알림은 주문 번호로, 결제하지 않은 자동 결제의 알림은 검색 번호로 가린다
+    const known = ({ type, checkoutId, searchId = null }) =>
+      notices.some(
+        ({ item }) =>
+          item.type === type && item.checkoutId === checkoutId && item.searchId === searchId,
+      );
+    const mine = (list) => list.filter((x) => x.userId === userId);
+    [
+      ...mine([...orders.values()]).flatMap((o) => outcomesOf(o, at)),
+      ...mine(autoPayments)
+        .map(notPaidNotice)
+        .filter(Boolean)
+        .map((n) => ({ ...n, createdAt: iso(n.createdAt) })),
+    ]
       .filter((n) => !known(n))
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
       .forEach((n) => addNotice(userId, n));

@@ -2,6 +2,7 @@
 // 목 서버의 주문은 흐른 시간으로 상태가 정해지므로, 알림을 물을 때 그사이 정해진 결과와 출발 전 안내를 찾아 적는다(syncNotices).
 import type { Schemas } from '@/shared/api/client';
 import { seoulDate } from '@/shared/lib/seoulDate';
+import { notPaidNotice, type MockAutoPayment } from '../autoPaymentEngine';
 import { cancelMs, CANCELED_AT, checkoutProgressOf, STEP_MS, type MockCheckout } from './checkout';
 import { plusDays, tripSummaryOf } from './trips';
 
@@ -13,6 +14,8 @@ export interface MockNotification {
   type: MockNoticeType;
   subject: string;
   checkoutId: number | null;
+  /** 자동 결제의 알림에만 있다 */
+  searchId?: number | null;
   createdAt: number;
   read: boolean;
   /** 같은 결과를 두 번 적지 않게 하는 이름 */
@@ -67,22 +70,30 @@ function remindersOf(order: MockCheckout, now: number): Notice[] {
   });
 }
 
-/** 이 사람의 주문에서 아직 적지 않은 결과와 출발 전 안내를 오래된 순으로 */
+type NewNotice = Omit<MockNotification, 'notificationId' | 'read'>;
+
+/** 이 사람의 주문과 자동 결제에서 아직 적지 않은 결과와 출발 전 안내를 오래된 순으로 */
 export const newNotices = (
   orders: MockCheckout[],
+  autoPayments: readonly MockAutoPayment[],
   known: MockNotification[],
   now: number,
-): Omit<MockNotification, 'notificationId' | 'read'>[] =>
-  orders
-    .flatMap((order) =>
-      [...outcomesOf(order, now), ...remindersOf(order, now)].map((notice) => ({
+): NewNotice[] =>
+  [
+    ...orders.flatMap((order) =>
+      [...outcomesOf(order, now), ...remindersOf(order, now)].map((notice): NewNotice => ({
         subject: order.orderName,
         ...notice,
         userId: order.userId,
         checkoutId: order.checkoutId,
         key: `${order.checkoutId}.${notice.type}.${notice.createdAt}`,
       })),
-    )
+    ),
+    ...autoPayments.flatMap((auto): NewNotice[] => {
+      const notice = notPaidNotice(auto);
+      return notice ? [{ ...notice, userId: auto.userId, key: `auto.${auto.autoPaymentId}` }] : [];
+    }),
+  ]
     .filter(({ key }) => !known.some((n) => n.key === key))
     .sort((a, b) => a.createdAt - b.createdAt);
 
@@ -91,6 +102,7 @@ export const notificationView = ({
   type,
   subject,
   checkoutId,
+  searchId = null,
   createdAt,
   read,
 }: MockNotification): Schemas['NotificationItem'] => ({
@@ -98,6 +110,7 @@ export const notificationView = ({
   type,
   subject,
   checkoutId,
+  searchId,
   createdAt: new Date(createdAt).toISOString(),
   read,
 });

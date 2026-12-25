@@ -1,5 +1,6 @@
 import { AppFooter } from '@/app/layout/AppFooter';
 import { AppHeader } from '@/app/layout/AppHeader';
+import { PendingAutoPay } from '@/features/autoPay/PendingAutoPay';
 import { NotificationsScreen } from '@/features/notifications/NotificationsScreen';
 import { useSignedInUser } from '@/shared/auth/member';
 import { Note } from '@/shared/ui/Status';
@@ -24,7 +25,10 @@ export function NotificationsPage() {
           {owner === undefined ? (
             <Note>로그인하지 않고 화면만 보는 중이라 알림을 불러오지 않습니다.</Note>
           ) : (
-            <NotificationsScreen owner={owner} />
+            <>
+              <PendingAutoPay />
+              <NotificationsScreen owner={owner} />
+            </>
           )}
         </div>
       </main>

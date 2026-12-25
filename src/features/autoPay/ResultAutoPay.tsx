@@ -1,57 +1,12 @@
-import type { ReactNode } from 'react';
 import { searchPaths } from '@/features/search/searchRef';
 import { tripPath } from '@/features/trips/tripRef';
 import { useSearchAutoPayment } from '@/shared/api/queries/autoPayments';
 import type { SearchKey } from '@/shared/api/queries/searches';
 import { useSignedInUser } from '@/shared/auth/member';
-import { Button } from '@/shared/ui/Button';
-import { Status } from '@/shared/ui/Status';
+import { AutoPayLine } from './AutoPayLine';
 import { autoPayPoll, clockLeft, useSecondsLeft } from './countdown';
 import { HAND_OFF_SECONDS, useHandOff } from './handOff';
-import {
-  autoPayLink,
-  autoPayMoney,
-  autoPayResult,
-  autoPayUnpaid,
-  autoPayWaiting,
-  type AutoPayStep,
-} from './result';
-
-function Line({
-  tone,
-  name,
-  children,
-  ticking,
-  more,
-  step,
-  main,
-}: {
-  tone?: 'run' | 'ok' | 'warn';
-  name: string;
-  children: ReactNode;
-  /** 매초 바뀌는 문장. 상태가 바뀐 것만 읽히게 떼어 두고, children 은 화면에 보이지 않게 읽어만 준다 */
-  ticking?: ReactNode;
-  /** 아래에 덧붙이는 줄 */
-  more?: ReactNode;
-  step: AutoPayStep;
-  main?: boolean;
-}) {
-  return (
-    <section className="ap-line" aria-label="자동 결제">
-      <div className="g2 grow">
-        <div className="g2" role="status">
-          <Status tone={tone}>{name}</Status>
-          <p className={ticking ? 'vh' : 't-sm c2'}>{children}</p>
-        </div>
-        {ticking && <p className="t-sm c2">{ticking}</p>}
-        {more}
-      </div>
-      <Button kind={main ? 'pri' : undefined} to={step.to}>
-        {step.label}
-      </Button>
-    </section>
-  );
-}
+import { autoPayLink, autoPayMoney, autoPayResult, autoPayUnpaid, autoPayWaiting } from './result';
 
 /**
  * 결과 화면의 자동 결제. 켜지 않은 검색이거나 상태를 조회하지 못했으면 아무것도 보이지 않는다. 다시 읽다가 실패해도
@@ -69,7 +24,7 @@ export function ResultAutoPay({ searchKey }: { searchKey: SearchKey }) {
 
   if (autoPayWaiting(auto)) {
     return (
-      <Line
+      <AutoPayLine
         tone="run"
         name="자동 결제 켜짐"
         step={autoPayLink(auto)}
@@ -104,24 +59,24 @@ export function ResultAutoPay({ searchKey }: { searchKey: SearchKey }) {
           : left === 0
             ? '결제를 시작하고 있습니다.'
             : '결제까지 남은 시간을 세고 있습니다.'}
-      </Line>
+      </AutoPayLine>
     );
   }
   if (autoPayUnpaid(auto)) {
     const { title, reason, money } = autoPayResult(auto);
     return (
-      <Line
+      <AutoPayLine
         tone={auto.status === 'CANCELLED' ? undefined : 'warn'}
         name={title}
         step={{ label: '자세히 보기', to: searchPaths.autoPay(searchKey) }}
       >
         {`${reason} ${money}`}
-      </Line>
+      </AutoPayLine>
     );
   }
   if (auto.status === 'COMPLETED') {
     return (
-      <Line
+      <AutoPayLine
         tone="ok"
         name="자동 결제 완료"
         step={
@@ -131,14 +86,14 @@ export function ResultAutoPay({ searchKey }: { searchKey: SearchKey }) {
         }
       >
         자동 결제로 항공권과 숙소 예약을 확정했습니다.
-      </Line>
+      </AutoPayLine>
     );
   }
   return (
-    <Line tone="run" name="자동 결제" step={autoPayLink(auto)} main>
+    <AutoPayLine tone="run" name="자동 결제" step={autoPayLink(auto)} main>
       {auto.status === 'PAYING'
         ? '자동 결제와 예약을 진행하고 있습니다.'
         : '자동 결제 상태를 확인하고 있습니다.'}
-    </Line>
+    </AutoPayLine>
   );
 }

@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router';
 import { AUTO_PAYING, DirectPayNotice } from '@/features/autoPay/DirectPayNotice';
+import { whilePending } from '@/features/autoPay/countdown';
 import { useStopAsk } from '@/features/autoPay/StopAsk';
 import { searchPaths } from '@/features/search/searchRef';
 import { useMyAutoPayment } from '@/shared/api/queries/autoPayments';
@@ -25,9 +26,6 @@ import { usePickTravelers } from './usePickTravelers';
 
 /** 주문에 들어가는 항목. 검색 버전에서 고른 항공권과 숙소뿐이다 */
 const ORDER_ITEMS = ['FLIGHT', 'STAY'] as const;
-
-/** 끝나지 않은 자동 결제를 다시 읽는 간격. 그사이 결제가 시작되면 직접 결제를 막아야 한다 */
-const AUTO_PAY_MS = 10_000;
 
 /** 결제 내용 · 여행자 · 권한 대조 · 동의와 금액 확인 · 승인 */
 function CheckoutForm({
@@ -87,9 +85,8 @@ function CheckoutForm({
   });
   const { draft, busy, unsure } = flow;
   // 직접 결제하면 기다리던 자동 결제가 멈춘다. 다른 검색의 것이어도 같다. 조회하지 못했으면 지금처럼 결제한다
-  const mine = useMyAutoPayment(useSignedInUser()?.userId, (now) =>
-    now?.pending ? AUTO_PAY_MS : false,
-  );
+  // 그사이 결제가 시작되면 직접 결제를 막아야 하므로 기다리는 동안 다시 읽는다
+  const mine = useMyAutoPayment(useSignedInUser()?.userId, whilePending);
   const auto = mine.data?.pending;
   const stop = useStopAsk({
     auto,

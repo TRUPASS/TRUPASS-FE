@@ -25,6 +25,8 @@ export interface NotificationItem {
   subject: string;
   /** 주문 번호. 주문에 대한 알림이 아니면 null */
   checkoutId: number | null;
+  /** 자동 결제를 켠 검색 번호. 결제하지 않은 자동 결제의 알림에만 있다 */
+  searchId: number | null;
   createdAt: string;
   read: boolean;
 }
@@ -46,6 +48,7 @@ const known = isOneOf(
   'DEPARTURE_TOMORROW',
   'PASSKEY_RESET_REQUESTED',
   'PASSKEY_RESET_COMPLETED',
+  'AUTO_PAYMENT_NOT_PAID',
 );
 
 function readItem(raw: unknown): NotificationItem {
@@ -56,6 +59,7 @@ function readItem(raw: unknown): NotificationItem {
     type: known(type) ? type : 'UNKNOWN',
     subject: need(v.subject, isText),
     checkoutId: orNull(v.checkoutId, isId),
+    searchId: orNull(v.searchId, isId),
     createdAt: need(v.createdAt, isTime),
     read: need(v.read, isFlag),
   };

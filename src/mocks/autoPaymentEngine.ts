@@ -184,3 +184,19 @@ export function autoPaymentView(p: MockAutoPayment): View {
     finishedAt: iso(p.finishedAt),
   };
 }
+
+/** 결제를 시작하지 않고 끝났다는 알림. 사용자가 멈췄거나 결제를 시작한 뒤에 끝난 것은 null (AutoPaymentStore.announceNotPaid) */
+export function notPaidNotice(p: MockAutoPayment) {
+  const neverStarted =
+    p.status === 'SKIPPED' ||
+    // 예정 시각에 승인하지 못한 것. 승인한 뒤 실패한 주문은 예약의 결과로 알린다
+    (p.status === 'FAILED' && p.finishedAt === p.scheduledAt! + CHECK_MS);
+  if (!neverStarted) return null;
+  return {
+    type: 'AUTO_PAYMENT_NOT_PAID' as const,
+    subject: p.orderName ?? 'AI 자동 결제',
+    checkoutId: null,
+    searchId: p.searchId,
+    createdAt: p.finishedAt!,
+  };
+}

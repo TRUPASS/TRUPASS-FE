@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { AutoPaymentState, ServerClock } from '@/shared/api/autoPayment';
+import type { AutoPaymentState, ServerClock, MyAutoPayment } from '@/shared/api/autoPayment';
 import { checkoutGone } from '@/shared/api/queries/checkouts';
 
 /**
@@ -56,3 +56,7 @@ export function autoPayPoll(state: AutoPaymentState | undefined, error: Error | 
       return false;
   }
 }
+
+/** 끝나지 않은 자동 결제가 있는 동안에만 내 자동 결제를 다시 읽는다 */
+export const whilePending = (mine: MyAutoPayment | undefined) =>
+  mine?.pending ? COUNTING_MS : false;
