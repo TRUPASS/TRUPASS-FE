@@ -4,6 +4,7 @@ import {
   getMyAutoPayment,
   getSearchAutoPayment,
   type AutoPaymentState,
+  type MyAutoPayment,
 } from '../autoPayment';
 import { session } from '@/shared/auth/session';
 import { queryKeys } from './keys';
@@ -12,14 +13,23 @@ import { retryOnce, type SearchKey } from './searches';
 /**
  * 내 자동 결제. 로그인하지 않았으면(owner 가 undefined) 묻지 않는다.
  * 조회하지 못했으면 자동 결제를 숨기면 되므로 다시 시도하지 않고, 쓰는 쪽도 오류를 보이지 않는다.
+ * every 를 주면 그 간격(ms)으로 다시 묻고, 탭이 다시 보일 때도 묻는다.
  */
-export const useMyAutoPayment = (owner: number | undefined) =>
+export const useMyAutoPayment = (
+  owner: number | undefined,
+  every?: (mine: MyAutoPayment | undefined) => number | false,
+) =>
   useQuery({
     queryKey: queryKeys.myAutoPayment(owner ?? 0),
     queryFn: () => getMyAutoPayment(owner!),
     enabled: owner !== undefined,
     staleTime: 0,
     retry: false,
+    ...(every && {
+      refetchOnWindowFocus: true,
+      refetchInterval: (query: { state: { data: MyAutoPayment | undefined } }) =>
+        every(query.state.data),
+    }),
   });
 
 /** 자동 결제 화면을 보여 줘도 되는가. 서버가 열었다고 답했을 때만 true 다 (처음 묻는 중이거나 실패했으면 숨기고, 다시 묻는 동안에는 마지막 답을 쓴다) */

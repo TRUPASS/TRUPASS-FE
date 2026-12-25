@@ -1974,6 +1974,8 @@ export interface components {
             finishedAt?: string | null;
             /** @description 마지막 예약 취소 요청. 취소를 요청한 적이 없으면 null */
             cancellation?: components["schemas"]["CheckoutCancellation"] | null;
+            /** @description AI 자동 결제로 승인된 주문이면 true. 직접 승인했거나 승인 전이면 false. 예전 백엔드의 응답에는 없다 */
+            autoPaid?: boolean;
             /** @description 승인 전 초안. status 가 DRAFT 일 때만 있고 POST /checkouts 의 응답과 같다. 승인한 뒤에는 null */
             draft?: components["schemas"]["CheckoutDraft"] | null;
         };

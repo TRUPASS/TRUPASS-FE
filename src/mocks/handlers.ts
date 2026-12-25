@@ -4,7 +4,7 @@ import { MOCK_SCENARIO_PARAM } from '@/shared/api/client';
 import { env } from '@/shared/lib/env';
 import { seoulDate } from '@/shared/lib/seoulDate';
 import { autoPaymentView, newAutoPayment, stopped } from './autoPaymentEngine';
-import { pendingAutoPayment, settleAutoPayments } from './autoPayments';
+import { pendingAutoPayment, settleAutoPayments, stopAutoPayments } from './autoPayments';
 import { mockDb, type MockUser } from './db';
 import {
   ACCESS_TTL_S,
@@ -1042,6 +1042,8 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       if (checkoutBodyUnreadable(raw)) return json(failure('COMMON400', '잘못된 요청입니다.'), 400);
       const errors = checkoutBodyErrors(raw);
       if (errors) return INVALID_INPUT(errors);
+      // 직접 결제하려는 것이라 자동 결제부터 멈춘다. 초안을 만들지 못해도 멈춘 채다
+      stopAutoPayments(user.userId, 'DIRECT_PAYMENT');
       const { searchId, versionNo, travelerIds } = raw as Schemas['CreateCheckoutBody'];
       const search = ownSearch(request, {
         searchId: String(searchId),
@@ -1104,6 +1106,7 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       if (user instanceof Response) return user;
       const order = ownCheckout(user, params.checkoutId);
       if (order instanceof Response) return order;
+      stopAutoPayments(user.userId, 'DIRECT_PAYMENT');
       const now = Date.now();
       if (order.approvedAt !== undefined) return checkoutFailure('CHECKOUT409_1');
       if (order.expiresAt <= now) return checkoutFailure('CHECKOUT409_4');
@@ -1624,11 +1627,20 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         const code = selectionError(search, pick);
         if (code) return json(failure(code, COMBINATION_ERRORS[code]), 400);
         await delay(150);
+        const before = combinationOf(search, now);
         const saved = mockDb.updateSearch(search.searchId, search.versionNo, {
           selection: pick,
           selectedAt: now,
         });
-        return json(ok(combinationOf(saved ?? search, now)));
+        const after = combinationOf(saved ?? search, now);
+        // 항공권이나 숙소가 바뀌었을 때만 이 검색의 자동 결제를 멈춘다. 같은 조합을 다시 보낸 것은 바꾼 것이 아니다
+        if (
+          before?.flight.flightOfferId !== after?.flight.flightOfferId ||
+          before?.stay.stayOfferId !== after?.stay.stayOfferId
+        ) {
+          stopAutoPayments(search.userId, 'COMBINATION_CHANGED', search.searchId);
+        }
+        return json(ok(after));
       },
     ),
 
@@ -1664,6 +1676,7 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         startedAt: Date.now(),
       });
       if (!search) return json(failure('SEARCH404_1', '검색을 찾을 수 없습니다.'), 404);
+      stopAutoPayments(search.userId, 'REVISION_REQUESTED', search.searchId);
       const { status, progressStep, startedAt } = progressOf(search, search.startedAt);
       return json(
         ok({

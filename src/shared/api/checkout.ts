@@ -90,6 +90,8 @@ export interface CheckoutProgress {
   finishedAt: string | null;
   /** 마지막 예약 취소 요청. 취소를 요청한 적이 없으면 null */
   cancellation: CheckoutCancellation | null;
+  /** AI 자동 결제로 승인된 주문이다. 값이 없으면 false 로 본다 */
+  autoPaid: boolean;
   /** 승인 전 초안. 승인했거나 읽지 못했으면 null */
   draft: CheckoutDraft | null;
 }
@@ -224,6 +226,7 @@ function parseProgress(v: unknown): CheckoutProgress | null {
     approvedAt,
     finishedAt,
     cancellation,
+    autoPaid: v.autoPaid === true,
     draft: draft?.checkoutId === checkoutId ? draft : null,
   };
 }

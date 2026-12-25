@@ -152,7 +152,7 @@ export function OrderRail({
   blockers,
   searchKey,
 }: {
-  flow: CheckoutFlow;
+  flow: Omit<CheckoutFlow, 'quote' | 'approve'> & { quote: () => void; approve: () => void };
   /** 다음으로 넘어갈 수 없는 이유들 */
   blockers: string[];
   searchKey: SearchKey;

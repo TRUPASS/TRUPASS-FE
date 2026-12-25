@@ -285,7 +285,7 @@ const tripStatus = ({ status }) =>
 
 /** 주문의 진행 상태. 단계를 하나씩 끝내고, 취소를 요청하면 잠시 뒤 취소가 끝난다 */
 function checkoutProgress(order, now) {
-  const { checkoutId, totalAmount, approvedAt, cancellation, draft } = order;
+  const { checkoutId, totalAmount, approvedAt, cancellation, autoPaid = false, draft } = order;
   const cancelled = cancellation && now >= cancellation.at + CANCEL_MS;
   const passed = approvedAt ? Math.floor((now - approvedAt) / CHECKOUT_STEP_MS) : 0;
   const done = passed >= CHECKOUT_STEPS.length;
@@ -322,6 +322,7 @@ function checkoutProgress(order, now) {
           errorCode: null,
         }
       : null,
+    autoPaid,
     draft: approvedAt ? null : draft,
   };
 }
@@ -908,6 +909,7 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
       if (running) return 'OTHER_PAYMENT_RUNNING';
       if (bookedOf(userId, when)) return 'DATE_CONFLICT';
       order.approvedAt = when;
+      order.autoPaid = true;
       return null;
     },
     outcomeOf({ checkoutId }) {
@@ -933,6 +935,13 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
     for (const p of autoPayments.filter(autoPaymentActive)) {
       putAutoPayment(advanced(p, at, autoWorld(at)));
     }
+  };
+
+  /** 사용자가 다른 일을 해서 멈춘다. searchId 를 주면 그 검색의 것만 멈춘다. 결제를 시작했으면 그대로 둔다 */
+  const stopAutoPayment = (userId, reason, searchId) => {
+    const waiting = waitingOf(userId);
+    if (!waiting || (searchId !== undefined && waiting.searchId !== searchId)) return;
+    putAutoPayment(stopped(waiting, reason, now()));
   };
 
   /** 자동 결제를 켤 수 없는 까닭. 켤 수 있으면 null (AutoPaymentReservationService.requireReady 와 같은 순서) */
@@ -1332,6 +1341,7 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
         if (!Array.isArray(travelerIds) || personalInfoAgreed !== true) {
           return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
         }
+        stopAutoPayment(userId, 'DIRECT_PAYMENT');
         const search = searches.get(searchId)?.find((s) => s.versionNo === versionNo);
         if (search?.userId !== userId) {
           return fail(404, 'SEARCH404_1', '검색을 찾을 수 없습니다.');
@@ -1393,6 +1403,7 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
         return ok(checkoutProgress(order, at));
       }
       if (req.method() === 'POST' && m[2]) {
+        stopAutoPayment(userId, 'DIRECT_PAYMENT');
         if (order.approvedAt) return wrongStatus();
         if (order.expiresAt <= at) {
           return fail(
@@ -1735,6 +1746,7 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
           places: undefined,
         };
         versions.push(next);
+        stopAutoPayment(userId, 'REVISION_REQUESTED', next.searchId);
         return ok({
           searchId: next.searchId,
           versionNo: next.versionNo,
@@ -1841,6 +1853,13 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
           }
           if ((body.addonIds ?? []).length) {
             return fail(400, 'COMBINATION400_3', '고를 수 없는 추가 선택입니다.');
+          }
+          const before = combinationOf(search);
+          if (
+            before.flight.flightOfferId !== body.flightOfferId ||
+            before.stay.stayOfferId !== body.stayOfferId
+          ) {
+            stopAutoPayment(userId, 'COMBINATION_CHANGED', search.searchId);
           }
           search.selection = { flightOfferId: body.flightOfferId, stayOfferId: body.stayOfferId };
           search.selectedAt = at;
