@@ -282,6 +282,19 @@ describe('메일 링크로 멈추기 (POST /auto-payments/cancel-by-token)', () 
     expect(await stopByMail(LINK)).toMatchObject({ status: 409, code: 'AUTOPAY409_2' });
   });
 
+  it('탈퇴하면 기다리던 것을 멈추고, 고른 여행자와 링크를 지운다. 나머지 기록은 남는다', async () => {
+    readyToPay(AUTO);
+    await start(both);
+    endSearch();
+    pass(4000);
+    expect(await stateOf()).toMatchObject({ status: 'SCHEDULED' });
+    mockDb.withdrawUser(session.get()!.user.userId);
+    expect(await stopByMail(LINK)).toMatchObject({ status: 404, code: 'AUTOPAY404_2' });
+    const [kept] = mockDb.everyAutoPayment();
+    expect(kept).toMatchObject({ status: 'CANCELLED', reason: 'WITHDRAWN', travelerIds: [] });
+    expect(kept!.amount).toBeGreaterThan(0);
+  });
+
   it('토큰이 비었거나 너무 길면 400, 틀린 로그인 토큰을 붙이면 401 이다', async () => {
     readyToPay(AUTO);
     for (const token of ['', ' ', 'x'.repeat(101), undefined]) {
