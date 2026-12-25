@@ -94,6 +94,8 @@ export interface MockCheckout {
   createdAt: number;
   expiresAt: number;
   approvedAt?: number;
+  /** 자동 결제가 승인했다 */
+  autoPaid?: boolean;
   cancellation?: MockCancellation;
   /** 취소할 때의 시나리오. 화면의 주소에 붙인 것이 먼저다 */
   cancelScenario?: CancelScenario;
@@ -358,6 +360,7 @@ function paymentProgressOf(order: MockCheckout, now: number): Progress {
     approvedAt: approvedAt === undefined ? null : iso(approvedAt),
     finishedAt: finishedAt === null ? null : iso(finishedAt),
     cancellation: null,
+    autoPaid: order.autoPaid ?? false,
     draft: null,
   });
   if (approvedAt === undefined)

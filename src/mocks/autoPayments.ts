@@ -3,6 +3,7 @@ import { mockDb } from './db';
 import {
   advanced,
   autoPaymentActive,
+  stopped,
   type AutoPaymentReason,
   type AutoPaymentWorld,
   type MockAutoPayment,
@@ -108,7 +109,7 @@ const world = (now: number): AutoPaymentWorld => ({
     if (mandate.mandateId !== order.mandateId) return 'MANDATE_UNAVAILABLE';
     if (mine.some((o) => checkoutRunning(o, at))) return 'OTHER_PAYMENT_RUNNING';
     if (order.trip && hasBooked(userId, order.trip, at)) return 'DATE_CONFLICT';
-    mockDb.updateCheckout(order.checkoutId, { approvedAt: at });
+    mockDb.updateCheckout(order.checkoutId, { approvedAt: at, autoPaid: true });
     return null;
   },
 
@@ -137,6 +138,17 @@ export function settleAutoPayments(userId: number, now: number) {
   for (const payment of mockDb.autoPaymentsOf(userId)) {
     if (!autoPaymentActive(payment)) continue;
     const next = advanced(payment, now, world(now));
+    if (next !== payment) mockDb.saveAutoPayment(next);
+  }
+}
+
+/** 사용자가 다른 일을 해서 멈춘다. searchId 를 주면 그 검색의 것만 멈춘다. 결제를 시작했으면 그대로 둔다 (AutoPaymentStore) */
+export function stopAutoPayments(userId: number, reason: AutoPaymentReason, searchId?: number) {
+  const now = Date.now();
+  settleAutoPayments(userId, now);
+  for (const payment of mockDb.autoPaymentsOf(userId)) {
+    if (searchId !== undefined && payment.searchId !== searchId) continue;
+    const next = stopped(payment, reason, now);
     if (next !== payment) mockDb.saveAutoPayment(next);
   }
 }

@@ -24,6 +24,7 @@ const progress = (status: CheckoutStatus): CheckoutProgress => ({
   approvedAt: '2026-12-22T00:01:00Z',
   finishedAt: null,
   cancellation: null,
+  autoPaid: false,
   draft: null,
 });
 
