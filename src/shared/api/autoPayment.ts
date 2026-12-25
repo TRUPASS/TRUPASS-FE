@@ -195,3 +195,17 @@ export async function getMyAutoPayment(owner: number): Promise<MyAutoPayment> {
     };
   });
 }
+
+/**
+ * 메일 링크의 토큰으로 멈춘다. 로그인 정보를 보내지 않는다(authFetch 의 OPEN_PATH). 토큰은 부르는 화면의 상태로만 두고 어디에도 남기지 않는다.
+ * 돌려준 상태가 CANCELLED 일 때만 멈춘 것이다. 모르는 값이면 'UNKNOWN'.
+ */
+export async function cancelAutoPaymentByToken(
+  token: string,
+): Promise<'CANCELLED' | 'SKIPPED' | 'UNKNOWN'> {
+  const res = await apiClient.POST('/auto-payments/cancel-by-token', { body: { token } });
+  return readResult(res, (raw) => {
+    const status = need(record(raw).status, isText);
+    return status === 'CANCELLED' || status === 'SKIPPED' ? status : 'UNKNOWN';
+  });
+}

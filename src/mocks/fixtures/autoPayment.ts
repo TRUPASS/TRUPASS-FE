@@ -13,6 +13,7 @@ export const AUTO_PAY_SOON_MS = 20_000;
 /** 자동 결제 에러의 상태와 문구 (백엔드 AutoPaymentErrorCode 와 같다) */
 export const AUTO_PAYMENT_ERRORS = {
   AUTOPAY404_1: { status: 404, message: '자동 결제를 찾을 수 없습니다.' },
+  AUTOPAY404_2: { status: 404, message: '쓸 수 없는 링크입니다.' },
   AUTOPAY409_1: {
     status: 409,
     message: '이미 기다리는 자동 결제가 있습니다. 먼저 멈춘 뒤 다시 켜 주세요.',

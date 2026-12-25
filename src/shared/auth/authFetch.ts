@@ -4,8 +4,9 @@ import { parseTokens, readFailure } from './payload';
 import { accessExpired, session, sessionFrom, type Session, type SessionEnd } from './session';
 
 // 토큰 없이 부르는 경로 (백엔드 SecurityConfig 의 열린 경로 가운데 FE 가 부르는 것)
-// 공유받은 일정은 로그인해 있어도 붙이지 않는다: 만료된 토큰을 붙이면 열린 경로여도 401 이 난다
-const OPEN_PATH = /\/auth\/(google|refresh|logout)$|\/shared-trips\/[^/]+$/;
+// 공유받은 일정과 메일에서 멈추기는 로그인해 있어도 붙이지 않는다: 만료된 토큰을 붙이면 열린 경로여도 401 이 난다
+const OPEN_PATH =
+  /\/auth\/(google|refresh|logout)$|\/shared-trips\/[^/]+$|\/auto-payments\/cancel-by-token$/;
 /** POST /auth/refresh 가 세션 만료(미사용 만료 · 절대 만료)를 알리는 에러 코드. 다시 로그인해야 한다 */
 const SESSION_EXPIRED = 'AUTH401_4';
 

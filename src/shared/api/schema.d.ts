@@ -757,6 +757,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auto-payments/cancel-by-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 메일 링크로 자동 결제 멈추기 (로그인 없이)
+         * @description Authorization 헤더 없이 부른다. 조합 안내 메일의 링크({프론트 주소}/auto-payment/stop#token=…)를 연 화면에서, 사용자가 버튼을 눌렀을 때만 보낸다. 이미 멈췄거나 결제하지 않고 끝났으면 그 상태를 준다.
+         */
+        post: operations["cancelAutoPaymentByToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trips/{tripId}/calendar": {
         parameters: {
             query?: never;
@@ -2296,6 +2316,20 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["AutoPaymentState"];
+        };
+        CancelAutoPaymentByTokenBody: {
+            /** @description 메일 링크의 */
+            token: string;
+        };
+        CancelledByToken: {
+            /** @description CANCELLED(멈췄다) 또는 SKIPPED(이미 결제하지 않고 끝났다). 조합과 금액은 주지 않는다 */
+            status: components["schemas"]["AutoPaymentStatus"];
+        };
+        ApiResponseCancelledByToken: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["CancelledByToken"];
         };
         ApiResponseMyAutoPayment: {
             isSuccess?: boolean;
@@ -5020,6 +5054,39 @@ export interface operations {
                 };
             };
             /** @description AUTOPAY404_1(없거나 남의 것) · AUTOPAY409_2(이미 결제가 시작됐다) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelAutoPaymentByToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelAutoPaymentByTokenBody"];
+            };
+        };
+        responses: {
+            /** @description 멈춘 뒤의 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCancelledByToken"];
+                };
+            };
+            /** @description COMMON400_1(토큰이 비었거나 너무 길다) · AUTOPAY404_2(쓸 수 없는 링크) · AUTOPAY409_2(이미 결제가 시작됐다) */
             default: {
                 headers: {
                     [name: string]: unknown;

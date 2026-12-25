@@ -21,8 +21,9 @@ const LEGAL_SCREENS: string[] = [
   routes.paymentTerms,
   routes.marketingTerms,
 ];
-/** 공유받은 일정(/shared/…). 받은 사람은 로그인 여부 · 회원 정보 입력 · 약관과 상관없이 본다 */
 const SHARED = routes.shared.replace(':token', '');
+/** 링크로 여는 화면: 공유받은 일정(/shared/…)과 메일에서 자동 결제 멈추기. 로그인 여부 · 회원 정보 입력 · 약관과 상관없이 쓴다 */
+const isOpenLink = (path: string) => path.startsWith(SHARED) || path === routes.stopAutoPay;
 /** 회원 정보 입력을 마치지 않았어도 열어 두는 화면: 랜딩 · 로그인 · 회원 정보 입력 · 약관 · 디자인 기준 */
 const BEFORE_PROFILE: string[] = [
   routes.landing,
@@ -112,17 +113,17 @@ export function needsLogin(pathname: string, search: string): boolean {
 
 /**
  * 회원 정보 입력을 마치지 않은 사람을 이 화면에서 회원 정보 입력으로 보내야 하는가.
- * 검색 · 결제 · 내 여행 · 계정 화면은 보낸다. 랜딩 · 로그인 · 회원 정보 입력 · 약관 · 공유받은 일정 · 디자인 기준은 그대로 둔다.
+ * 검색 · 결제 · 내 여행 · 계정 화면은 보낸다. 랜딩 · 로그인 · 회원 정보 입력 · 약관 · 공유받은 일정 · 메일에서 멈추기 · 디자인 기준은 그대로 둔다.
  */
 export function needsProfileFirst(pathname: string): boolean {
   const path = screenPath(pathname);
-  return !path.startsWith(SHARED) && !BEFORE_PROFILE.includes(path);
+  return !isOpenLink(path) && !BEFORE_PROFILE.includes(path);
 }
 
 /** 필수 약관이 지난 판인 사람에게 이 화면에서 재동의 창을 띄워야 하는가 */
 export function needsConsentFirst(pathname: string): boolean {
   const path = screenPath(pathname);
-  return !path.startsWith(SHARED) && !BEFORE_CONSENT.includes(path);
+  return !isOpenLink(path) && !BEFORE_CONSENT.includes(path);
 }
 
 /** 질문 작성을 마치고 들어온 경로에만 검색을 이어 간다. 저장된 문장만으로 판단하지 않는다. */

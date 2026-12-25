@@ -605,6 +605,10 @@ export const mockDb = {
   findAutoPayment(searchId: number, versionNo: number): MockAutoPayment | undefined {
     return allAutoPayments().find((p) => p.searchId === searchId && p.versionNo === versionNo);
   },
+  /** 모든 회원의 자동 결제. 메일 링크는 로그인하지 않고 와서 누구의 것인지 모른다 */
+  everyAutoPayment(): readonly MockAutoPayment[] {
+    return allAutoPayments();
+  },
   /** 자동 결제를 적는다. 번호는 1부터 차례로 붙는다 */
   addAutoPayment(payment: Omit<MockAutoPayment, 'autoPaymentId'>): MockAutoPayment {
     const list = allAutoPayments();

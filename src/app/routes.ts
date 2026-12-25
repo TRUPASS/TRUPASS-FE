@@ -17,6 +17,8 @@ export const routes = {
   trip: '/trips/:tripId',
   // 공유받은 일정 (로그인 없이 열린다). token 을 아는 사람은 누구나 보므로 주소를 분석 · 저장소 · 로그에 남기지 않는다
   shared: '/shared/:token',
+  // 메일에서 자동 결제 멈추기 (로그인 없이 열린다). 주소는 메일에 들어 있어 바꿀 수 없다. # 뒤의 토큰을 분석 · 저장소 · 로그에 남기지 않는다
+  stopAutoPay: '/auto-payment/stop',
   // 결제 내역 · 알림 (로그인해야 볼 수 있다). /payments/success · fail 은 아래의 토스 주소다
   payments: '/payments',
   notifications: '/notifications',
