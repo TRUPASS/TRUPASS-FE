@@ -1,5 +1,6 @@
-import { Navigate } from 'react-router';
+import { Navigate, useLocation } from 'react-router';
 import { routes } from '@/app/routes';
+import { wasTooLate } from '@/features/autoPay/stop';
 import { LoadFailed, Loading } from '@/features/trips/LoadNotice';
 import { TripBookings } from '@/features/trips/TripBookings';
 import { TripPaySummary } from '@/features/trips/TripPaySummary';
@@ -10,6 +11,7 @@ import { useCheckout } from '@/shared/api/queries/checkouts';
 import { useTrip, useTripSummary } from '@/shared/api/queries/trips';
 import { Button } from '@/shared/ui/Button';
 import { Icon } from '@/shared/ui/Icon';
+import { Note } from '@/shared/ui/Status';
 import { payPaths } from './checkoutRef';
 import { CompleteMail } from './CompleteMail';
 import { OrderApproval } from './OrderApproval';
@@ -28,6 +30,7 @@ const CHANGED: readonly TripStatus[] = ['UNDER_REVIEW', 'CANCELLING', 'CANCELLED
 function Paid({ progress }: { progress: CheckoutProgress }) {
   const { data: trip, isError, isFetching, refetch } = useTrip(progress.checkoutId);
   const summary = useTripSummary(progress.checkoutId);
+  const tooLate = wasTooLate(useLocation().state);
   // 주문을 확인한 뒤 결제가 결제사에서 취소됐거나 예약을 취소했다. 확정됐다고 쓰지 않고, 지금 상태를 알리는 그 여행으로 보낸다
   if (summary && CHANGED.includes(summary.status)) {
     return <Navigate to={tripPath(progress.checkoutId)} replace />;
@@ -44,6 +47,13 @@ function Paid({ progress }: { progress: CheckoutProgress }) {
     <PayShell tab={TAB} head="여행 준비가 끝났습니다" current={5}>
       <div className="two">
         <div className="two-m">
+          {tooLate && (
+            <div role="alert">
+              <Note tone="y" icon="warning--alt">
+                결제가 이미 시작돼 자동 결제를 멈추지 못했습니다. 내 여행에서 취소할 수 있습니다.
+              </Note>
+            </div>
+          )}
           <section className="pnl">
             <div className="done-h">
               <Icon name="checkmark--filled" size={28} className="cok" />

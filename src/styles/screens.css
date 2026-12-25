@@ -1753,7 +1753,8 @@ body[data-stage='done'] .dots.live {
   width: 100%;
   max-width: 600px;
 }
-.srch-ap {
+.srch-ap,
+.ap-line {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
@@ -1762,6 +1763,13 @@ body[data-stage='done'] .dots.live {
   border: 1px solid var(--line);
   border-radius: 18px;
   background: var(--surface);
+}
+/* 자동 결제까지 남은 시간 */
+.ap-left {
+  font-size: 44px;
+  line-height: 56px;
+  font-weight: 300;
+  letter-spacing: -0.015em;
 }
 
 /* ───────── 07 · 08 검색 결과 ───────── */

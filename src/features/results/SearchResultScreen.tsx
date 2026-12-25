@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router';
 import { AppFooter } from '@/app/layout/AppFooter';
 import { AppHeader } from '@/app/layout/AppHeader';
 import { routes } from '@/app/routes';
+import { ResultAutoPay } from '@/features/autoPay/ResultAutoPay';
 import { withNotice } from '@/features/search/notice';
 import {
   apiErrorText,
@@ -91,6 +92,7 @@ function Empty({ text }: { text: string }) {
  * - [선택한 조합] · 아래 합계 바: 조합(GET …/combination). 처음 값은 1순위 항공권 + 그 항공권의 1순위 숙소이고,
  *   고를 때마다 PUT …/combination 을 보내 서버가 다시 계산한 금액으로 바꾼다 (FE 는 더하거나 빼지 않는다)
  * - 수정 요청 독: 적은 문장으로 다시 검색(POST …/versions)하고 새 버전의 검색 중 화면으로 간다. 다시 찾은 결과(v2~)에는 검색 기록을 둔다
+ * - 자동 결제를 켠 검색이면 제목 아래에 그 상태를 한 줄로 보여 준다 (ResultAutoPay)
  * 조합이 아직 없으면(COMBINATION404_1) 진행 상태를 보고, 진행 중이면 검색 중 화면으로, 실패 · 취소면 새 검색으로 보낸다.
  */
 export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
@@ -246,6 +248,7 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
       <main className="main">
         <div className="cx g24">
           <PageHead head={head} current={1} />
+          <ResultAutoPay searchKey={searchKey} />
           {v?.destinationInfo ? (
             <TravelBadges info={v.destinationInfo} at={stampText(v.destinationInfo.checkedAt)} />
           ) : null}

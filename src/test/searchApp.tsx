@@ -27,6 +27,7 @@ export function renderSearchApp(entry: InitialEntry, { staleTime }: { staleTime?
       { path: routes.results, element: <ResultsPage /> },
       { path: routes.places, element: <PlacesPage /> },
       { path: routes.mandate, element: <p>결제 권한 화면</p> },
+      { path: routes.autoPay, element: <p>남은 시간 화면</p> },
       { path: routes.login, element: <p>로그인 화면</p> },
     ],
     { initialEntries: [entry] },

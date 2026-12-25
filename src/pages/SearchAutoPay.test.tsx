@@ -10,6 +10,7 @@ import type { Schemas } from '@/shared/api/client';
 import { session } from '@/shared/auth/session';
 import { prompts } from '@/shared/lib/prompts';
 import { PROMPTS } from '@/shared/sample/data';
+import { SCHEDULED } from '@/test/autoPayment';
 import { signInMockElsewhere } from '@/test/mockSession';
 import { readyToPay } from '@/test/payApp';
 import { renderSearchApp, where } from '@/test/searchApp';
@@ -71,7 +72,7 @@ async function fillIn() {
   await agree();
 }
 
-const blockedBy = (code: string, message: string) =>
+const blockedBy = (code: string, message: string, pending: Schemas['AutoPayment'] | null = null) =>
   server.use(
     http.get('*/auto-payments/me', () =>
       HttpResponse.json(
@@ -79,7 +80,7 @@ const blockedBy = (code: string, message: string) =>
           serverTime: new Date().toISOString(),
           available: true,
           blocked: { code, message },
-          pending: null,
+          pending,
         }),
       ),
     ),
@@ -188,11 +189,29 @@ describe('새 검색: 자동 결제 스위치', () => {
   });
 
   it.each([
-    ['AUTOPAY409_1', AUTO_PAYMENT_ERRORS.AUTOPAY409_1.message],
-    ['SOMETHING999_1', '서버가 새로 만든 까닭입니다.'],
-  ])('%s 이면 서버의 문장만 보여 준다', async (code, message) => {
+    [SCHEDULED, '남은 시간 보기', '/pay/auto?searchId=1&versionNo=1'],
+    [
+      { ...SCHEDULED, status: 'PAYING', cancellable: false },
+      '결제 진행 보기',
+      '/pay/processing?checkoutId=7&searchId=1&versionNo=1',
+    ],
+  ] as const)(
+    '이미 기다리는 자동 결제가 있으면($status) 그 화면으로 가는 길을 보여 준다',
+    async (pending, link, to) => {
+      readyToPay(AUTO);
+      const { message } = AUTO_PAYMENT_ERRORS.AUTOPAY409_1;
+      blockedBy('AUTOPAY409_1', message, pending);
+      renderSearchApp('/search');
+      expect(await toggle()).toBeDisabled();
+      expect(panel().getByText(message)).toBeInTheDocument();
+      expect(panel().getByRole('link', { name: link })).toHaveAttribute('href', to);
+    },
+  );
+
+  it('모르는 까닭이면 서버의 문장만 보여 준다', async () => {
+    const message = '서버가 새로 만든 까닭입니다.';
     readyToPay(AUTO);
-    blockedBy(code, message);
+    blockedBy('SOMETHING999_1', message);
     renderSearchApp('/search');
     expect(await toggle()).toBeDisabled();
     expect(panel().getByText(message)).toBeInTheDocument();

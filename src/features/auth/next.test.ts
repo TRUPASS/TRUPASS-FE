@@ -123,13 +123,17 @@ describe('needsLogin (로그인해야 내용이 나오는 화면)', () => {
     },
   );
 
-  it.each([routes.checkout, routes.paying, routes.complete, routes.trips, '/trips/7'])(
-    '%s 는 늘 그렇다 (진행 중인 결제를 이어서 본다)',
-    (path) => {
-      expect(needsLogin(path, '?checkoutId=7')).toBe(true);
-      expect(needsLogin(path, '')).toBe(true);
-    },
-  );
+  it.each([
+    routes.checkout,
+    routes.autoPay,
+    routes.paying,
+    routes.complete,
+    routes.trips,
+    '/trips/7',
+  ])('%s 는 늘 그렇다 (진행 중인 결제를 이어서 본다)', (path) => {
+    expect(needsLogin(path, '?checkoutId=7')).toBe(true);
+    expect(needsLogin(path, '')).toBe(true);
+  });
 
   it.each(['/TRIPS/7', '/Pay/Processing', '/%74rips/7', '/trips/%'])(
     '%s 도 라우터가 같은 화면으로 맞추므로 그렇다',

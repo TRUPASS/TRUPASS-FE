@@ -34,7 +34,7 @@ export function useAutoPayChoice() {
   const today = useSeoulToday();
   const mine = useMyAutoPayment(searchApiOn ? owner : undefined);
   const shown = mine.isSuccess && mine.data.available;
-  const blocked = mine.data?.blocked ? blockGuide(mine.data.blocked) : null;
+  const blocked = mine.data?.blocked ? blockGuide(mine.data.blocked, mine.data.pending) : null;
 
   const [choice, setChoice] = useState<Choice | null>(null);
   const [closed, setClosed] = useState(false);

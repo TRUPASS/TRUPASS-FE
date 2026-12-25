@@ -9,6 +9,7 @@ import {
   type SearchProgress,
   type SearchProgressStep,
 } from '@/shared/api/queries/searches';
+import { SEARCH_DONE } from '@/features/autoPay/handOff';
 import { SearchingAutoPay } from '@/features/autoPay/SearchingAutoPay';
 import { useBodyClass } from '@/shared/hooks/useBodyClass';
 import { reduceMotion, still } from '@/shared/lib/capture';
@@ -70,11 +71,11 @@ function useSlow(startedAt: string | undefined, running: boolean): boolean {
   return running && slow;
 }
 
-/** 끝난 상태면 갈 곳: 완료는 결과, 실패 · 취소는 새 검색(안내와 함께). 진행 중이면 null */
+/** 끝난 상태면 갈 곳: 완료는 결과(막 끝났다는 표시와 함께), 실패 · 취소는 새 검색(안내와 함께). 진행 중이면 null */
 function exitFor(p: SearchProgress, key: SearchKey): { to: string; state?: unknown } | null {
   switch (p.status) {
     case 'COMPLETED':
-      return { to: searchPaths.results(key) };
+      return { to: searchPaths.results(key), state: SEARCH_DONE };
     case 'FAILED':
       return { to: routes.search, state: withNotice({ tone: 'fail', text: failureText(p) }) };
     case 'CANCELED':
