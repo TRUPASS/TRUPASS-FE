@@ -48,15 +48,11 @@ describe('결과 화면의 자동 결제 상태', () => {
     );
     renderSearchApp(RESULTS);
     await ready();
-    // 처음과 한 번 더 시도한 것까지 실패해야 조회가 실패한 것이다. 세 번째는 실패가 정해진 뒤에 다시 묻는 것이다
-    await waitFor(
-      async () => {
-        await after(500);
-        expect(asked).toBeGreaterThan(2);
-      },
-      { timeout: 10_000 },
-    );
-    expect(screen.queryByText(/자동 결제|서버 오류/)).toBeNull();
+    // 처음과 한 번 더 시도한 것까지 실패한 뒤 다시 물을 때까지, 실패로 그려진 동안에도 줄곧 보이지 않아야 한다
+    while (asked < 3) {
+      await after(100);
+      expect(screen.queryByText(/자동 결제|서버 오류/)).toBeNull();
+    }
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
