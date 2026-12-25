@@ -2,6 +2,7 @@ import { createBrowserRouter, type RouteObject } from 'react-router';
 import { RequireSession } from '@/features/auth/RequireSession';
 import { SessionEndGate } from '@/features/auth/SessionEndGate';
 import { AccountPage } from '@/pages/AccountPage';
+import { AutoPayPage } from '@/pages/AutoPayPage';
 import { CheckoutPage } from '@/pages/CheckoutPage';
 import { CompletePage } from '@/pages/CompletePage';
 import { LandingPage } from '@/pages/LandingPage';
@@ -63,6 +64,14 @@ export const router = createBrowserRouter([
         element: (
           <RequireSession>
             <CheckoutPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.autoPay,
+        element: (
+          <RequireSession>
+            <AutoPayPage />
           </RequireSession>
         ),
       },

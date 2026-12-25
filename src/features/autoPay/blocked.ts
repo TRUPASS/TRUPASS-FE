@@ -1,18 +1,22 @@
 import { routes } from '@/app/routes';
 import { MANDATE_AGAIN } from '@/features/mandate/again';
 import type { MyAutoPayment } from '@/shared/api/autoPayment';
+import { autoPayLink, type AutoPayStep } from './result';
 
 type Block = NonNullable<MyAutoPayment['blocked']>;
 
 export interface BlockGuide {
   text: string;
-  link?: { label: string; to: string; state?: unknown };
+  link?: AutoPayStep;
 }
 
 const AGAIN = { label: '결제 권한 다시 등록', to: routes.mandate, state: MANDATE_AGAIN };
 
-/** 자동 결제를 켤 수 없는 까닭과 갈 곳. 모르는 코드면 서버가 준 문장만 보여 준다 */
-export function blockGuide({ code, message }: Block): BlockGuide {
+/** 자동 결제를 켤 수 없는 까닭과 갈 곳. 모르는 코드면 서버가 준 문장만 보여 준다. pending: 기다리는 자동 결제 */
+export function blockGuide(
+  { code, message }: Block,
+  pending: MyAutoPayment['pending'],
+): BlockGuide {
   switch (code) {
     case 'MANDATE404_2':
       return { text: message, link: { label: '결제 권한 등록', to: routes.mandate } };
@@ -29,6 +33,8 @@ export function blockGuide({ code, message }: Block): BlockGuide {
       };
     case 'PAYMENT404_2':
       return { text: message, link: { label: '결제수단 관리', to: routes.paymentMethods } };
+    case 'AUTOPAY409_1':
+      return pending ? { text: message, link: autoPayLink(pending) } : { text: message };
     default:
       return { text: message };
   }

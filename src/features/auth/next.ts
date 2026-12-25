@@ -38,6 +38,7 @@ const SIGNED_IN_SCREENS: string[] = [routes.searching, routes.results, routes.pl
 /** 늘 로그인해야 하고, 로그인한 뒤 보던 주소로 돌아와야 하는 화면. 진행 중인 결제를 이어서 봐야 한다 */
 const PAY_SCREENS: string[] = [
   routes.checkout,
+  routes.autoPay,
   routes.paying,
   routes.complete,
   routes.trips,

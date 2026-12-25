@@ -9,6 +9,8 @@ export const routes = {
   places: '/places',
   mandate: '/pay/mandate',
   checkout: '/pay/checkout',
+  // 자동 결제의 남은 시간과 결과 (?searchId=…&versionNo=…)
+  autoPay: '/pay/auto',
   paying: '/pay/processing',
   complete: '/pay/complete',
   trips: '/trips',

@@ -1,5 +1,6 @@
-import { Navigate } from 'react-router';
+import { Navigate, useLocation } from 'react-router';
 import { routes } from '@/app/routes';
+import { wasTooLate } from '@/features/autoPay/stop';
 import { searchPaths } from '@/features/search/searchRef';
 import { cancelUnderReview } from '@/features/trips/cancelStage';
 import { tripPath } from '@/features/trips/tripRef';
@@ -64,6 +65,7 @@ function Progress({
   recheck: boolean;
 }) {
   const draft = useCheckoutDraft(progress.checkoutId);
+  const tooLate = wasTooLate(useLocation().state);
   // 어디까지 됐는지 단정하지 않는다: 확인이 끝나기 전에는 환불됐다거나 예약됐다고 쓰지 않는다
   if (progress.status === 'NEEDS_MANUAL_REVIEW') {
     return (
@@ -88,6 +90,14 @@ function Progress({
   return (
     <div className="two">
       <div className="two-m">
+        {tooLate && progress.status === 'IN_PROGRESS' && (
+          <div role="alert">
+            <Note tone="y" icon="warning--alt">
+              결제가 이미 시작돼 자동 결제를 멈추지 못했습니다. 예약이 끝나면 내 여행에서 취소할 수
+              있습니다.
+            </Note>
+          </div>
+        )}
         <OrderProgress progress={progress} />
         <StatusNote progress={progress} />
         {recheck && (

@@ -35,6 +35,7 @@ export interface AutoPayment {
   amount: number | null;
   /** 검색에서 본 금액 */
   searchedAmount: number | null;
+  currency: string | null;
   card: { cardCompany: string; cardLast4: string } | null;
   /** 결제 예정 시각. 조합 안내 메일을 보내기 전에는 null */
   scheduledAt: string | null;
@@ -126,6 +127,7 @@ function readAutoPayment(raw: unknown): AutoPayment {
     orderName: orNull(v.orderName, isText),
     amount: orNull(v.amount, isCount),
     searchedAmount: orNull(v.searchedAmount, isCount),
+    currency: orNull(v.currency, isText),
     card: card && {
       cardCompany: need(card.cardCompany, isText),
       cardLast4: need(card.cardLast4, isText),

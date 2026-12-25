@@ -28,11 +28,14 @@ export function useAutoPaymentOpen(owner: number | undefined): boolean {
   return mine.isSuccess && mine.data.available;
 }
 
-/** 이 검색의 자동 결제. every 는 받은 상태를 보고 다시 물을 간격(ms)을 정한다. false 면 그만 묻는다 */
+/**
+ * 이 검색의 자동 결제. every 는 받은 상태와 마지막 실패를 보고 다시 물을 간격(ms)을 정한다. false 면 그만 묻는다.
+ * 가려진 탭에서는 묻지 않으므로, 탭이 다시 보이면 바로 묻는다.
+ */
 export const useSearchAutoPayment = (
   owner: number | undefined,
   { searchId, versionNo }: SearchKey,
-  every: (state: AutoPaymentState | undefined) => number | false,
+  every: (state: AutoPaymentState | undefined, error: Error | null) => number | false,
 ) =>
   useQuery({
     queryKey: queryKeys.searchAutoPayment(owner ?? 0, searchId, versionNo),
@@ -40,7 +43,8 @@ export const useSearchAutoPayment = (
     enabled: owner !== undefined,
     staleTime: 0,
     retry: retryOnce,
-    refetchInterval: (query) => every(query.state.data),
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) => every(query.state.data, query.state.error),
   });
 
 /**
