@@ -4,6 +4,7 @@ import { apiClient, type Schemas } from './client';
 import {
   all,
   isCount,
+  isFlag,
   isId,
   isOneOf,
   isText,
@@ -12,7 +13,6 @@ import {
   orNull,
   readResult,
   record,
-  type Check,
 } from './read';
 
 /** 알림 종류. FE 가 모르는 종류는 UNKNOWN 으로 두고 일반 문장으로 보여 준다 */
@@ -25,6 +25,8 @@ export interface NotificationItem {
   subject: string;
   /** 주문 번호. 주문에 대한 알림이 아니면 null */
   checkoutId: number | null;
+  /** 자동 결제를 켠 검색 번호. 결제하지 않은 자동 결제의 알림에만 있다 */
+  searchId: number | null;
   createdAt: string;
   read: boolean;
 }
@@ -46,8 +48,8 @@ const known = isOneOf(
   'DEPARTURE_TOMORROW',
   'PASSKEY_RESET_REQUESTED',
   'PASSKEY_RESET_COMPLETED',
+  'AUTO_PAYMENT_NOT_PAID',
 );
-const isFlag: Check<boolean> = (v): v is boolean => typeof v === 'boolean';
 
 function readItem(raw: unknown): NotificationItem {
   const v = record(raw);
@@ -57,6 +59,7 @@ function readItem(raw: unknown): NotificationItem {
     type: known(type) ? type : 'UNKNOWN',
     subject: need(v.subject, isText),
     checkoutId: orNull(v.checkoutId, isId),
+    searchId: orNull(v.searchId, isId),
     createdAt: need(v.createdAt, isTime),
     read: need(v.read, isFlag),
   };

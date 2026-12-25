@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { routes } from '@/app/routes';
+import { TestPaymentNote } from '@/features/autoPay/TestPaymentNote';
 import { APPROVAL_LABEL, dotted, ITEM_LABEL, TERM_LABEL } from '@/features/mandate/labels';
 import {
   FIELD_ID,
@@ -20,6 +21,7 @@ import { Note } from '@/shared/ui/Status';
 
 const TERMS: MandateTermType[] = ['SIX_MONTHS', 'ONE_YEAR', 'CUSTOM'];
 const MODES: MandateApprovalMode[] = ['PASSKEY_EVERY_PAYMENT', 'AUTO_WITHIN_LIMIT'];
+const MODES_WITH_AUTO: MandateApprovalMode[] = [...MODES, 'AUTO_AFTER_NOTICE'];
 
 interface MandateFormProps {
   draft: MandateDraft;
@@ -34,6 +36,8 @@ interface MandateFormProps {
   /** edit(입력 중) · preparing(서명할 내용을 만드는 중) · review(서명할 내용을 확인하는 중. 고칠 수 없다) · signing(서명하고 등록하는 중) */
   step: 'edit' | 'preparing' | 'review' | 'signing';
   submitLabel: string;
+  /** 서버가 자동 결제를 이 회원에게 열었다. 아니면 자동 결제 승인 방식을 보여 주지 않는다 */
+  autoPaymentOpen: boolean;
   /** 제출할 수 없다 (패스키가 없거나 쓸 수 없다) */
   blocked: boolean;
   /** 서명할 내용을 만들지 못했거나 결제 권한을 등록하지 못한 이유 */
@@ -147,6 +151,7 @@ export function MandateForm({
   perHint,
   step,
   submitLabel,
+  autoPaymentOpen,
   blocked,
   failure,
   onSubmit,
@@ -278,7 +283,7 @@ export function MandateForm({
           hint="본인 확인 없이 진행하도록 바꾸면 [이 조합으로 결제]를 누르는 즉시 결제됩니다."
         >
           <div className="rlist">
-            {MODES.map((approvalMode) => (
+            {(autoPaymentOpen ? MODES_WITH_AUTO : MODES).map((approvalMode) => (
               <Radio
                 key={approvalMode}
                 name="approve"
@@ -289,6 +294,21 @@ export function MandateForm({
               </Radio>
             ))}
           </div>
+          {autoPaymentOpen && (
+            <div className="g8" role="status">
+              {draft.approvalMode === 'AUTO_AFTER_NOTICE' && (
+                <>
+                  <Note tone="y" icon="warning--alt">
+                    <strong>버튼을 누르지 않아도 등록한 카드로 결제됩니다.</strong> 검색할 때 자동
+                    결제를 켠 경우에만 그렇고, 조합 안내 메일을 보낸 뒤 3분 안에 화면이나 메일에서
+                    멈출 수 있습니다. 항공권과 숙소를 모두 허용해야 합니다. 이 권한으로 직접 결제할
+                    때는 패스키로 본인을 확인합니다.
+                  </Note>
+                  <TestPaymentNote />
+                </>
+              )}
+            </div>
+          )}
         </Field>
         {failure && (
           <div role="alert" ref={alert} tabIndex={-1}>

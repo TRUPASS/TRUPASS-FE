@@ -86,6 +86,7 @@ const RUNNING: CheckoutProgress = {
   approvedAt: '2026-12-22T00:01:00Z',
   finishedAt: null,
   cancellation: null,
+  autoPaid: false,
   draft: null,
 };
 const answer = (progress: CheckoutProgress) => HttpResponse.json(ok(progress));
@@ -276,6 +277,17 @@ describe('결제 완료', () => {
   const trip = tripDetail({
     summary: { tripId: 1, orderNo: 'TP-20261222-0001', totalAmount: 812_000 },
     payment: { totalAmount: 812_000 },
+  });
+
+  it('자동 결제로 결제한 주문이면 자동 결제라고 적고, 회원이 승인했다는 말을 쓰지 않는다', async () => {
+    order(LONG_AGO, { autoPaid: true });
+    serveTrip(() => HttpResponse.json(ok(trip)));
+    openPay(COMPLETE);
+    const record = (await screen.findByRole('heading', { name: '결제 기록' })).closest('section')!;
+    expect(record).toHaveTextContent('결제 방식자동 결제');
+    expect(record).toHaveTextContent('결제 시작');
+    await screen.findByText('예약번호 MRA-000417');
+    expect(screen.getByRole('main')).not.toHaveTextContent(/승인|패스키/);
   });
 
   it('예약번호 · 항공 · 숙소 · 결제 요약을 내 여행에서 읽어 보여 준다', async () => {

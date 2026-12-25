@@ -47,6 +47,7 @@ const DRAFT_PROGRESS: CheckoutProgress = {
   approvedAt: null,
   finishedAt: null,
   cancellation: null,
+  autoPaid: false,
   draft: null,
 };
 

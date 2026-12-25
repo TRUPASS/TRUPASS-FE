@@ -9,7 +9,11 @@ describe('방문 통계에 보낼 기록', () => {
     'https://trupass.online/%73hared/abc?x=%',
     'https://trupass.online/%73hared/ab%c',
     '/shared/abc',
-  ])('공유받은 일정(%s)의 기록은 보내지 않는다', (url) => {
+    'https://trupass.online/auto-payment/stop#token=abc_DEF-123',
+    'https://trupass.online/auto-payment/stop',
+    'https://trupass.online/Auto-Payment/%73top#token=abc',
+    '/auto-payment/stop#token=abc',
+  ])('토큰이 실리는 화면(%s)의 기록은 보내지 않는다', (url) => {
     expect(forAnalytics({ type: 'pageview', url })).toBeNull();
   });
 

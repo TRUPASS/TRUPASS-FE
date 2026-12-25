@@ -3,6 +3,7 @@ import { routes } from '@/app/routes';
 import { RequireSession } from '@/features/auth/RequireSession';
 import { mockDb, type MockMandate } from '@/mocks/db';
 import type { MockSearch } from '@/mocks/fixtures/search';
+import { AutoPayPage } from '@/pages/AutoPayPage';
 import { CheckoutPage } from '@/pages/CheckoutPage';
 import { CompletePage } from '@/pages/CompletePage';
 import { PayingPage } from '@/pages/PayingPage';
@@ -16,11 +17,14 @@ export function readyToPay({
   document = {},
   search = {},
   passports = 2,
+  passportUntil = '2032-01-01',
 }: {
   document?: Partial<MockMandate['document']>;
   search?: Partial<MockSearch>;
   /** 여권이 있는 여행자 수 */
   passports?: number;
+  /** 여권 만료일 */
+  passportUntil?: string;
 } = {}) {
   const user = signInMock();
   const { userId } = user;
@@ -67,7 +71,7 @@ export function readyToPay({
       nationality: 'KR',
       passport:
         i < passports
-          ? { number: `M1234567${i}`, expiresOn: '2032-01-01', issuingCountry: 'KR' }
+          ? { number: `M1234567${i}`, expiresOn: passportUntil, issuingCountry: 'KR' }
           : null,
     }),
   );
@@ -82,12 +86,13 @@ export function readyToPay({
   return { user, travelers, sign };
 }
 
-/** 결제 화면(확인 · 진행 · 완료)과 내 여행을 앱처럼 로그인 관문 안에 그린다 */
+/** 결제 화면(확인 · 자동 결제 · 진행 · 완료)과 내 여행을 앱처럼 로그인 관문 안에 그린다 */
 export function openPay(path: string, client = newQueryClient()) {
   const gated = (element: React.ReactNode) => <RequireSession>{element}</RequireSession>;
   const router = createMemoryRouter(
     [
       { path: routes.checkout, element: gated(<CheckoutPage />) },
+      { path: routes.autoPay, element: gated(<AutoPayPage />) },
       { path: routes.paying, element: gated(<PayingPage />) },
       { path: routes.complete, element: gated(<CompletePage />) },
       { path: routes.trips, element: gated(<TripsPage />) },

@@ -32,7 +32,9 @@ export interface MandateSigning {
 export type MandateStatus = Schemas['MandateStatus'];
 
 /** 등록한 결제 권한 */
-export interface Mandate extends Omit<Schemas['Mandate'], 'revokedAt'> {
+export interface Mandate extends Omit<Schemas['Mandate'], 'revokedAt' | 'approvalMode'> {
+  /** FE 가 모르는 승인 방식은 UNKNOWN 으로 둔다. 권한 전체를 읽지 못한 것으로 보지 않는다 */
+  approvalMode: MandateApprovalMode | 'UNKNOWN';
   /** 폐기한 시각 (ISO 8601). 폐기하지 않았으면 null */
   revokedAt: string | null;
 }
@@ -45,7 +47,7 @@ const isItem = (v: unknown): v is AllowedItem =>
 const isTermType = (v: unknown): v is MandateTermType =>
   v === 'SIX_MONTHS' || v === 'ONE_YEAR' || v === 'CUSTOM';
 const isApprovalMode = (v: unknown): v is MandateApprovalMode =>
-  v === 'PASSKEY_EVERY_PAYMENT' || v === 'AUTO_WITHIN_LIMIT';
+  v === 'PASSKEY_EVERY_PAYMENT' || v === 'AUTO_WITHIN_LIMIT' || v === 'AUTO_AFTER_NOTICE';
 const isStatus = (v: unknown): v is MandateStatus =>
   v === 'ACTIVE' || v === 'EXPIRED' || v === 'REVOKED';
 const isTime = (v: unknown): v is string => isText(v) && !Number.isNaN(Date.parse(v));
@@ -62,6 +64,7 @@ function parseDocument(v: unknown): MandateDocument | null {
     return null;
   }
   if (!isCalendarDate(validFrom) || !isCalendarDate(validUntil)) return null;
+  // 모르는 승인 방식에는 서명하게 하지 않는다
   if (!isApprovalMode(approvalMode)) return null;
   return {
     holderName,
@@ -119,7 +122,7 @@ function parseMandate(v: unknown): Mandate | null {
   if (monthlyUsedAmount !== 0 && !isAmount(monthlyUsedAmount)) return null;
   if (typeof allowFlight !== 'boolean' || typeof allowStay !== 'boolean') return null;
   if (typeof allowExperience !== 'boolean') return null;
-  if (!isTermType(termType) || !isApprovalMode(approvalMode) || !isStatus(status)) return null;
+  if (!isTermType(termType) || !isText(approvalMode) || !isStatus(status)) return null;
   if (!isCalendarDate(validFrom) || !isCalendarDate(validUntil) || !isTime(signedAt)) return null;
   if (revokedAt !== null && !isTime(revokedAt)) return null;
   return {
@@ -135,7 +138,7 @@ function parseMandate(v: unknown): Mandate | null {
     termType,
     validFrom,
     validUntil,
-    approvalMode,
+    approvalMode: isApprovalMode(approvalMode) ? approvalMode : 'UNKNOWN',
     status,
     signedAt,
     revokedAt,

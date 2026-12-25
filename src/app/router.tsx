@@ -2,6 +2,7 @@ import { createBrowserRouter, type RouteObject } from 'react-router';
 import { RequireSession } from '@/features/auth/RequireSession';
 import { SessionEndGate } from '@/features/auth/SessionEndGate';
 import { AccountPage } from '@/pages/AccountPage';
+import { AutoPayPage } from '@/pages/AutoPayPage';
 import { CheckoutPage } from '@/pages/CheckoutPage';
 import { CompletePage } from '@/pages/CompletePage';
 import { LandingPage } from '@/pages/LandingPage';
@@ -22,6 +23,7 @@ import { SearchingPage } from '@/pages/SearchingPage';
 import { SearchPage } from '@/pages/SearchPage';
 import { SignupPage } from '@/pages/SignupPage';
 import { SharedTripPage } from '@/pages/SharedTripPage';
+import { StopByMailPage } from '@/pages/StopByMailPage';
 import { StyleGuidePage } from '@/pages/StyleGuidePage';
 import { TravelersPage } from '@/pages/TravelersPage';
 import { TripPage } from '@/pages/TripPage';
@@ -63,6 +65,14 @@ export const router = createBrowserRouter([
         element: (
           <RequireSession>
             <CheckoutPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.autoPay,
+        element: (
+          <RequireSession>
+            <AutoPayPage />
           </RequireSession>
         ),
       },
@@ -147,6 +157,7 @@ export const router = createBrowserRouter([
         ),
       },
       { path: routes.shared, element: <SharedTripPage /> },
+      { path: routes.stopAutoPay, element: <StopByMailPage /> },
       { path: routes.terms, element: <LegalPage name="service" /> },
       { path: routes.privacy, element: <LegalPage name="privacy" /> },
       { path: routes.paymentTerms, element: <LegalPage name="payment" /> },

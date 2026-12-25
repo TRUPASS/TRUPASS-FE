@@ -87,6 +87,9 @@ export function readDraft(
   }
   if (!allowFlight && !allowStay && !allowExperience) {
     errors.allowedItems = '허용 항목을 하나 이상 선택해 주세요.';
+  } else if (approvalMode === 'AUTO_AFTER_NOTICE' && !(allowFlight && allowStay)) {
+    // 서버는 등록할 때 막지 않고, 자동 결제를 켤 때 거절한다 (MANDATE422_1)
+    errors.allowedItems = '자동 결제를 하려면 항공권과 숙소를 모두 허용해야 합니다.';
   }
   if (validUntil === null) {
     errors.validUntil = draft.validUntil

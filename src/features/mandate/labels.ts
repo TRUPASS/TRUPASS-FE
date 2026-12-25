@@ -29,9 +29,11 @@ export const TERM_LABEL: Record<MandateTermType, string> = {
   CUSTOM: '직접 입력',
 };
 
-export const APPROVAL_LABEL: Record<MandateApprovalMode, string> = {
+export const APPROVAL_LABEL: Record<MandateApprovalMode | 'UNKNOWN', string> = {
   PASSKEY_EVERY_PAYMENT: '매 결제마다 패스키로 본인 확인',
   AUTO_WITHIN_LIMIT: '한도 안의 결제는 본인 확인 없이 진행',
+  AUTO_AFTER_NOTICE: '조합을 메일로 알리고 3분 뒤 자동 결제 (검색할 때 켠 경우)',
+  UNKNOWN: '이 화면이 모르는 승인 방식',
 };
 
 /** 'YYYY-MM-DD' 를 "2027.12.13" 으로 적는다 */

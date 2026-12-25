@@ -4,8 +4,9 @@ import { parseTokens, readFailure } from './payload';
 import { accessExpired, session, sessionFrom, type Session, type SessionEnd } from './session';
 
 // 토큰 없이 부르는 경로 (백엔드 SecurityConfig 의 열린 경로 가운데 FE 가 부르는 것)
-// 공유받은 일정은 로그인해 있어도 붙이지 않는다: 만료된 토큰을 붙이면 열린 경로여도 401 이 난다
-const OPEN_PATH = /\/auth\/(google|refresh|logout)$|\/shared-trips\/[^/]+$/;
+// 공유받은 일정과 메일에서 멈추기는 로그인해 있어도 붙이지 않는다: 만료된 토큰을 붙이면 열린 경로여도 401 이 난다
+const OPEN_PATH =
+  /\/auth\/(google|refresh|logout)$|\/shared-trips\/[^/]+$|\/auto-payments\/cancel-by-token$/;
 /** POST /auth/refresh 가 세션 만료(미사용 만료 · 절대 만료)를 알리는 에러 코드. 다시 로그인해야 한다 */
 const SESSION_EXPIRED = 'AUTH401_4';
 
@@ -176,7 +177,10 @@ async function rotate(used: string): Promise<Session | null> {
   if (!tokens) return null;
   if (replacedSince(current)) return sameUserNow(current);
   // 같은 세션이다. 응답을 기다리는 사이 회원 정보 저장 등으로 사용자 정보가 바뀌었을 수 있으니 지금 값을 쓴다
-  const next = sessionFrom(tokens, session.get()?.user ?? current.user);
+  const next = {
+    ...sessionFrom(tokens, session.get()?.user ?? current.user),
+    signedInAt: current.signedInAt,
+  };
   session.set(next);
   return next;
 }

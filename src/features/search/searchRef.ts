@@ -38,6 +38,8 @@ export const searchPaths = {
   mandate: (key: SearchKey) => `${routes.mandate}?${query(key)}`,
   /** 결제 확인: /pay/checkout?searchId=12&versionNo=1 (탑승객 · 투숙객을 검색 인원만큼 고른다) */
   checkout: (key: SearchKey) => `${routes.checkout}?${query(key)}`,
+  /** 자동 결제의 남은 시간: /pay/auto?searchId=12&versionNo=1 */
+  autoPay: (key: SearchKey) => `${routes.autoPay}?${query(key)}`,
 };
 
 /** 문장 세 개를 다 적은 뒤 갈 곳. API 에 붙으면 새 검색 화면이 검색을 시작하고, 아니면 예시 검색 중 화면으로 간다 */
