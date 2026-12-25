@@ -2,11 +2,13 @@
 // 결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록(B3)은 FE 가 배포본 결과 화면에 맞춰 먼저 적은 계약이다(openapi/trupass.yaml).
 // 금액은 모두 백엔드가 계산한 값이다. 여기서도, 화면에서도 더하거나 빼지 않는다.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { authFetchAs } from '@/shared/auth/authFetch';
 import { session } from '@/shared/auth/session';
 import { ApiError, apiClient, unwrapResult, type Schemas } from '../client';
 import { queryKeys } from './keys';
 
 export type CreateSearchBody = Schemas['CreateSearchBody'];
+export type AutoPaymentRequest = Schemas['AutoPaymentRequest'];
 export type SearchStatus = Schemas['SearchStatus'];
 export type SearchProgressStep = Schemas['SearchProgressStep'];
 export type SearchStarted = Schemas['SearchStarted'];
@@ -59,10 +61,28 @@ const path = ({ searchId, versionNo }: SearchKey) => ({
   params: { path: { searchId, versionNo } },
 });
 
+/**
+ * 검색을 시작한다. 자동 결제를 켰으면 켠 사람(owner)의 토큰으로만 보낸다.
+ * 서버가 자동 결제를 켤 수 없다고 하면 검색도 시작되지 않는다. autoPayment 를 빼고 다시 보내지 않는다.
+ */
 export function useCreateSearch() {
+  const client = useQueryClient();
   return useMutation({
-    mutationFn: async (body: CreateSearchBody) =>
-      resultOf(await apiClient.POST('/searches', { body })),
+    // 연결이 끊겼으면 나중에 보내려고 미뤄 두지 않고 바로 실패로 알린다. 자리를 뜬 뒤에 자동 결제가 켜지면 안 된다
+    networkMode: 'always',
+    mutationFn: async ({ owner, ...body }: CreateSearchBody & { owner?: number }) =>
+      resultOf(
+        await apiClient.POST('/searches', {
+          body,
+          ...(owner !== undefined && { fetch: authFetchAs(owner) }),
+        }),
+      ),
+    // 켜졌거나, 켤 수 없는 까닭이 생겼거나, 응답을 받지 못했다. 지금 상태를 다시 읽는다
+    onSettled: (_started, error, { autoPayment }) => {
+      if (!autoPayment) return;
+      void client.invalidateQueries({ queryKey: queryKeys.autoPayments });
+      if (error) void client.invalidateQueries({ queryKey: queryKeys.recentSearches });
+    },
   });
 }
 

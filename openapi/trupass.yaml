@@ -1100,6 +1100,55 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
+  /searches/{searchId}/versions/{versionNo}/auto-payment:
+    get:
+      tags: [auto-payments]
+      operationId: getSearchAutoPayment
+      summary: 이 검색의 자동 결제 상태
+      description: >-
+        자동 결제를 켜지 않은 검색과 수정 요청으로 만든 버전은 autoPayment 가 null 이다. 화면은 결제를 요청하지 않고 이 조회로 상태만 읽는다.
+      parameters:
+        - $ref: '#/components/parameters/SearchId'
+        - $ref: '#/components/parameters/VersionNo'
+      responses:
+        '200':
+          description: 자동 결제 상태
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseAutoPaymentState'
+        default:
+          description: SEARCH404_1 · SEARCH404_2 · 401
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /auto-payments/{autoPaymentId}/cancel:
+    post:
+      tags: [auto-payments]
+      operationId: cancelAutoPayment
+      summary: 자동 결제 멈추기
+      description: 본문이 없다. 이미 멈췄거나 결제하지 않고 끝난 것이면 지금 상태를 그대로 준다
+      parameters:
+        - name: autoPaymentId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: 멈춘 뒤의 상태
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseAutoPaymentState'
+        default:
+          description: AUTOPAY404_1(없거나 남의 것) · AUTOPAY409_2(이미 결제가 시작됐다) · 401
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
   # 여행 문서함 · 확정 메일: 백엔드 document/controller · dto · exception (TRUPASS-BE PR #90) 을 옮겨 적었다.
   /trips/{tripId}/calendar:
     get:
@@ -1384,7 +1433,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiResponseSearchStarted'
         default:
-          description: 'COMMON400_1(항공 문장이 비었거나 500자 초과) · COMMON401 · SEARCH409_1(이미 진행 중인 검색이 있음) · SEARCH429_1(하루 검색 횟수 초과)'
+          description: >-
+            COMMON400_1(항공 문장이 비었거나 500자 초과) · COMMON401 · SEARCH409_1(이미 진행 중인 검색이 있음) · SEARCH429_1(하루 검색 횟수 초과).
+            자동 결제를 켰으면 더해서 AUTOPAY503_1(지금은 켤 수 없음) · AUTOPAY409_1(이미 기다리는 자동 결제가 있음) ·
+            MANDATE404_2(결제 권한 없음) · MANDATE409_2(자동 결제를 허락하지 않는 권한) · MANDATE422_1(항공권이나 숙소가 꺼져 있음) ·
+            PAYMENT404_2(카드 없음) · TRAVELER404_1 · CHECKOUT400_3(여권 정보 없음) · CHECKOUT503_1. 거절되면 검색도 시작하지 않는다
           content:
             application/json:
               schema:
@@ -3521,6 +3574,31 @@ components:
           nullable: true
           allOf:
             - $ref: '#/components/schemas/AutoPayment'
+    AutoPaymentState:
+      type: object
+      description: 한 검색의 자동 결제 상태
+      required: [serverTime]
+      properties:
+        serverTime:
+          type: string
+          format: date-time
+          description: 서버의 현재 시각. 남은 시간은 scheduledAt - serverTime 으로 계산한다
+        autoPayment:
+          description: 자동 결제를 켜지 않은 검색이면 null
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/AutoPayment'
+    ApiResponseAutoPaymentState:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/AutoPaymentState'
     ApiResponseMyAutoPayment:
       type: object
       properties:
@@ -4077,6 +4155,27 @@ components:
           maxLength: 500
           description: 체험 · 여행 요구사항 문장 (세 번째 질문). 빈 문자열은 되지만 null 은 안 된다
           example: 미술관과 건축물 탐방 위주로 조용하게. 쇼핑은 하루만.
+        autoPayment:
+          description: 자동 결제를 켤 때만 보낸다. 켤 수 없으면 검색도 시작하지 않는다
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/AutoPaymentRequest'
+    AutoPaymentRequest:
+      type: object
+      description: 자동 결제. 검색이 끝나면 1순위 조합을 메일로 알리고 3분 뒤 등록한 카드로 결제한다
+      required: [travelerIds, personalInfoAgreed]
+      properties:
+        travelerIds:
+          type: array
+          description: 함께 갈 여행자 번호. 겹치지 않게 1~10명. 문장에서 해석한 성인 수와 다르면 결제하지 않는다
+          minItems: 1
+          maxItems: 10
+          items:
+            type: integer
+            format: int64
+        personalInfoAgreed:
+          type: boolean
+          description: 항공사 · 숙소에 여행자 정보를 제공하는 데 동의. true 여야 한다
     SearchStatus:
       type: string
       enum: [IN_PROGRESS, COMPLETED, FAILED, CANCELED]
@@ -4105,6 +4204,11 @@ components:
           type: string
           format: date-time
           example: '2026-11-10T05:01:55Z'
+        autoPaymentId:
+          type: integer
+          format: int64
+          nullable: true
+          description: 자동 결제를 켰으면 그 번호, 아니면 null
     SearchProgress:
       type: object
       required:
