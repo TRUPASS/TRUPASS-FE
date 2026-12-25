@@ -16,11 +16,14 @@ export function readyToPay({
   document = {},
   search = {},
   passports = 2,
+  passportUntil = '2032-01-01',
 }: {
   document?: Partial<MockMandate['document']>;
   search?: Partial<MockSearch>;
   /** 여권이 있는 여행자 수 */
   passports?: number;
+  /** 여권 만료일 */
+  passportUntil?: string;
 } = {}) {
   const user = signInMock();
   const { userId } = user;
@@ -67,7 +70,7 @@ export function readyToPay({
       nationality: 'KR',
       passport:
         i < passports
-          ? { number: `M1234567${i}`, expiresOn: '2032-01-01', issuingCountry: 'KR' }
+          ? { number: `M1234567${i}`, expiresOn: passportUntil, issuingCountry: 'KR' }
           : null,
     }),
   );

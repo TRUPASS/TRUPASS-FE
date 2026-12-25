@@ -235,6 +235,18 @@ describe('새 검색: 자동 결제를 켜고 시작하기', () => {
     expect(count('POST /searches')).toBe(0);
   });
 
+  it('여권 유효기간이 지난 여행자가 있으면 시작을 막는다', async () => {
+    readyToPay({ ...AUTO, passportUntil: '2020-01-01' });
+    const { count } = spy();
+    await turnOn();
+    await fillIn();
+    await submit();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '여권 유효기간이 지난 여행자가 있습니다',
+    );
+    expect(count('POST /searches')).toBe(0);
+  });
+
   it('고른 여행자와 동의를 함께 보내고, 검색 중 화면에 켜진 것을 보여 준다', async () => {
     readyToPay(AUTO);
     const { bodies } = spy();
@@ -363,6 +375,21 @@ describe('새 검색: 자동 결제를 켜고 시작하기', () => {
     signInMockElsewhere({ sub: 'other', email: 'other@example.com', name: '다른 사람' });
     await waitFor(async () => expect(await toggle()).not.toBeChecked());
     expect(screen.queryByText('KIM MINSU')).toBeNull();
+  });
+
+  it('다른 탭에서 로그아웃했다가 같은 사람이 다시 로그인해도 다시 켜게 한다. 토큰만 바뀐 것이면 그대로다', async () => {
+    readyToPay(AUTO);
+    await turnOn();
+    await fillIn();
+    const now = session.get()!;
+    act(() => session.set({ ...now, accessToken: `${now.accessToken}0` }));
+    expect(await toggle()).toBeChecked();
+    act(() => session.set({ ...now, signedInAt: now.signedInAt! + 60_000 }));
+    expect(await toggle()).not.toBeChecked();
+    await userEvent.click(await toggle());
+    expect(
+      panel().getByRole('checkbox', { name: /여행자 정보를 항공사와 숙소에 제공/ }),
+    ).not.toBeChecked();
   });
 });
 
