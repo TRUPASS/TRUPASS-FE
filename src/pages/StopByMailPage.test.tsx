@@ -174,6 +174,23 @@ describe('메일에서 자동 결제 멈추기', () => {
     expect(now.bodies).toEqual([{ token: TOKEN }, { token: TOKEN }]);
   });
 
+  it('답이 오지 않으면 기다리기를 그만두고 다시 누를 수 있게 한다', async () => {
+    const limit = new AbortController();
+    const wait = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(limit.signal);
+    onTestFinished(() => wait.mockRestore());
+    const now = serve(() => new Promise<Response>(() => {}));
+    open();
+    await press();
+    await waitFor(() => expect(now.bodies).toHaveLength(1));
+    expect(screen.getByRole('button', { name: '멈추는 중' })).toBeDisabled();
+    expect(wait).toHaveBeenCalledWith(15_000);
+    limit.abort();
+    await screen.findByRole('heading', { name: '멈췄는지 확인하지 못했습니다' });
+    now.answer = status('CANCELLED');
+    await press();
+    await screen.findByRole('heading', { name: '자동 결제를 멈췄습니다' });
+  });
+
   it('보내는 동안에는 다시 누를 수 없다', async () => {
     let answer = () => {};
     const now = serve(
@@ -255,4 +272,19 @@ describe('메일에서 자동 결제 멈추기', () => {
     expect(now.bodies).toEqual([{ token: TOKEN }, { token: 'another' }]);
     expect(router.state.location.hash).toBe('');
   });
+
+  it.each(['#token=', '#other'])(
+    '같은 탭에서 토큰이 없는 링크(%s)를 열면 앞의 토큰을 버린다',
+    async (hash) => {
+      const now = serve();
+      const { router } = open();
+      await screen.findByRole('button', STOP);
+      await waitFor(() => expect(router.state.location.hash).toBe(''));
+      await act(() => router.navigate(`/auto-payment/stop${hash}`));
+      expect(await screen.findByText(/링크를 다시 열어 주세요/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', STOP)).toBeNull();
+      expect(router.state.location.hash).toBe('');
+      expect(now.bodies).toEqual([]);
+    },
+  );
 });

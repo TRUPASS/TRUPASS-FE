@@ -295,6 +295,22 @@ describe('멈추기', () => {
     expect(screen.getByRole('button', STOP)).toBeEnabled();
   });
 
+  it('멈추기의 답이 오지 않으면 기다리기를 그만두고 상태를 다시 읽는다. 다시 누를 수 있다', async () => {
+    const limit = new AbortController();
+    const wait = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(limit.signal);
+    onTestFinished(() => wait.mockRestore());
+    readyToPay();
+    const state = serveAutoPayment(SCHEDULED);
+    const sent = onStop(() => new Promise<Response>(() => {}));
+    openPay(AUTO_PAY);
+    await userEvent.click(await screen.findByRole('button', STOP));
+    await waitFor(() => expect(sent).toEqual(['31']));
+    limit.abort();
+    expect(await screen.findByRole('alert')).toHaveTextContent('멈췄는지 알 수 없습니다');
+    await waitFor(() => expect(state.asked).toBe(2));
+    expect(screen.getByRole('button', STOP)).toBeEnabled();
+  });
+
   it('응답은 받지 못했지만 멈춰 있었으면 다시 읽은 상태로 알린다', async () => {
     readyToPay();
     const state = serveAutoPayment(SCHEDULED);

@@ -137,9 +137,10 @@ export function StopByMailScreen() {
   const { hash, pathname, search } = useLocation();
   const navigate = useNavigate();
   const [token, setToken] = useState(() => tokenIn(hash));
-  // 같은 탭에서 다른 메일의 링크를 열면 문서는 그대로고 # 뒤만 바뀐다
+  // 같은 탭에서 다른 메일의 링크를 열면 문서는 그대로고 # 뒤만 바뀐다. 새 링크에 토큰이 없으면 앞의 토큰도 버린다.
+  // 아래에서 주소를 지워 # 뒤가 빈 것은 새 링크가 아니다
   const given = tokenIn(hash);
-  if (given !== null && given !== token) setToken(given);
+  if (hash && given !== token) setToken(given);
   useEffect(() => {
     if (hash) void navigate(pathname + search, { replace: true });
   }, [hash, pathname, search, navigate]);

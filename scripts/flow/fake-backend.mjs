@@ -1430,7 +1430,11 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
       // 메일 링크로 멈추기. 로그인하지 않아도 된다
       if (req.method() === 'POST' && path === '/auto-payments/cancel-by-token') {
         if (bearer && !access.get(bearer)) return fail(401, 'COMMON401', '인증이 필요합니다.');
-        const mine = autoPayments.find((p) => stopTokenOf(p) === body.token);
+        const { token } = body;
+        if (typeof token !== 'string' || !token.trim() || token.length > 100) {
+          return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+        }
+        const mine = autoPayments.find((p) => stopTokenOf(p) === token);
         if (!mine) return fail(404, 'AUTOPAY404_2', '쓸 수 없는 링크입니다.');
         if (['PAYING', 'COMPLETED', 'FAILED'].includes(mine.status)) return fail(...STARTED);
         return ok({ status: putAutoPayment(stopped(mine, 'MAIL_LINK', now())).status });
