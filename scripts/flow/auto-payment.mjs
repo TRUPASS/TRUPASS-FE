@@ -153,6 +153,11 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop }
     stopped,
   );
   await page.waitForURL('**/results?**', { timeout: 15_000 }).catch(() => {});
+  ok(
+    '검색 중 자동 결제: 멈춘 뒤에도 검색이 끝나면 결과 화면으로 간다',
+    at(page, '/results?searchId=1&versionNo=1'),
+    page.url(),
+  );
   await page.goto(url('/search'));
   await toggle.waitFor({ timeout: 4000, state: 'attached' });
   ok(

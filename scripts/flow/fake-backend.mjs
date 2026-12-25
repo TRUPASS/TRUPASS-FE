@@ -902,6 +902,10 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
       if (mandate?.approvalMode !== 'AUTO_AFTER_NOTICE' || mandate.mandateId !== order.mandateId) {
         return 'MANDATE_UNAVAILABLE';
       }
+      const running = [...orders.values()].some(
+        (o) => o.userId === userId && checkoutProgress(o, when).status === 'IN_PROGRESS',
+      );
+      if (running) return 'OTHER_PAYMENT_RUNNING';
       if (bookedOf(userId, when)) return 'DATE_CONFLICT';
       order.approvedAt = when;
       return null;
@@ -1607,7 +1611,13 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
         if (autoPayment) {
           // 켤 수 없으면 검색도 시작하지 않는다
           const { travelerIds, personalInfoAgreed } = autoPayment;
-          if (!travelerIds?.length || personalInfoAgreed !== true) {
+          const distinct = new Set(travelerIds).size;
+          if (
+            distinct < 1 ||
+            distinct > 10 ||
+            distinct !== travelerIds.length ||
+            personalInfoAgreed !== true
+          ) {
             return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
           }
           const blocked = autoPaymentBlock(userId, now());

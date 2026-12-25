@@ -748,7 +748,7 @@ export interface paths {
         put?: never;
         /**
          * 자동 결제 멈추기
-         * @description 본문이 없다. 이미 멈췄거나 결제하지 않고 끝난 것이면 지금 상태를 그대로 준다
+         * @description 본문이 없다. 이미 CANCELLED · SKIPPED 면 지금 상태를 그대로 준다. PAYING · COMPLETED · FAILED 면 AUTOPAY409_2
          */
         post: operations["cancelAutoPayment"];
         delete?: never;

@@ -1398,6 +1398,9 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       const scenario =
         searchScenario ??
         parseSearchScenario(new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM));
+      const body = (await request.json().catch(() => null)) as Record<string, string> | null;
+      await delay();
+      // 여기부터 저장할 때까지 기다리지 않는다: 함께 온 두 요청이 모두 통과하지 않게 한다.
       // 한 사람이 동시에 하나만 돌릴 수 있다
       if (mockDb.searchesOf(user.userId).some((s) => searchRunning(s, Date.now()))) {
         return IN_PROGRESS();
@@ -1411,7 +1414,6 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
           429,
         );
       }
-      const body = (await request.json().catch(() => null)) as Record<string, string> | null;
       const asked = (body as { autoPayment?: Schemas['AutoPaymentRequest'] } | null)?.autoPayment;
       const errors = { ...sentenceErrors(body), ...(asked && autoPaymentErrors(asked)) };
       if (Object.keys(errors).length > 0 || !body) {
@@ -1431,7 +1433,6 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
           if (!found.passport) return checkoutFailure('CHECKOUT400_3');
         }
       }
-      await delay();
       const search = mockDb.createSearch({
         userId: user.userId,
         flightSentence: body.flightSentence!,
