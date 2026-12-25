@@ -2,6 +2,7 @@
 // 마우스 · 키보드 · 터치 · 움직임 줄이기 네 가지 환경을 본다. 실패가 하나라도 있으면 종료 코드 1.
 //
 //   pnpm test:flow                              # 흐름 검사용으로 빌드(dist-flow)한 뒤 미리보기 서버를 띄워 검사한다
+//   pnpm test:flow --only=auto                  # 자동 결제(7)만 검사한다. 나머지(1~6)만은 --only=main. 둘을 함께 돌려도 된다
 //   node scripts/flow-test.mjs --base=<주소>     # 이미 떠 있는 서버를 검사한다 (아래 FLOW_ENV 와 같은 설정으로 띄운 것)
 //
 // Google 로그인과 백엔드(로그인 · 검색 API)는 진짜 대신 이 스크립트가 브라우저 안에서 응답한다 (scripts/flow/).
@@ -11,6 +12,7 @@ import { chromium } from 'playwright';
 import * as vite from 'vite';
 import { createFakeBackend, mandateTerm } from './flow/fake-backend.mjs';
 import { FAKE_GSI } from './flow/fake-google.mjs';
+import { autoPaymentFlow } from './flow/auto-payment.mjs';
 
 const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3);
 
@@ -23,7 +25,9 @@ const FLOW_ENV = {
   // Google 지도 스크립트는 받지 않는다(아래 open). 지도 자리에는 숙소 이름과 링크가 남고, 키가 있어야 부르는 것들은 부른다
   VITE_GOOGLE_MAPS_API_KEY: 'flow-test',
 };
-const OUT_DIR = 'dist-flow';
+// 1)~6) 은 앞에서 만든 회원 · 검색 · 여행을 뒤에서 이어 써서 함께 돌리고, 7) 은 가짜 백엔드가 따로라 혼자 돌릴 수 있다
+const only = arg('only');
+const OUT_DIR = `dist-flow/${only || 'all'}`;
 
 // 배포(vercel.json)가 경로마다 붙이는 응답 헤더. 미리보기 서버에도 똑같이 붙여 CSP 를 켠 채로 검사한다
 const DEPLOY_HEADERS = JSON.parse(
@@ -41,7 +45,7 @@ const deployHeaders = {
 };
 
 // 빌드하고 미리보기 서버로 띄워 주소를 돌려준다
-async function startPreview(port = 4319) {
+async function startPreview(port = only === 'auto' ? 4320 : 4319) {
   Object.assign(process.env, FLOW_ENV);
   await vite.build({ logLevel: 'error', build: { outDir: OUT_DIR, emptyOutDir: true } });
   try {
@@ -67,13 +71,13 @@ const ok = (name, cond, extra = '') => {
   if (!cond) failed++;
   console.log((cond ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : ''));
 };
-const open = async (opts) => {
+const open = async (opts, api = backend) => {
   const ctx = await browser.newContext(opts);
   // Google 로그인 스크립트와 백엔드 대신 응답한다 (컨텍스트마다 저장소는 따로, 가짜 백엔드의 가입 기록은 함께 쓴다)
   await ctx.route('https://accounts.google.com/gsi/client', (route) =>
     route.fulfill({ status: 200, contentType: 'text/javascript', body: FAKE_GSI }),
   );
-  await ctx.route(`${FLOW_ENV.VITE_API_BASE_URL}/**`, (route) => backend.handle(route));
+  await ctx.route(`${FLOW_ENV.VITE_API_BASE_URL}/**`, (route) => api.handle(route));
   await ctx.route('https://maps.googleapis.com/**', (route) => route.abort());
   // Vercel 분석 스크립트(/_vercel/…)는 Vercel 에서만 있다. 미리보기 서버는 그 주소에 index.html 을 돌려주므로 빈 스크립트로 대신한다
   await ctx.route('**/_vercel/**', (route) =>
@@ -143,7 +147,7 @@ const STAY = (fid, hid) => `${ROW(fid)} label.sc:has(input[value="${hid}"])`;
 const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.num').textContent);
 
 /* 1) 랜딩 → 로그인 → 회원 정보 입력 → 검색 중 → 결과 → 수정 요청 */
-{
+if (only !== 'auto') {
   const { ctx, page } = await open(D);
   await page.goto(url('/'));
   await page.waitForTimeout(600);
@@ -651,7 +655,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
 }
 
 /* 2) 움직임 줄이기: 검색 중 화면이 장면만 바꾸고 결과로 넘어간다 */
-{
+if (only !== 'auto') {
   const { ctx, page } = await open({ ...D, reducedMotion: 'reduce' });
   await page.goto(url('/search/progress'));
   await page.waitForTimeout(1200);
@@ -681,7 +685,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
 }
 
 /* 3) 문장 없이 로그인 · 키보드만으로 */
-{
+if (only !== 'auto') {
   const { ctx, page } = await open(D);
   await page.goto(url('/'));
   await page.waitForTimeout(300);
@@ -817,7 +821,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
 }
 
 /* 4) 모바일 폭 · 터치 */
-{
+if (only !== 'auto') {
   const { ctx, page } = await open({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
@@ -878,7 +882,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
 }
 
 /* 5) 장소 → 결제 권한 → 결제 확인 → 진행 → 완료 → 내 여행 → 새 검색 */
-{
+if (only !== 'auto') {
   const { ctx, page } = await open(D);
   await page.goto(url('/places'));
   await page.waitForTimeout(300);
@@ -1570,7 +1574,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
 }
 
 /* 6) Google 로그인 연동: 로그인이 필요한 화면 · 거절 · 이미 가입한 계정 · 토큰 재발급 · 로그아웃 */
-{
+if (only !== 'auto') {
   const { ctx, page } = await open(D);
   const stored = async () =>
     JSON.parse((await page.evaluate(() => localStorage.getItem('tp.auth'))) || 'null');
@@ -1684,6 +1688,9 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   );
   await ctx.close();
 }
+
+/* 7) 자동 결제: 서버가 연 회원에게만 보인다. 1)~6) 은 모두 닫힌 서버로 한다 */
+if (only !== 'main') await autoPaymentFlow({ open, url, ok, go, at, spills, desktop: D });
 
 console.log(errs.length ? errs.join('\n') : '페이지 오류 없음');
 await browser.close();

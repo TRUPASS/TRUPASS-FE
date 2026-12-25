@@ -69,6 +69,16 @@ describe('내 결제 권한 (useMyMandate)', () => {
     await waitFor(() => expect(result.current.me.data).toEqual(MANDATE));
   });
 
+  it.each([
+    ['AUTO_AFTER_NOTICE', 'AUTO_AFTER_NOTICE'],
+    ['SOMETHING_NEW', 'UNKNOWN'],
+  ])('승인 방식 %s 이 와도 권한 전체를 버리지 않는다', async (approvalMode, read) => {
+    signInMock();
+    respond({ registered: true, mandate: { ...MANDATE, approvalMode } });
+    const { result } = setup();
+    await waitFor(() => expect(result.current.me.data).toEqual({ ...MANDATE, approvalMode: read }));
+  });
+
   it('없다는 응답에 mandate 가 빠져 와도 null 로 본다', async () => {
     signInMock();
     respond({ registered: false });

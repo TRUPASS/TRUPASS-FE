@@ -40,12 +40,29 @@ describe('결제 권한 등록 폼 검증 (readDraft)', () => {
     ],
     ['월 한도가 1회 한도보다 작음', { monthlyLimit: '1,999,999' }, ['monthlyLimit']],
     ['허용 항목 없음', { allowFlight: false, allowStay: false }, ['allowedItems']],
+    [
+      '자동 결제인데 숙소를 허용하지 않음',
+      { approvalMode: 'AUTO_AFTER_NOTICE', allowStay: false },
+      ['allowedItems'],
+    ],
+    [
+      '자동 결제인데 항공권을 허용하지 않음',
+      { approvalMode: 'AUTO_AFTER_NOTICE', allowFlight: false },
+      ['allowedItems'],
+    ],
     ['끝 날짜가 없음', { termType: 'CUSTOM' }, ['validUntil']],
     ['1년을 넘음', { termType: 'CUSTOM', validUntil: '2027-12-01' }, ['validUntil']],
     ['이미 지남', { termType: 'CUSTOM', validUntil: '2026-11-30' }, ['validUntil']],
   ])('%s', (_, changes, fields) => {
     const result = read(changes);
     expect(Object.keys('errors' in result ? result.errors : {})).toEqual(fields);
+  });
+
+  it('자동 결제는 항공권과 숙소를 모두 허용하면 보낼 수 있다', () => {
+    expect(read({ approvalMode: 'AUTO_AFTER_NOTICE' })).toHaveProperty(
+      'terms.approvalMode',
+      'AUTO_AFTER_NOTICE',
+    );
   });
 
   it('월 한도와 1회 한도가 같아도 된다', () => {
