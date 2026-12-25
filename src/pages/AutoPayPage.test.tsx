@@ -308,15 +308,15 @@ describe('멈추기', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('결제가 이미 시작됐으면(AUTOPAY409_2) 결제 진행 화면에서 멈추지 못했다고 알린다', async () => {
-    readyToPay();
-    const state = serveAutoPayment(SCHEDULED);
+  const PAYING = { ...SCHEDULED, status: 'PAYING', charge: 'PENDING', cancellable: false } as const;
+  const PAYING_URL = '/pay/processing?checkoutId=7&searchId=1&versionNo=1';
+  const order = (status: Schemas['CheckoutProgress']['status']) =>
     server.use(
       http.get('*/checkouts/7', () =>
         HttpResponse.json(
           ok({
             checkoutId: 7,
-            status: 'IN_PROGRESS',
+            status,
             totalAmount: 912_000,
             currency: 'KRW',
             items: [],
@@ -324,28 +324,59 @@ describe('멈추기', () => {
             failureCode: null,
             createdAt: SERVER_TIME,
             approvedAt: SERVER_TIME,
-            finishedAt: null,
+            finishedAt: status === 'COMPLETED' ? SERVER_TIME : null,
           } satisfies Schemas['CheckoutProgress']),
         ),
       ),
     );
+
+  it('결제가 이미 시작됐으면(AUTOPAY409_2) 결제 진행 화면에서 멈추지 못했다고 알린다', async () => {
+    readyToPay();
+    const state = serveAutoPayment(SCHEDULED);
+    order('IN_PROGRESS');
     onStop(() => {
-      state.autoPayment = {
-        ...SCHEDULED,
-        status: 'PAYING',
-        charge: 'PENDING',
-        cancellable: false,
-      };
+      state.autoPayment = PAYING;
       return tooLate();
     });
     const { router } = openPay(AUTO_PAY);
     await userEvent.click(await screen.findByRole('button', STOP));
-    await waitFor(() =>
-      expect(where(router)).toBe('/pay/processing?checkoutId=7&searchId=1&versionNo=1'),
-    );
+    await waitFor(() => expect(where(router)).toBe(PAYING_URL));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '결제가 이미 시작돼 자동 결제를 멈추지 못했습니다. 예약이 끝나면 내 여행에서 취소할 수 있습니다.',
     );
+  });
+
+  it('멈추기의 답보다 결제가 시작된 상태를 먼저 받아도 멈추지 못했다고 알린다', async () => {
+    readyToPay();
+    const state = serveAutoPayment(SCHEDULED);
+    order('IN_PROGRESS');
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    onStop(async () => {
+      await waiting;
+      return tooLate();
+    });
+    const { router } = openPay(AUTO_PAY);
+    await userEvent.click(await screen.findByRole('button', STOP));
+    state.autoPayment = PAYING;
+    act(() => void window.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(where(router)).toBe(PAYING_URL));
+    expect(await screen.findByRole('alert')).toHaveTextContent('멈추지 못했습니다');
+    answer();
+  });
+
+  it('멈추는 사이 결제가 끝났으면 결제 완료 화면에서 멈추지 못했다고 알린다', async () => {
+    readyToPay();
+    const state = serveAutoPayment(SCHEDULED);
+    order('COMPLETED');
+    onStop(() => {
+      state.autoPayment = { ...PAYING, status: 'COMPLETED', charge: 'PAID' };
+      return tooLate();
+    });
+    const { router } = openPay(AUTO_PAY);
+    await userEvent.click(await screen.findByRole('button', STOP));
+    await waitFor(() => expect(where(router)).toBe('/pay/complete?checkoutId=7'));
+    expect(await screen.findByText(/멈추지 못했습니다. 내 여행에서 취소할 수/)).toBeInTheDocument();
   });
 
   it('AUTOPAY409_2 뒤에도 아직 기다리는 것으로 읽히면 서버가 준 문장을 보여 준다', async () => {

@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw';
-import { ok } from '@/mocks/fixtures/auth';
+import { failure, ok } from '@/mocks/fixtures/auth';
 import type { Schemas } from '@/shared/api/client';
 import { server } from './server';
 
@@ -41,13 +41,14 @@ export const ended = (
   finishedAt: SERVER_TIME,
 });
 
-/** 자동 결제 상태 조회가 이 값을 준다. 바꾸면 다음 조회부터 바뀐 값을 준다 */
+/** 자동 결제 상태 조회가 이 값을 준다. 바꾸면 다음 조회부터 바뀐 값을 준다. failing 이면 조회가 실패한다 */
 export function serveAutoPayment(first: View | null, serverTime = SERVER_TIME) {
-  const box = { autoPayment: first, serverTime, asked: 0 };
+  const box = { autoPayment: first, serverTime, asked: 0, failing: false };
   server.use(
     http.get('*/searches/:searchId/versions/:versionNo/auto-payment', () => {
       box.asked += 1;
-      const { autoPayment, serverTime } = box;
+      const { autoPayment, serverTime, failing } = box;
+      if (failing) return HttpResponse.json(failure('COMMON500', '서버 오류'), { status: 500 });
       return HttpResponse.json(ok({ serverTime, autoPayment }));
     }),
   );

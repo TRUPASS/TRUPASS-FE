@@ -1,6 +1,6 @@
 import { Navigate, useLocation } from 'react-router';
 import { routes } from '@/app/routes';
-import { wasTooLate } from '@/features/autoPay/stop';
+import { STOP_TOO_LATE, wasTooLate } from '@/features/autoPay/stop';
 import { searchPaths } from '@/features/search/searchRef';
 import { cancelUnderReview } from '@/features/trips/cancelStage';
 import { tripPath } from '@/features/trips/tripRef';
@@ -139,9 +139,16 @@ export function PayingScreen({
   searchKey: SearchKey | null;
 }) {
   const { data, error, errorUpdateCount } = useCheckout(checkoutId);
+  const tooLate = wasTooLate(useLocation().state);
 
   if (data?.status === 'COMPLETED') {
-    return <Navigate to={payPaths.complete(data.checkoutId)} replace />;
+    return (
+      <Navigate
+        to={payPaths.complete(data.checkoutId)}
+        replace
+        state={tooLate ? STOP_TOO_LATE : undefined}
+      />
+    );
   }
   // 끝난 예약을 취소한 주문이다. 취소의 진행과 결과는 그 여행이 보여 준다
   if (data?.status === 'CANCELLING' || data?.status === 'CANCELLED') {

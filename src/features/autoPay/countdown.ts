@@ -16,10 +16,13 @@ function everyTick(onTick: () => void) {
   return () => window.clearInterval(timer);
 }
 
-/** 남은 시간(초). 0 밑으로 내려가지 않는다. 예정 시각이 없으면 null */
-export const useSecondsLeft = (scheduledAt: string | null, clock: ServerClock): number | null =>
+/** 남은 시간(초). 0 밑으로 내려가지 않는다. 예정 시각이 없거나 응답을 받기 전이면 null */
+export const useSecondsLeft = (
+  scheduledAt: string | null | undefined,
+  clock: ServerClock | undefined,
+): number | null =>
   useSyncExternalStore(everyTick, () =>
-    scheduledAt === null ? null : Math.max(0, Math.ceil(msLeft(scheduledAt, clock) / 1000)),
+    !scheduledAt || !clock ? null : Math.max(0, Math.ceil(msLeft(scheduledAt, clock) / 1000)),
   );
 
 const two = (n: number) => String(n).padStart(2, '0');

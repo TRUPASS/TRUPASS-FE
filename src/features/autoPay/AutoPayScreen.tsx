@@ -18,7 +18,7 @@ import { Button } from '@/shared/ui/Button';
 import { Note, Spinner } from '@/shared/ui/Status';
 import { autoPayPoll, clockLeft, useSecondsLeft } from './countdown';
 import { autoPayMoney, autoPayResult, autoPayUnpaid, autoPayWaiting } from './result';
-import { STOP_TOO_LATE, stopFailureText, stoppedTooLate } from './stop';
+import { STOP_TOO_LATE, stopFailureText } from './stop';
 
 const TAB = '자동 결제';
 const STARTING = '결제를 시작하고 있습니다';
@@ -228,7 +228,8 @@ export function AutoPayScreen({ searchKey }: { searchKey: SearchKey }) {
       <Navigate
         to={payPaths.paying(auto.checkoutId, searchKey)}
         replace
-        state={stoppedTooLate(stop.error) ? STOP_TOO_LATE : undefined}
+        // 멈추기를 보냈는데 결제가 시작됐으면 멈추지 못한 것이다. 멈추기의 답이 상태보다 늦게 와도 알린다
+        state={stop.isIdle ? undefined : STOP_TOO_LATE}
       />
     );
   }

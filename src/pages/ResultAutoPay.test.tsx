@@ -19,6 +19,7 @@ const RESULTS = '/results?searchId=1&versionNo=1';
 const AUTO_PAY = '/pay/auto?searchId=1&versionNo=1';
 const line = async () => within(await screen.findByRole('region', { name: '자동 결제' }));
 const ready = () => screen.findByRole('region', { name: '선택한 조합' });
+const after = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 const moving = () => screen.queryByText(/초 뒤 남은 시간 화면으로 넘어갑니다. 화면을/);
 
 afterEach(() => {
@@ -36,6 +37,7 @@ describe('결과 화면의 자동 결제 상태', () => {
   });
 
   it('조회가 실패하면 아무것도 보이지 않고 오류도 알리지 않는다. 결과는 그대로 보인다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     readyToPay();
     let asked = 0;
     server.use(
@@ -46,7 +48,14 @@ describe('결과 화면의 자동 결제 상태', () => {
     );
     renderSearchApp(RESULTS);
     await ready();
-    await waitFor(() => expect(asked).toBeGreaterThan(0));
+    // 처음과 한 번 더 시도한 것까지 실패해야 조회가 실패한 것이다. 세 번째는 실패가 정해진 뒤에 다시 묻는 것이다
+    await waitFor(
+      async () => {
+        await after(500);
+        expect(asked).toBeGreaterThan(2);
+      },
+      { timeout: 10_000 },
+    );
     expect(screen.queryByText(/자동 결제|서버 오류/)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -86,6 +95,36 @@ describe('결과 화면의 자동 결제 상태', () => {
     expect(auto.getByRole('link', { name: '자세히 보기' })).toHaveAttribute('href', AUTO_PAY);
   });
 
+  it('다시 읽다가 실패하면 앞서 받은 상태를 숨기고, 다시 받으면 보여 준다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    readyToPay();
+    const state = serveAutoPayment(SCHEDULED);
+    renderSearchApp(RESULTS);
+    await line();
+    state.failing = true;
+    await after(13_000);
+    expect(screen.queryByRole('region', { name: '자동 결제' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    state.failing = false;
+    await after(11_000);
+    expect((await line()).getByRole('link', { name: '남은 시간 보기' })).toBeInTheDocument();
+  });
+
+  it('상태가 바뀌면 스크린리더에 알리고, 매초 바뀌는 남은 시간은 알리지 않는다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    readyToPay();
+    const state = serveAutoPayment(SCHEDULED);
+    renderSearchApp(RESULTS);
+    const said = (await line()).getByRole('status');
+    expect(said).toHaveTextContent(/^자동 결제 켜짐결제까지 남은 시간을 세고 있습니다.$/);
+    expect(within(said).queryByRole('timer')).toBeNull();
+    state.autoPayment = ended('SKIPPED', 'OVER_BUDGET');
+    await after(11_000);
+    // 같은 자리의 글이 바뀌어야 읽힌다
+    expect((await line()).getByRole('status')).toBe(said);
+    expect(said).toHaveTextContent(/자동 결제하지 않았습니다.*예산을 넘습니다.*빠지지 않았/);
+  });
+
   it.each([
     ['PAYING', '결제 진행 보기', '/pay/processing?checkoutId=7&searchId=1&versionNo=1'],
     ['COMPLETED', '예약 보기', '/trips/7'],
@@ -104,7 +143,6 @@ describe('검색 중 화면에서 막 넘어왔을 때', () => {
       search: '?searchId=1&versionNo=1',
       state: SEARCH_DONE,
     });
-  const after = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
   it('검색이 끝나면 결과 화면에서 알리고 10초 뒤 남은 시간 화면으로 넘긴다', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -168,6 +206,18 @@ describe('검색 중 화면에서 막 넘어왔을 때', () => {
     expect(where(router)).toBe(RESULTS);
     expect(moving()).toBeNull();
     expect((await line()).getByText('자동 결제하지 않았습니다')).toBeInTheDocument();
+  });
+
+  it('넘어가기 전에 상태를 다시 읽지 못하면 넘기지 않는다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    readyToPay();
+    const state = serveAutoPayment({ ...SCHEDULED, status: 'PREPARING', scheduledAt: null });
+    const router = arrive();
+    await waitFor(() => expect(moving()).toBeInTheDocument());
+    state.failing = true;
+    await after(12_000);
+    expect(where(router)).toBe(RESULTS);
+    expect(moving()).toBeNull();
   });
 
   it('자동 결제를 켜지 않은 검색이면 넘기지 않는다', async () => {
