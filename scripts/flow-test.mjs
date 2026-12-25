@@ -1690,7 +1690,8 @@ if (only !== 'auto') {
 }
 
 /* 7) 자동 결제: 서버가 연 회원에게만 보인다. 1)~6) 은 모두 닫힌 서버로 한다 */
-if (only !== 'main') await autoPaymentFlow({ open, url, ok, go, at, spills, desktop: D });
+if (only !== 'main')
+  await autoPaymentFlow({ open, url, ok, go, at, spills, desktop: D, deployed: !arg('base') });
 
 console.log(errs.length ? errs.join('\n') : '페이지 오류 없음');
 await browser.close();

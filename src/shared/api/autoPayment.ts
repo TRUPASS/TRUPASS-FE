@@ -165,6 +165,12 @@ export async function getSearchAutoPayment(
   return readState(res, performance.now());
 }
 
+/**
+ * 멈추기의 답을 기다리는 시간. 3분 안에 다시 누를 수 있어야 하므로 답이 오지 않는 요청을 붙잡고 있지 않는다.
+ * 끊은 요청도 서버에서는 멈췄을 수 있다. 여러 번 보내도 된다
+ */
+const STOP_WAIT_MS = 15_000;
+
 /** 자동 결제를 멈춘다. 이미 결제가 시작됐으면 AUTOPAY409_2 다 */
 export async function cancelAutoPayment(
   owner: number,
@@ -173,6 +179,7 @@ export async function cancelAutoPayment(
   const res = await apiClient.POST('/auto-payments/{autoPaymentId}/cancel', {
     params: { path: { autoPaymentId } },
     fetch: authFetchAs(owner),
+    signal: AbortSignal.timeout(STOP_WAIT_MS),
   });
   return readState(res, performance.now());
 }
@@ -193,5 +200,22 @@ export async function getMyAutoPayment(owner: number): Promise<MyAutoPayment> {
       },
       pending: v.pending == null ? null : readAutoPayment(v.pending),
     };
+  });
+}
+
+/**
+ * 메일 링크의 토큰으로 멈춘다. 로그인 정보를 보내지 않는다(authFetch 의 OPEN_PATH). 토큰은 부르는 화면의 상태로만 두고 어디에도 남기지 않는다.
+ * 돌려준 상태가 CANCELLED 일 때만 멈춘 것이다. 모르는 값이면 'UNKNOWN'.
+ */
+export async function cancelAutoPaymentByToken(
+  token: string,
+): Promise<'CANCELLED' | 'SKIPPED' | 'UNKNOWN'> {
+  const res = await apiClient.POST('/auto-payments/cancel-by-token', {
+    body: { token },
+    signal: AbortSignal.timeout(STOP_WAIT_MS),
+  });
+  return readResult(res, (raw) => {
+    const status = need(record(raw).status, isText);
+    return status === 'CANCELLED' || status === 'SKIPPED' ? status : 'UNKNOWN';
   });
 }

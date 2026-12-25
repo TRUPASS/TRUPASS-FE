@@ -14,7 +14,8 @@ const signLikePasskey = () => {
     });
 };
 
-export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop }) {
+/** deployed: 배포 머리글(vercel.json)을 붙여 띄운 서버인가 */
+export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, deployed }) {
   const backend = createFakeBackend();
   backend.addMember('traveler');
   const { ctx, page } = await open(desktop, backend);
@@ -301,13 +302,88 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop }
   );
   const direct = paid().length;
 
+  // 메일에서 멈추기: 로그인하지 않은 휴대폰에서 메일의 링크를 연다
   await searchOn();
   backend.skip(4000);
   await reread();
-  await page.waitForURL('**/pay/auto?searchId=5&versionNo=1', { timeout: 14_000 }).catch(() => {});
+  await page.waitForSelector(`${RESULT} [role="timer"]`, { timeout: 4000 }).catch(() => {});
+  const token = 'mock-stop-5'; // 가짜 백엔드가 5번 자동 결제의 메일에 넣은 값
+  const stops = () => backend.calls.filter((c) => c.includes('/cancel-by-token'));
+  const guest = await open({ viewport: { width: 360, height: 780 } }, backend);
+  const leaks = [];
+  guest.ctx.on('request', (r) => {
+    if (r.isNavigationRequest()) return; // 연 주소 자체. # 뒤는 서버로 가지 않는다
+    const sent = [r.url(), r.headers().referer, r.postData()].join(' ');
+    if (sent.includes(token)) leaks.push(`${r.method()} ${new URL(r.url()).pathname}`);
+  });
+  const head = (await guest.page.goto(url(`/auto-payment/stop#token=${token}`))).headers();
+  const press = guest.page.getByRole('button', { name: '자동 결제 멈추기' });
+  await press.waitFor({ timeout: 4000 }).catch(() => {});
+  const opened = {
+    href: guest.page.url(),
+    stops: stops().length,
+    spills: await spills(guest.page),
+    meta: await guest.page.evaluate(() =>
+      ['robots', 'referrer'].map((n) =>
+        [...document.querySelectorAll(`meta[name="${n}"]`)].map((m) => m.content).join(),
+      ),
+    ),
+  };
+  ok(
+    '메일에서 멈추기: 로그인 없이 열리고, 여는 것만으로는 멈추지 않으며 토큰을 주소에서 지운다',
+    opened.href === url('/auto-payment/stop') &&
+      opened.stops === 0 &&
+      opened.spills.length === 0 &&
+      opened.meta[0].includes('noindex') &&
+      opened.meta[1] === 'no-referrer' &&
+      (!deployed ||
+        (head['referrer-policy'] === 'no-referrer' && head['x-robots-tag'] === 'noindex')),
+    JSON.stringify(opened),
+  );
+  await press.focus();
+  await guest.page.keyboard.press('Enter');
+  const mailed = await guest.page
+    .waitForSelector('main h2', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  const kept = await guest.page.evaluate(() =>
+    JSON.stringify([{ ...localStorage }, { ...sessionStorage }, history.state, location.href]),
+  );
+  await reread();
+  await page
+    .waitForFunction(() => document.querySelector('.ap-line')?.textContent.includes('멈췄습니다'), {
+      timeout: 4000,
+    })
+    .catch(() => {});
+  const seen = await text(RESULT);
+  ok(
+    '메일에서 멈추기: 누르면 로그인 정보 없이 한 번 보내고, 토큰을 다른 곳에 남기지 않는다. 회원의 화면에도 멈춘 것이 보인다',
+    mailed === '자동 결제를 멈췄습니다' &&
+      stops().join() === 'POST /auto-payments/cancel-by-token' &&
+      leaks.join() === 'POST /auto-payments/cancel-by-token' &&
+      !kept.includes(token) &&
+      seen.includes('멈췄습니다'),
+    `${mailed} ${stops().join()} ${leaks.join()} → ${seen}`,
+  );
+  await guest.page.reload();
+  const lost = await guest.page
+    .waitForSelector('main:has-text("다시 열어")', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '메일에서 멈추기: 새로고침해 토큰이 사라지면 메일의 링크를 다시 열어 달라고 한다',
+    lost.includes('링크를 다시 열어 주세요') && (await press.count()) === 0,
+    lost,
+  );
+  await guest.ctx.close();
+
+  await searchOn();
+  backend.skip(4000);
+  await reread();
+  await page.waitForURL('**/pay/auto?searchId=6&versionNo=1', { timeout: 14_000 }).catch(() => {});
   ok(
     '결과 화면의 자동 결제: 그대로 두면 10초 뒤 남은 시간 화면으로 넘어간다',
-    at(page, '/pay/auto?searchId=5&versionNo=1'),
+    at(page, '/pay/auto?searchId=6&versionNo=1'),
     page.url(),
   );
   await page.waitForSelector('.ap-left', { timeout: 4000 }).catch(() => {});
@@ -340,7 +416,7 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop }
   );
   backend.skip(2000);
   await page
-    .waitForURL('**/pay/processing?checkoutId=*&searchId=5&versionNo=1', { timeout: 6000 })
+    .waitForURL('**/pay/processing?checkoutId=*&searchId=6&versionNo=1', { timeout: 6000 })
     .catch(() => {});
   const paying = page.url();
   backend.skip(60_000);
@@ -370,7 +446,7 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop }
     })
     .catch(() => {});
   const skipped = await text(RESULT);
-  await go(page, '**/pay/auto?searchId=6&versionNo=1', () => page.click(`${RESULT} a`), 'h1');
+  await go(page, '**/pay/auto?searchId=7&versionNo=1', () => page.click(`${RESULT} a`), 'h1');
   const buttons = await page.locator('section[aria-label="자동 결제 결과"] a').allTextContents();
   ok(
     '자동 결제 결과: 결제하지 않은 까닭과 돈이 빠지지 않았다는 것을 결과 화면에서 알리고, 이어서 할 일을 보여 준다',

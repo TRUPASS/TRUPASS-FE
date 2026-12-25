@@ -1149,6 +1149,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
+  /auto-payments/cancel-by-token:
+    post:
+      tags: [auto-payments]
+      operationId: cancelAutoPaymentByToken
+      summary: 메일 링크로 자동 결제 멈추기 (로그인 없이)
+      description: >-
+        Authorization 헤더 없이 부른다. 조합 안내 메일의 링크({프론트 주소}/auto-payment/stop#token=…)를 연 화면에서, 사용자가 버튼을 눌렀을 때만 보낸다.
+        이미 멈췄거나 결제하지 않고 끝났으면 그 상태를 준다.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelAutoPaymentByTokenBody'
+      responses:
+        '200':
+          description: 멈춘 뒤의 상태
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseCancelledByToken'
+        default:
+          description: COMMON400_1(토큰이 비었거나 너무 길다) · AUTOPAY404_2(쓸 수 없는 링크) · AUTOPAY409_2(이미 결제가 시작됐다)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
   # 여행 문서함 · 확정 메일: 백엔드 document/controller · dto · exception (TRUPASS-BE PR #90) 을 옮겨 적었다.
   /trips/{tripId}/calendar:
     get:
@@ -3602,6 +3630,34 @@ components:
           type: string
         result:
           $ref: '#/components/schemas/AutoPaymentState'
+    CancelAutoPaymentByTokenBody:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: 메일 링크의 # 뒤에 있는 토큰
+    CancelledByToken:
+      type: object
+      required: [status]
+      properties:
+        status:
+          description: CANCELLED(멈췄다) 또는 SKIPPED(이미 결제하지 않고 끝났다). 조합과 금액은 주지 않는다
+          allOf:
+            - $ref: '#/components/schemas/AutoPaymentStatus'
+    ApiResponseCancelledByToken:
+      type: object
+      properties:
+        isSuccess:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        result:
+          $ref: '#/components/schemas/CancelledByToken'
     ApiResponseMyAutoPayment:
       type: object
       properties:

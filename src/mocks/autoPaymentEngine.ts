@@ -106,6 +106,10 @@ const close = (
 export const stopped = (p: MockAutoPayment, reason: AutoPaymentReason, at: number) =>
   waiting(p) ? close(p, 'CANCELLED', reason, at) : p;
 
+/** 메일 링크의 토큰. 조합 안내 메일을 보낼 때 생긴다. 실제 서버는 짐작할 수 없는 값을 만들고 해시만 둔다 */
+export const stopTokenOf = (p: MockAutoPayment) =>
+  p.noticeSentAt === null ? null : `mock-stop-${p.autoPaymentId}`;
+
 function step(p: MockAutoPayment, now: number, world: AutoPaymentWorld): MockAutoPayment | null {
   if (p.status === 'PREPARING') {
     const { status, endedAt } = world.searchOf(p);

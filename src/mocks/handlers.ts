@@ -3,7 +3,7 @@ import type { Schemas } from '@/shared/api/client';
 import { MOCK_SCENARIO_PARAM } from '@/shared/api/client';
 import { env } from '@/shared/lib/env';
 import { seoulDate } from '@/shared/lib/seoulDate';
-import { autoPaymentView, newAutoPayment, stopped } from './autoPaymentEngine';
+import { autoPaymentView, newAutoPayment, stopped, stopTokenOf } from './autoPaymentEngine';
 import { pendingAutoPayment, settleAutoPayments, stopAutoPayments } from './autoPayments';
 import { mockDb, type MockUser } from './db';
 import {
@@ -1301,6 +1301,30 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       return json(
         ok({ serverTime: new Date(now).toISOString(), autoPayment: autoPaymentView(next) }),
       );
+    }),
+
+    // 메일 링크로 멈추기. 로그인하지 않아도 된다. 다만 틀린 로그인 토큰을 붙여 오면 백엔드처럼 401 이다
+    http.post(api('/auto-payments/cancel-by-token'), async ({ request }) => {
+      if (request.headers.has('Authorization')) {
+        const user = signedInUser(request);
+        if (user instanceof Response) return user;
+      }
+      const body = (await request.json().catch(() => null)) as { token?: unknown } | null;
+      const token = body?.token;
+      if (typeof token !== 'string' || !token.trim() || token.length > 100) {
+        return INVALID_INPUT({ token: '공백일 수 없습니다' });
+      }
+      await delay();
+      const now = Date.now();
+      for (const { userId } of mockDb.everyAutoPayment()) settleAutoPayments(userId, now);
+      const found = mockDb.everyAutoPayment().find((p) => stopTokenOf(p) === token);
+      if (!found) return autoPaymentFailure('AUTOPAY404_2');
+      if (['PAYING', 'COMPLETED', 'FAILED'].includes(found.status)) {
+        return autoPaymentFailure('AUTOPAY409_2');
+      }
+      const next = stopped(found, 'MAIL_LINK', now);
+      mockDb.saveAutoPayment(next);
+      return json(ok({ status: next.status }));
     }),
 
     // ── 결제 내역 (백엔드 PaymentHistoryService) ──

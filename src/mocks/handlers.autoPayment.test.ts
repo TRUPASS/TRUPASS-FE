@@ -200,3 +200,47 @@ describe('POST /auto-payments/{id}/cancel', () => {
     expect(await cancel()).toMatchObject({ status: 404, code: 'AUTOPAY404_1' });
   });
 });
+
+describe('메일 링크로 멈추기 (POST /auto-payments/cancel-by-token)', () => {
+  /** 로그인 토큰 없이 보낸다. authorization 을 주면 그 값을 붙인다 */
+  async function stopByMail(token: unknown, authorization?: string) {
+    const response = await fetch(`${env.apiBaseUrl}/auto-payments/cancel-by-token`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authorization && { Authorization: authorization }),
+      },
+      body: JSON.stringify({ token }),
+    });
+    const { code, result } = (await response.json()) as { code: string; result: unknown };
+    return { status: response.status, code, result };
+  }
+  const LINK = 'mock-stop-1';
+
+  it('메일을 보낸 뒤에야 쓸 수 있고, 로그인하지 않아도 멈춘다. 다시 눌러도 같은 답이다', async () => {
+    readyToPay(AUTO);
+    await start(both);
+    expect(await stopByMail(LINK)).toMatchObject({ status: 404, code: 'AUTOPAY404_2' });
+    endSearch();
+    pass(4000);
+    expect(await stopByMail(LINK)).toMatchObject({ status: 200, result: { status: 'CANCELLED' } });
+    expect(await stopByMail(LINK)).toMatchObject({ status: 200, result: { status: 'CANCELLED' } });
+    expect(await stateOf()).toMatchObject({ status: 'CANCELLED', reason: 'MAIL_LINK' });
+  });
+
+  it('결제가 시작됐으면 멈추지 못한다', async () => {
+    readyToPay(AUTO);
+    await start(both);
+    endSearch();
+    pass(4000 + WAIT_MS + 2000);
+    expect(await stopByMail(LINK)).toMatchObject({ status: 409, code: 'AUTOPAY409_2' });
+  });
+
+  it('토큰이 비었거나 너무 길면 400, 틀린 로그인 토큰을 붙이면 401 이다', async () => {
+    readyToPay(AUTO);
+    for (const token of ['', ' ', 'x'.repeat(101), undefined]) {
+      expect(await stopByMail(token)).toMatchObject({ status: 400, code: 'COMMON400_1' });
+    }
+    expect(await stopByMail(LINK, 'Bearer mock-access.1.1.1')).toMatchObject({ status: 401 });
+  });
+});
