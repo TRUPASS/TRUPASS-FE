@@ -19,6 +19,9 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, 
   const backend = createFakeBackend();
   backend.addMember('traveler');
   const { ctx, page } = await open(desktop, backend);
+  // 세 화면이 함께 쓰는 문장이다. 실제 결제로 바꿀 때 화면의 안내와 함께 지운다
+  const TEST_PAYMENT =
+    '지금은 테스트 결제입니다. 카드에서 돈이 빠지지 않고 실제로 예약되지 않습니다.';
   const text = (selector) =>
     page
       .waitForSelector(selector, { timeout: 4000 })
@@ -57,6 +60,8 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, 
     ),
     warned,
   );
+  const tested = await text('.fld:has(input[name="approve"])');
+  ok('자동 결제 승인 방식: 테스트 결제라고 알린다', tested.includes(TEST_PAYMENT), tested);
   await page.setViewportSize({ width: 360, height: 800 });
   const wide = await spills(page);
   ok('자동 결제 승인 방식: 360px 폭에서 넘치지 않는다', wide.length === 0, wide.join(' | '));
@@ -107,6 +112,7 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, 
       (await text('.home-f ~ .home-p')).includes('3분 뒤'),
     panel,
   );
+  ok('자동 결제 스위치: 켜면 테스트 결제라고 알린다', panel.includes(TEST_PAYMENT), panel);
   await page.setViewportSize({ width: 360, height: 800 });
   const wideSwitch = await spills(page);
   ok(
@@ -216,6 +222,7 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, 
     ].every((t) => counting.includes(t)) && /[23]분 \d\d초/.test(await text('.ap-left')),
     counting,
   );
+  ok('남은 시간: 테스트 결제라고 알린다', counting.includes(TEST_PAYMENT), counting);
   await phone('남은 시간');
   await page.reload();
   await page.waitForSelector('.ap-left', { timeout: 4000 }).catch(() => {});

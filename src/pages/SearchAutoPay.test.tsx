@@ -121,6 +121,7 @@ describe('새 검색: 자동 결제 스위치', () => {
     renderSearchApp('/search');
     expect(await toggle()).not.toBeChecked();
     expect(screen.queryByText(/3분 뒤 등록한 카드로 결제합니다/)).toBeNull();
+    expect(screen.queryByText(/테스트 결제/)).toBeNull();
 
     await userEvent.click(await toggle());
     expect(
@@ -128,6 +129,11 @@ describe('새 검색: 자동 결제 스위치', () => {
     ).toBeInTheDocument();
     expect(
       panel().getByText('문장에 적은 인원만큼 골라 주세요. 다르면 자동 결제하지 않습니다.'),
+    ).toBeInTheDocument();
+    expect(
+      panel().getByText(
+        '지금은 테스트 결제입니다. 카드에서 돈이 빠지지 않고 실제로 예약되지 않습니다.',
+      ),
     ).toBeInTheDocument();
     // 본인을 먼저 골라 둔다
     expect(await panel().findByText('HONG GILDONG')).toBeInTheDocument();
