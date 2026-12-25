@@ -9,6 +9,7 @@ import {
   type SearchProgress,
   type SearchProgressStep,
 } from '@/shared/api/queries/searches';
+import { SearchingAutoPay } from '@/features/autoPay/SearchingAutoPay';
 import { useBodyClass } from '@/shared/hooks/useBodyClass';
 import { reduceMotion, still } from '@/shared/lib/capture';
 import type { PromptKey } from '@/shared/lib/prompts';
@@ -266,6 +267,7 @@ export function SearchProgressScreen({ searchKey }: { searchKey: SearchKey }) {
             </Fragment>
           ))}
         </ol>
+        <SearchingAutoPay searchKey={searchKey} />
         {slow && (
           <div className="srch-n">
             <Note tone="y" icon="time">

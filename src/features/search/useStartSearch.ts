@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router';
 import { useLeave } from '@/app/layout/useLeave';
 import { routes } from '@/app/routes';
 import { ApiError } from '@/shared/api/client';
-import { useCreateSearch } from '@/shared/api/queries/searches';
+import { useCreateSearch, type AutoPaymentRequest } from '@/shared/api/queries/searches';
+import { AccountChangedError } from '@/shared/auth/accountChanged';
 import { session } from '@/shared/auth/session';
 import type { PromptKey } from '@/shared/lib/prompts';
 import { apiErrorText } from './progressText';
@@ -34,12 +35,25 @@ export function sentenceProblem(sentences: Sentences): string | null {
   return null;
 }
 
+/** 자동 결제를 켜고 시작할 때 함께 보내는 값과 켠 사람 */
+export interface AutoPayStart {
+  owner: number;
+  autoPayment: AutoPaymentRequest;
+}
+
+const NOT_STARTED = '검색을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+/** 자동 결제를 켠 요청의 응답을 받지 못했다. 서버에서는 시작됐을 수 있다 */
+const UNSURE =
+  '검색을 시작했는지 확인하지 못했습니다. 최근 검색과 자동 결제 상태를 확인한 뒤 다시 시도해 주세요.';
+
 /**
  * 문장 세 개로 검색을 시작한다 (POST /searches). 받으면 검색 중 화면으로 간다.
  * - 보내는 중에는 다시 보내지 않는다.
  * - 로그인 전이면 적은 문장은 저장소(sessionStorage)에 둔 채 로그인으로 보낸다. 로그인하면 새 검색 화면이 이어서 보낸다.
  *   401 도 같다. 다만 로그인이 그대로 남아 있는데 401 이면(토큰을 바꿔 다시 보내도 거절) 오가며 돌지 않게 문구만 보인다.
  * - 그 밖의 실패(400 · 429 등)는 백엔드가 보낸 문장을 error 로 돌려준다. 적은 문장은 그대로 둔다.
+ * - 자동 결제를 켰으면(autoPay) 함께 보낸다. 로그인이 풀렸으면 로그인만 하고 돌아오게 한다: 돌아와서 이어 보내면 자동 결제가 빠진
+ *   검색이 되므로, 사용자가 다시 켜고 시작하게 둔다.
  */
 export function useStartSearch() {
   const navigate = useNavigate();
@@ -49,7 +63,7 @@ export function useStartSearch() {
   const [error, setError] = useState('');
 
   const start = useCallback(
-    (sentences: Sentences) => {
+    (sentences: Sentences, autoPay?: AutoPayStart | null) => {
       if (sending.current) return;
       const problem = sentenceProblem(sentences);
       if (problem) {
@@ -57,7 +71,7 @@ export function useStartSearch() {
         return;
       }
       setError('');
-      const toLogin = () => leave(`${routes.login}?from=search`);
+      const toLogin = () => leave(autoPay ? routes.login : `${routes.login}?from=search`);
       if (!session.get()) {
         toLogin();
         return;
@@ -68,6 +82,7 @@ export function useStartSearch() {
           flightSentence: sentences.flight,
           staySentence: sentences.stay,
           experienceSentence: sentences.exp,
+          ...autoPay,
         },
         {
           onSuccess: (started) => void navigate(searchPaths.progress(started)),
@@ -76,7 +91,11 @@ export function useStartSearch() {
               toLogin();
               return;
             }
-            setError(apiErrorText(e, '검색을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.'));
+            if (e instanceof AccountChangedError) {
+              setError(e.message);
+              return;
+            }
+            setError(apiErrorText(e, autoPay ? UNSURE : NOT_STARTED));
           },
           onSettled: () => {
             sending.current = false;
