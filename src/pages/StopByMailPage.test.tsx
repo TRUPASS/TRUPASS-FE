@@ -8,9 +8,8 @@ import { routes } from '@/app/routes';
 import { SessionSync } from '@/app/SessionSync';
 import { SessionEndGate } from '@/features/auth/SessionEndGate';
 import { failure, ok } from '@/mocks/fixtures/auth';
-import type { Schemas } from '@/shared/api/client';
 import { session } from '@/shared/auth/session';
-import { SCHEDULED, SERVER_TIME } from '@/test/autoPayment';
+import { SCHEDULED, servePending } from '@/test/autoPayment';
 import { signInMock } from '@/test/mockSession';
 import { newQueryClient, renderWithQuery } from '@/test/render';
 import { server } from '@/test/server';
@@ -38,12 +37,6 @@ function serve(answer: () => Response | Promise<Response> = status('CANCELLED'))
   );
   return now;
 }
-const servePending = (pending: Schemas['AutoPayment'] | null) =>
-  server.use(
-    http.get('*/auto-payments/me', () =>
-      HttpResponse.json(ok({ serverTime: SERVER_TIME, available: false, blocked: null, pending })),
-    ),
-  );
 
 function open(entry = LINK) {
   const router = createMemoryRouter(
