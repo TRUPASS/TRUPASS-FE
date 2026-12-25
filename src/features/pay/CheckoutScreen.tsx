@@ -1,10 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router';
+import { AUTO_PAYING, DirectPayNotice } from '@/features/autoPay/DirectPayNotice';
+import { useStopAsk } from '@/features/autoPay/StopAsk';
 import { searchPaths } from '@/features/search/searchRef';
+import { useMyAutoPayment } from '@/shared/api/queries/autoPayments';
 import { checkoutGone, useCheckout } from '@/shared/api/queries/checkouts';
 import { queryKeys } from '@/shared/api/queries/keys';
 import { useCombination, type SearchKey } from '@/shared/api/queries/searches';
+import { useSignedInUser } from '@/shared/auth/member';
+import { useLatestFn } from '@/shared/hooks/useLatestFn';
 import { Button } from '@/shared/ui/Button';
 import { Note, Spinner } from '@/shared/ui/Status';
 import { ALL_AGREED, NO_AGREEMENTS } from './agreements';
@@ -20,6 +25,9 @@ import { usePickTravelers } from './usePickTravelers';
 
 /** 주문에 들어가는 항목. 검색 버전에서 고른 항공권과 숙소뿐이다 */
 const ORDER_ITEMS = ['FLIGHT', 'STAY'] as const;
+
+/** 끝나지 않은 자동 결제를 다시 읽는 간격. 그사이 결제가 시작되면 직접 결제를 막아야 한다 */
+const AUTO_PAY_MS = 10_000;
 
 /** 결제 내용 · 여행자 · 권한 대조 · 동의와 금액 확인 · 승인 */
 function CheckoutForm({
@@ -78,6 +86,16 @@ function CheckoutForm({
     onDraft,
   });
   const { draft, busy, unsure } = flow;
+  // 직접 결제하면 기다리던 자동 결제가 멈춘다. 다른 검색의 것이어도 같다. 조회하지 못했으면 지금처럼 결제한다
+  const mine = useMyAutoPayment(useSignedInUser()?.userId, (now) =>
+    now?.pending ? AUTO_PAY_MS : false,
+  );
+  const auto = mine.data?.pending;
+  const stop = useStopAsk({
+    auto,
+    loading: mine.isLoading,
+    reread: async () => (await mine.refetch({ cancelRefetch: false })).data?.pending,
+  });
   // 이어받은 초안을 버렸으면 그 초안에 한 동의도 끝난다. 새 주문에는 다시 동의받는다
   if (resumed && !draft) {
     setResumed(false);
@@ -95,32 +113,50 @@ function CheckoutForm({
     agreed.flightRules && agreed.stayRules && agreed.personalInfo
       ? null
       : '규정 확인과 개인정보 제공 동의에 모두 체크해 주세요.',
+    auto?.status === 'PAYING' ? AUTO_PAYING : null,
   ].filter((text): text is string => text !== null);
 
+  // 묻거나 조회를 기다리는 사이 동의를 풀었거나 초안이 만료됐을 수 있다. 확인한 때의 값으로 한다
+  const direct = useLatestFn((deed: 'quote' | 'approve') =>
+    blockers.length === 0 ? flow[deed]() : undefined,
+  );
+
   return (
-    <div className="two">
-      <div className="two-m">
-        <OrderItems
-          combination={combination}
-          draft={draft}
+    <>
+      {auto && <DirectPayNotice auto={auto} searchKey={searchKey} />}
+      {stop.ask}
+      <div className="two">
+        <div className="two-m">
+          <OrderItems
+            combination={combination}
+            draft={draft}
+            searchKey={searchKey}
+            onRetry={onRetry}
+          />
+          <PayTravelers selection={selection} locked={locked} draft={draft} onRetry={onRetry} />
+          <MandateCheck
+            total={draft?.totalAmount ?? null}
+            items={draft ? draft.items.map((i) => i.category) : ORDER_ITEMS}
+            searchKey={searchKey}
+          />
+          <OrderTerms
+            value={agreed}
+            onChange={setAgreed}
+            sellers={c ? [c.flight.airlineName, c.stay.hotelName] : []}
+            disabled={locked}
+          />
+        </div>
+        <OrderRail
+          flow={{
+            ...flow,
+            quote: () => stop.before('quote', () => direct('quote')),
+            approve: () => stop.before('approve', () => direct('approve')),
+          }}
+          blockers={blockers}
           searchKey={searchKey}
-          onRetry={onRetry}
-        />
-        <PayTravelers selection={selection} locked={locked} draft={draft} onRetry={onRetry} />
-        <MandateCheck
-          total={draft?.totalAmount ?? null}
-          items={draft ? draft.items.map((i) => i.category) : ORDER_ITEMS}
-          searchKey={searchKey}
-        />
-        <OrderTerms
-          value={agreed}
-          onChange={setAgreed}
-          sellers={c ? [c.flight.airlineName, c.stay.hotelName] : []}
-          disabled={locked}
         />
       </div>
-      <OrderRail flow={flow} blockers={blockers} searchKey={searchKey} />
-    </div>
+    </>
   );
 }
 

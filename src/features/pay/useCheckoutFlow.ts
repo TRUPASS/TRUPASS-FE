@@ -226,7 +226,7 @@ export function useCheckoutFlow({
   const quote = () => {
     const owner = session.get()?.user.userId;
     if (basis === null || waiting || unsure || owner === undefined) return;
-    void run('quote', async () => {
+    return run('quote', async () => {
       try {
         // 화면에서 직접 동의해야만 이 버튼이 눌린다
         const made = await createCheckout(
@@ -262,7 +262,7 @@ export function useCheckoutFlow({
       return;
     }
     const { checkoutId } = draft;
-    void run('approve', async () => {
+    return run('approve', async () => {
       try {
         const progress = await approveDraft(draft, owner, () => {
           // 승인을 보낸 주문은 반드시 주소에 있어야 한다: 응답을 기다리다 새로고침해도 새 주문을 만들기 전에 이 주문부터 확인한다

@@ -4,6 +4,7 @@ import { AppFooter } from '@/app/layout/AppFooter';
 import { AppHeader } from '@/app/layout/AppHeader';
 import { routes } from '@/app/routes';
 import { ResultAutoPay } from '@/features/autoPay/ResultAutoPay';
+import { useStopAsk } from '@/features/autoPay/StopAsk';
 import { withNotice } from '@/features/search/notice';
 import {
   apiErrorText,
@@ -16,6 +17,7 @@ import {
 import { RequestPanel } from '@/features/search/RequestPanel';
 import { searchPaths } from '@/features/search/searchRef';
 import { ApiError } from '@/shared/api/client';
+import { useSearchAutoPayment } from '@/shared/api/queries/autoPayments';
 import {
   useCombination,
   useReviseSearch,
@@ -25,6 +27,7 @@ import {
   useSearchVersion,
   type SearchKey,
 } from '@/shared/api/queries/searches';
+import { useSignedInUser } from '@/shared/auth/member';
 import { useBodyClass } from '@/shared/hooks/useBodyClass';
 import { formatKrw } from '@/shared/lib/format';
 import { Bottom, Dock } from '@/shared/ui/Dock';
@@ -92,7 +95,8 @@ function Empty({ text }: { text: string }) {
  * - [선택한 조합] · 아래 합계 바: 조합(GET …/combination). 처음 값은 1순위 항공권 + 그 항공권의 1순위 숙소이고,
  *   고를 때마다 PUT …/combination 을 보내 서버가 다시 계산한 금액으로 바꾼다 (FE 는 더하거나 빼지 않는다)
  * - 수정 요청 독: 적은 문장으로 다시 검색(POST …/versions)하고 새 버전의 검색 중 화면으로 간다. 다시 찾은 결과(v2~)에는 검색 기록을 둔다
- * - 자동 결제를 켠 검색이면 제목 아래에 그 상태를 한 줄로 보여 준다 (ResultAutoPay)
+ * - 자동 결제를 켠 검색이면 제목 아래에 그 상태를 한 줄로 보여 준다 (ResultAutoPay). 기다리는 동안 다른 조합을 고르거나
+ *   수정 요청을 보내면 서버가 자동 결제를 멈추므로 먼저 묻는다 (useStopAsk)
  * 조합이 아직 없으면(COMBINATION404_1) 진행 상태를 보고, 진행 중이면 검색 중 화면으로, 실패 · 취소면 새 검색으로 보낸다.
  */
 export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
@@ -136,7 +140,14 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
   // 더 본 항공권(moreFlights): 표 아래 [더보기]로 펼친다. 고르는 방법은 같아서 고르기 · [선택한 조합]은 둘을 함께 본다
   const more = useMemo(() => (o ? moreOfferViews(o) : []), [o]);
   const choosable = useMemo(() => (flights ? [...flights, ...more] : undefined), [flights, more]);
-  const choice = useOfferChoice(searchKey, choosable, c);
+  // 상태를 다시 읽는 것은 ResultAutoPay 가 한다. 여기서는 받은 것만 본다
+  const autoPay = useSearchAutoPayment(useSignedInUser()?.userId, searchKey, () => false);
+  const stop = useStopAsk({
+    auto: autoPay.data?.autoPayment,
+    loading: autoPay.isLoading,
+    reread: async () => (await autoPay.refetch({ cancelRefetch: false })).data?.autoPayment,
+  });
+  const choice = useOfferChoice(searchKey, choosable, c, (run) => stop.before('combination', run));
   const picked = c
     ? summaryOf(
         c,
@@ -267,6 +278,7 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
         </div>
       </main>
       <AppFooter />
+      {stop.ask}
       <Bottom
         dock={
           <Dock
@@ -282,10 +294,17 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
             examples={DOCK_TEXT.examples}
             busy={revise.isPending}
             onSubmit={(text) =>
-              revise.mutate(text, {
-                onSuccess: (started) =>
-                  void navigate(searchPaths.progress({ searchId, versionNo: started.versionNo })),
-              })
+              stop.before('revision', () =>
+                revise
+                  .mutateAsync(text, {
+                    onSuccess: (started) =>
+                      void navigate(
+                        searchPaths.progress({ searchId, versionNo: started.versionNo }),
+                      ),
+                  })
+                  // 실패한 까닭은 아래 칸이 revise.error 로 보여 준다
+                  .catch(() => {}),
+              )
             }
           />
         }
