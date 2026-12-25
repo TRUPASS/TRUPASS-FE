@@ -145,6 +145,7 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
   const stop = useStopAsk({
     auto: autoPay.data?.autoPayment,
     loading: autoPay.isLoading,
+    stale: autoPay.isError,
     reread: async () => (await autoPay.refetch({ cancelRefetch: false })).data?.autoPayment,
   });
   const choice = useOfferChoice(searchKey, choosable, c, (run) => stop.before('combination', run));

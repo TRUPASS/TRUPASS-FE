@@ -53,7 +53,8 @@ export function useOfferChoice(
   const [pending, setPending] = useState(false);
   const [touched, setTouched] = useState(false);
   const queued = useRef<Selection | null>(null);
-  const sending = useRef(false);
+  /** 보내는 중이면 모아 둔 것까지 다 보냈을 때 끝난다 */
+  const sending = useRef<Promise<void> | null>(null);
   // 마지막에 고른 조합(보내는 중이거나 보낼 차례인 것). 라디오를 한 번 누르면 click · change 가 함께 와서
   // 같은 렌더의 current 로 두 번 고르게 되므로, current 가 아니라 이것과 견줘 같은 조합은 다시 보내지 않는다
   const chosen = useRef<Selection | null>(null);
@@ -62,9 +63,13 @@ export function useOfferChoice(
   const current = local ?? server;
   const flightOf = (id: string) => flights?.find((f) => f.id === id);
 
-  async function flush() {
-    if (sending.current) return;
-    sending.current = true;
+  /** 모아 둔 것을 보낸다. 이미 보내는 중이면 거기에 맡기고 함께 기다린다 */
+  function flush() {
+    sending.current ??= send();
+    return sending.current;
+  }
+
+  async function send() {
     setPending(true);
     let failed: unknown = null;
     while (queued.current) {
@@ -81,7 +86,7 @@ export function useOfferChoice(
         failed = e;
       }
     }
-    sending.current = false;
+    sending.current = null;
     chosen.current = null;
     setPending(false);
     // 다 보냈으면 서버 값을 따른다. 마지막 것이 거절됐으면 마지막으로 저장된 조합으로 되돌리고 이유를 보인다
@@ -91,7 +96,7 @@ export function useOfferChoice(
 
   const save = (next: Selection) => {
     // 묻는 사이에 같은 조합이 됐을 수 있다
-    if (chosen.current && sameSelection(chosen.current, next)) return;
+    if (chosen.current && sameSelection(chosen.current, next)) return sending.current ?? undefined;
     chosen.current = next;
     setLocal(next);
     setTouched(true);

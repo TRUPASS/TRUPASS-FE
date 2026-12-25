@@ -188,6 +188,28 @@ describe('결과 화면: 자동 결제가 기다리는 동안', () => {
     await changed(calls, 1);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  it('앞의 변경을 보내는 중에 고른 조합도 다 보낸 뒤에 자동 결제의 상태를 다시 읽는다', async () => {
+    const { user } = readyToPay();
+    waiting(user.userId);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    // 처음 보낸 변경의 답을 붙잡아 둔다. 답은 원래 목 서버가 한다
+    server.use(http.put('*/combination', () => held.then(() => undefined), { once: true }));
+    const calls = sent();
+    renderSearchApp(RESULTS);
+    await line();
+    const row = await firstRow();
+    await userEvent.click(row.getByRole('checkbox', { name: /위탁 수하물 한 개 추가/ }));
+    await userEvent.click(row.getByRole('radio', { name: /닛포리 타운 호텔/ }));
+    await press(await ask(COMBINATION), '멈추고 조합 바꾸기');
+    expect(ofKind(calls, '/combination')).toBe(1);
+    expect(stateOf(user.userId)).toEqual(['SCHEDULED', null]);
+    release();
+    expect(await screen.findByText('자동 결제를 멈췄습니다')).toBeInTheDocument();
+    expect(ofKind(calls, '/combination')).toBe(2);
+    expect(stateOf(user.userId)).toEqual(['CANCELLED', 'COMBINATION_CHANGED']);
+  });
 });
 
 describe('결제 확인: 끝나지 않은 자동 결제가 있을 때', () => {
@@ -294,6 +316,50 @@ describe('결제 확인: 끝나지 않은 자동 결제가 있을 때', () => {
     await fill();
     await userEvent.click(screen.getByRole('button', QUOTE));
     expect(await ask(TITLE)).toHaveTextContent('지금 상태를 확인하지 못했습니다');
+  });
+
+  it('묻는 사이 다른 자동 결제로 바뀌면 창을 닫고, 다시 누르면 새 자동 결제를 두고 묻는다', async () => {
+    const { user } = readyToPay();
+    const first = waiting(user.userId, { searchId: 9 });
+    const calls = sent();
+    openPay(CHECKOUT);
+    await fill();
+    await userEvent.click(screen.getByRole('button', QUOTE));
+    expect(await ask(TITLE)).toHaveTextContent('자동 결제할 주문: 도쿄 2박 3일');
+
+    // 다른 탭에서 멈추고 새 검색에 다시 켰다
+    mockDb.saveAutoPayment({ ...first, status: 'CANCELLED', reason: 'USER' });
+    waiting(user.userId, { searchId: 10, orderName: '오사카 3박 4일' });
+    window.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await userEvent.click(screen.getByRole('button', QUOTE));
+    expect(await ask(TITLE)).toHaveTextContent('자동 결제할 주문: 오사카 3박 4일');
+    expect(calls).toEqual([]);
+  });
+
+  it('기다리던 것을 다시 읽지 못했으면 멈춘다고 단정하지 않고 묻고, 확인한 뒤에는 또 묻지 않는다', async () => {
+    const { user } = readyToPay();
+    waiting(user.userId, { searchId: 9 });
+    const { router } = openPay(CHECKOUT);
+    await screen.findByText(/다른 검색의 자동 결제가 기다리고 있습니다/);
+    server.use(
+      http.get('*/auto-payments/me', () =>
+        HttpResponse.json(failure('COMMON500', '서버 오류'), { status: 500 }),
+      ),
+    );
+    window.dispatchEvent(new Event('visibilitychange'));
+    expect(
+      await screen.findByText(/다른 검색의 자동 결제의 지금 상태를 확인하지 못했습니다/),
+    ).toHaveTextContent('자동 결제가 멈출 수 있습니다');
+    expect(screen.queryByText(/서버 오류/)).toBeNull();
+    await fill();
+    await userEvent.click(screen.getByRole('button', QUOTE));
+    const dialog = await ask(TITLE);
+    expect(dialog).toHaveTextContent('지금 상태를 확인하지 못했습니다');
+    await press(dialog, '멈추고 금액 확인');
+    await userEvent.click(await quotedApprove());
+    await waitFor(() => expect(router.state.location.pathname).toBe(routes.paying));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('기다리는 자동 결제가 없거나 조회가 실패하면 지금처럼 묻지 않고, 오류도 알리지 않는다', async () => {

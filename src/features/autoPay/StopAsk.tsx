@@ -54,18 +54,23 @@ const mayStop = (auto: AutoPayment | null | undefined): auto is AutoPayment =>
  * 자동 결제를 멈추게 되는 일(조합 바꾸기 · 수정 요청 · 직접 결제)을 하기 전에 묻는다. 확인한 뒤에만 run 을 부른다.
  * - 기다리는 자동 결제가 없거나 조회하지 못했으면 묻지 않고 바로 한다. 처음 읽는 중이면 답을 받고 정한다.
  * - 자동 결제가 결제하는 중이면 직접 결제는 하지 않는다. 까닭은 화면이 따로 보여 준다.
+ * - 전에는 기다리고 있었는데 다시 읽지 못했으면(stale) 멈춘다고 단정하지 않고 묻는다. 한 번 확인받았으면 다시 읽을 때까지 또 묻지 않는다.
  * - 확인하고 한 일이 끝나면 자동 결제의 상태를 다시 읽는다. 그때까지 이어서 한 일은 다시 묻지 않는다.
+ * - 묻는 사이 다른 자동 결제로 바뀌었으면 창을 닫는다. 서버는 그때 기다리는 것을 멈추므로 새로 물어야 한다.
  * 돌려주는 ask 를 화면 아무 곳에나 그린다.
  */
 export function useStopAsk({
   auto,
   loading,
+  stale,
   reread,
 }: {
   /** 지금 아는 자동 결제 */
   auto: AutoPayment | null | undefined;
   /** 처음 읽는 중이라 아직 모른다 */
   loading: boolean;
+  /** 다시 읽지 못했다. auto 는 마지막으로 받은 값이라 지금은 다를 수 있다 */
+  stale: boolean;
   /** 읽던 것을 마저 읽어 준다. 실패했으면 undefined */
   reread: () => Promise<AutoPayment | null | undefined>;
 }): { before: (deed: keyof typeof STOP_DEEDS, run: Run) => void; ask: ReactNode } {
@@ -73,6 +78,9 @@ export function useStopAsk({
   const [asked, setAsked] = useState<{ deed: Deed; run: Run; auto: AutoPayment } | null>(null);
   /** 멈춘다고 확인받은 자동 결제. 한 일이 끝나고 상태를 다시 읽을 때까지만 둔다 */
   const agreed = useRef<number | null>(null);
+  useEffect(() => {
+    if (!stale) agreed.current = null;
+  }, [stale]);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -107,12 +115,18 @@ export function useStopAsk({
       await run();
     } finally {
       await readAgain();
-      if (agreed.current === target.autoPaymentId) agreed.current = null;
+      const unread = client
+        .getQueryCache()
+        .findAll({ queryKey: queryKeys.autoPayments })
+        .some((query) => query.state.status === 'error');
+      if (!unread && agreed.current === target.autoPaymentId) agreed.current = null;
     }
   };
 
-  // 묻는 사이 자동 결제가 끝났거나 결제가 시작됐으면 물은 것이 맞지 않는다. 창을 닫고 바뀐 상태를 보게 한다
-  if (asked && !loading && !mayStop(auto)) setAsked(null);
+  // 묻는 사이 자동 결제가 끝났거나, 결제가 시작됐거나, 다른 것으로 바뀌었으면 물은 것이 맞지 않는다. 창을 닫고 바뀐 상태를 보게 한다
+  if (asked && !loading && (!mayStop(auto) || auto.autoPaymentId !== asked.auto.autoPaymentId)) {
+    setAsked(null);
+  }
 
   const close = () => setAsked(null);
   return {
@@ -132,7 +146,7 @@ export function useStopAsk({
       >
         <div className="pnl-b g8 t-md">
           <p>
-            {autoPayWaiting(asked.auto)
+            {autoPayWaiting(asked.auto) && !stale
               ? `${asked.deed.when} 기다리고 있는 자동 결제가 멈춥니다.`
               : `자동 결제의 지금 상태를 확인하지 못했습니다. ${asked.deed.when} 자동 결제가 멈출 수 있습니다.`}
           </p>

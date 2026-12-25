@@ -94,6 +94,7 @@ function CheckoutForm({
   const stop = useStopAsk({
     auto,
     loading: mine.isLoading,
+    stale: mine.isError,
     reread: async () => (await mine.refetch({ cancelRefetch: false })).data?.pending,
   });
   // 이어받은 초안을 버렸으면 그 초안에 한 동의도 끝난다. 새 주문에는 다시 동의받는다
@@ -123,7 +124,7 @@ function CheckoutForm({
 
   return (
     <>
-      {auto && <DirectPayNotice auto={auto} searchKey={searchKey} />}
+      {auto && <DirectPayNotice auto={auto} stale={mine.isError} searchKey={searchKey} />}
       {stop.ask}
       <div className="two">
         <div className="two-m">
