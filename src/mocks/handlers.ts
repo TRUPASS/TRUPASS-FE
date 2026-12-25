@@ -54,6 +54,7 @@ import {
   mailOf,
   pdfOf,
 } from './fixtures/documents';
+import { calendarNameOf, calendarOf } from './fixtures/calendar';
 import { selectionError, type MockSelection } from './fixtures/offers';
 import {
   CHALLENGE_TTL_S,
@@ -98,6 +99,7 @@ import {
 } from './fixtures/travelers';
 import { newNotices, notificationView, type MockNotification } from './fixtures/notifications';
 import { paymentsOf } from './fixtures/payments';
+import { sharedTripOf, shareLinkOf, shareUntil } from './fixtures/share';
 import { departed, myTripsOf, tripDetailOf, tripOf, tripSummaryOf } from './fixtures/trips';
 import {
   combinationOf,
@@ -256,16 +258,18 @@ function resetView(request: Request, { userId }: MockUser): Schemas['PasskeyRese
   };
 }
 
-/** 초기화를 요청했거나 끝냈다는 알림을 적는다 */
-const noteReset = ({ userId }: MockUser, type: Schemas['NotificationType'], now: number) =>
+/** 초기화를 요청했거나 끝냈다는 알림을 적는다. 그사이 온 다른 알림을 먼저 적어야 번호가 시간 순서대로 붙는다 */
+function noteReset(user: MockUser, type: Schemas['NotificationType'], now: number) {
+  noticesOf(user);
   mockDb.addNotification({
-    userId,
+    userId: user.userId,
     type,
     subject: '패스키 초기화',
     checkoutId: null,
     createdAt: now,
     key: `${type}.${now}`,
   });
+}
 
 /** 최근 순 목록의 한 쪽: size 건(기본 20, 1–50)과 다음 쪽을 읽을 때 넣는 값 */
 function pageOf<T>(request: Request, list: T[], idOf: (item: T) => number) {
@@ -1057,7 +1061,9 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         scenario,
         createdAt: now,
       });
-      return json(created(draftView(order, mandate, travelers)), 201);
+      const draft = draftView(order, mandate, travelers);
+      mockDb.keepDraft(draft);
+      return json(created(draft), 201);
     }),
 
     http.post(api('/checkouts/:checkoutId/approve'), async ({ request, params }) => {
@@ -1086,7 +1092,11 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       const user = signedInUser(request);
       if (user instanceof Response) return user;
       const order = ownCheckout(user, params.checkoutId);
-      return order instanceof Response ? order : json(ok(checkoutProgressOf(order, Date.now())));
+      if (order instanceof Response) return order;
+      const progress = checkoutProgressOf(order, Date.now());
+      // 승인 전이면 만들 때 준 초안을 그대로 다시 준다 (백엔드 CheckoutDraftService.restore)
+      const draft = progress.status === 'DRAFT' ? mockDb.draftOf(order.checkoutId) : undefined;
+      return json(ok({ ...progress, draft: draft ?? null }));
     }),
 
     // ── 예약 취소 (백엔드 CheckoutCancellationService). 견적은 아무것도 바꾸지 않는다 ──
@@ -1149,6 +1159,63 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       const places = order && mockDb.findPlaces(order.searchId, order.versionNo)?.recommendation;
       const trip = order?.userId === user.userId ? tripDetailOf(order, Date.now(), places) : null;
       return trip ? json(ok(trip)) : json(failure('TRIP404_1', '여행을 찾을 수 없습니다.'), 404);
+    }),
+
+    http.get(api('/trips/:tripId/calendar'), async ({ request, params }) => {
+      await delay();
+      const found = ownTrip(request, params.tripId);
+      if (found instanceof Response) return found;
+      const { order, trip } = found;
+      if (trip.status !== 'CONFIRMED' || !order.trip) {
+        return json(failure('TRIP409_1', '예약이 확정된 여행만 캘린더에 담을 수 있습니다.'), 409);
+      }
+      return new HttpResponse(calendarOf({ summary: trip, ...order.trip }, Date.now()), {
+        headers: {
+          'Content-Type': 'text/calendar;charset=UTF-8',
+          'Content-Disposition': `attachment; filename="${calendarNameOf(trip.orderNo)}"`,
+        },
+      });
+    }),
+
+    // ── 일정 공유 링크 (백엔드 TripShareService). 여행마다 하나이고, 끊으면 token 이 바뀐다 ──
+    http.get(api('/trips/:tripId/share'), async ({ request, params }) => {
+      await delay();
+      const found = ownTrip(request, params.tripId);
+      if (found instanceof Response) return found;
+      return json(ok({ link: shareLinkOf(found.order, Date.now()) }));
+    }),
+
+    http.post(api('/trips/:tripId/share'), async ({ request, params }) => {
+      await delay();
+      const found = ownTrip(request, params.tripId);
+      if (found instanceof Response) return found;
+      const { checkoutId, shareToken = randomBase64Url(32) } = found.order;
+      if (!shareUntil(found.order, Date.now())) {
+        const message = '예약이 확정됐고 끝난 지 7일이 지나지 않은 여행만 공유할 수 있습니다.';
+        return json(failure('TRIP409_2', message), 409);
+      }
+      return json(ok(shareLinkOf(mockDb.updateCheckout(checkoutId, { shareToken })!, Date.now())));
+    }),
+
+    http.delete(api('/trips/:tripId/share'), async ({ request, params }) => {
+      await delay();
+      const found = ownTrip(request, params.tripId);
+      if (found instanceof Response) return found;
+      mockDb.updateCheckout(found.order.checkoutId, { shareToken: undefined });
+      return json(ok(null));
+    }),
+
+    // 로그인하지 않아도 된다. 다만 틀린 토큰을 붙여 오면 백엔드처럼 401 이다
+    http.get(api('/shared-trips/:token'), async ({ request, params }) => {
+      await delay();
+      if (request.headers.has('Authorization')) {
+        const user = signedInUser(request);
+        if (user instanceof Response) return user;
+      }
+      const trip = sharedTripOf(mockDb.findSharedCheckout(String(params.token)), Date.now());
+      return trip
+        ? json(ok(trip))
+        : json(failure('TRIP404_2', '공유가 끝났거나 없는 일정입니다.'), 404);
     }),
 
     // ── 결제 내역 (백엔드 PaymentHistoryService) ──

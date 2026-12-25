@@ -56,6 +56,23 @@ const RUNNING: CheckoutProgress = {
   totalAmount: 812_000,
   currency: 'KRW',
   failureCode: null,
+  // A 가 항공이라고 정해져 있지 않다
+  items: [
+    {
+      merchantId: 'B',
+      category: 'FLIGHT',
+      title: '대한항공 KE723',
+      amount: 500_000,
+      searchedAmount: 500_000,
+    },
+    {
+      merchantId: 'A',
+      category: 'STAY',
+      title: '도쿄 호텔 2박',
+      amount: 312_000,
+      searchedAmount: 312_000,
+    },
+  ],
   steps: [
     step('HOLD', 'A', 'SUCCEEDED'),
     step('HOLD', 'B', 'SUCCEEDED'),
@@ -69,6 +86,7 @@ const RUNNING: CheckoutProgress = {
   approvedAt: '2026-12-22T00:01:00Z',
   finishedAt: null,
   cancellation: null,
+  draft: null,
 };
 const answer = (progress: CheckoutProgress) => HttpResponse.json(ok(progress));
 
@@ -79,15 +97,16 @@ const noSample = () => {
 };
 
 describe('결제 진행', () => {
-  it('판매자별 확보 · 결제 · 확정과 내 카드 결제를 나눠 보여 준다. 초안이 없으면(새로고침) 판매자 번호로 적는다', async () => {
+  it('판매자별 확보 · 결제 · 확정과 내 카드 결제를 나눠 보여 준다. 상품 이름은 판매자 번호로 맞춘다', async () => {
     signInMock();
     server.use(http.get('*/checkouts/1', () => answer(RUNNING)));
     openPay(PAYING);
 
-    const row = await screen.findByRole('row', { name: /^판매자 A/ });
+    const row = await screen.findByRole('row', { name: /^도쿄 호텔 2박/ });
     expect(row).toHaveTextContent('확보 완료');
     expect(row).toHaveTextContent('대기');
-    expect(screen.getByRole('row', { name: /^판매자 B/ })).toBeInTheDocument();
+    expect(row).toHaveTextContent(formatKrw(312_000));
+    expect(screen.getByRole('row', { name: /^대한항공 KE723/ })).toBeInTheDocument();
     expect(screen.getAllByRole('row')).toHaveLength(3); // 제목 줄 + 판매자 둘
     expect(screen.getByText('내 카드 결제').parentElement).toHaveTextContent('결제 중');
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '2');
@@ -96,24 +115,25 @@ describe('결제 진행', () => {
     noSample();
   });
 
-  it('이 탭에서 만든 초안이 있으면 판매자 번호로 맞춰 상품 이름을 보여 준다', async () => {
+  it('주문 항목을 읽지 못해도 진행 상황은 판매자 번호로 보여 준다', async () => {
+    signInMock();
+    const items = [{ merchantId: 'A', category: '모르는 것' }];
+    server.use(http.get('*/checkouts/1', () => HttpResponse.json(ok({ ...RUNNING, items }))));
+    openPay(PAYING);
+    expect(await screen.findByRole('row', { name: /^판매자 A/ })).toHaveTextContent('확보 완료');
+    expect(screen.queryByRole('columnheader', { name: '금액' })).toBeNull();
+  });
+
+  it('이 탭에서 확인한 초안이 있으면 결제수단도 보여 준다', async () => {
     signInMock();
     server.use(http.get('*/checkouts/1', () => answer(RUNNING)));
     const client = newQueryClient();
     client.setQueryData(queryKeys.checkoutDraft(1), {
       checkoutId: 1,
-      currency: 'KRW',
-      // A 가 항공이라고 정해져 있지 않다
-      items: [
-        { merchantId: 'B', category: 'FLIGHT', title: '대한항공 KE723', amount: 500_000 },
-        { merchantId: 'A', category: 'STAY', title: '도쿄 호텔 2박', amount: 312_000 },
-      ],
       card: { cardCompany: '목업카드', cardLast4: '4821' },
     });
     openPay(PAYING, client);
-    const row = await screen.findByRole('row', { name: /^도쿄 호텔 2박/ });
-    expect(row).toHaveTextContent(formatKrw(312_000));
-    expect(screen.getByText('목업카드 ···· 4821')).toBeInTheDocument();
+    expect(await screen.findByText('목업카드 ···· 4821')).toBeInTheDocument();
   });
 
   it('조회가 실패해도 결제 실패로 보이지 않게 알리고 계속 읽는다', async () => {
@@ -129,7 +149,7 @@ describe('결제 진행', () => {
     expect(await screen.findByText(/다시 확인하고 있습니다/)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(
-      await screen.findByRole('row', { name: /^판매자 A/ }, { timeout: 5000 }),
+      await screen.findByRole('row', { name: /^도쿄 호텔 2박/ }, { timeout: 5000 }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/다시 확인하고 있습니다/)).toBeNull();
   }, 10_000);
@@ -144,11 +164,11 @@ describe('결제 진행', () => {
       }),
     );
     openPay(PAYING);
-    await screen.findByRole('row', { name: /^판매자 A/ });
+    await screen.findByRole('row', { name: /^도쿄 호텔 2박/ });
     expect(
       await screen.findByText(/다시 확인하고 있습니다/, {}, { timeout: 4000 }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('row', { name: /^판매자 A/ })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /^도쿄 호텔 2박/ })).toBeInTheDocument();
   });
 
   it('완료면 결제 완료로 간다', async () => {
@@ -357,7 +377,7 @@ describe('결제 완료', () => {
     signInMock();
     server.use(http.get('*/checkouts/1', () => answer(RUNNING)));
     const { router } = openPay(COMPLETE);
-    await screen.findByRole('row', { name: /^판매자 A/ });
+    await screen.findByRole('row', { name: /^도쿄 호텔 2박/ });
     expect(router.state.location.pathname).toBe(routes.paying);
   });
 

@@ -113,6 +113,61 @@ describe('알림', () => {
     expect(seen[6]!.text).toContain('본인이 요청하지 않았다면');
   });
 
+  describe('출발 전 안내', () => {
+    /** 한국 시각 at 에 화면을 열었을 때 알림 한 줄 */
+    async function seenAt(at: string, type: Item['type'], createdAt: string) {
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(at));
+      onTestFinished(() => clock.mockRestore());
+      signInMock();
+      serve([item(1, { type, createdAt })]);
+      open();
+      const row = (await list()).getByRole('listitem');
+      expect(within(row).getByRole('link')).toHaveAttribute('href', '/trips/7');
+      expect(row).toHaveTextContent('도쿄 3박 4일');
+      expect(row).not.toHaveTextContent(/메일|\d+일 (전|남)/);
+      return row;
+    }
+
+    it.each([
+      ['받은 날에는 내일이라고 한다', '2026-12-23T23:59:00+09:00', '여행이 내일 시작됩니다'],
+      ['다음 날부터는 내일이라고 하지 않는다', '2026-12-24T00:00:00+09:00', '출발 하루 전 안내'],
+    ])('하루 전 안내: %s (한국 날짜)', async (_name, at, title) => {
+      const row = await seenAt(at, 'DEPARTURE_TOMORROW', '2026-12-23T00:00:00Z');
+      expect(row).toHaveTextContent(title);
+      expect(/내일/.test(row.textContent ?? '')).toBe(title.includes('내일'));
+    });
+
+    it('화면을 열어 둔 채 날이 바뀌면 내일이라고 하지 않는다. 알림을 다시 묻지는 않는다', async () => {
+      vi.useFakeTimers({
+        toFake: ['Date', 'setInterval', 'clearInterval'],
+        now: Date.parse('2026-12-23T23:59:30+09:00'),
+      });
+      onTestFinished(() => void vi.useRealTimers());
+      signInMock();
+      serve([item(1, { type: 'DEPARTURE_TOMORROW', createdAt: '2026-12-23T00:00:00Z' })]);
+      let asked = 0;
+      server.events.on('request:start', () => (asked += 1));
+      onTestFinished(() => server.events.removeAllListeners());
+      open();
+      const row = (await list()).getByRole('listitem');
+      expect(row).toHaveTextContent('여행이 내일 시작됩니다');
+      const before = asked;
+      act(() => void vi.advanceTimersByTime(60_000));
+      expect(row).toHaveTextContent('출발 하루 전 안내');
+      expect(row).not.toHaveTextContent('내일');
+      expect(asked).toBe(before);
+    });
+
+    it.each([
+      ['2026-12-27T23:00:00+09:00', '여행이 일주일 안으로 다가왔습니다'],
+      // 서버는 늦어도 닷새 전에 알리므로, 닷새가 지났으면 이미 떠났을 수 있다
+      ['2026-12-28T00:00:00+09:00', '출발 전 안내'],
+    ])('일주일 전 안내: 23일에 받은 것을 %s 에 보면 "%s"', async (at, title) => {
+      const row = await seenAt(at, 'DEPARTURE_SOON', '2026-12-23T00:00:00Z');
+      expect(row).toHaveTextContent(title);
+    });
+  });
+
   it('목록을 보여 준 뒤 가장 최근 알림까지 읽은 것으로 하고, 보고 있는 동안은 새 알림 표시를 남긴다', async () => {
     signInMock();
     const state = serve([item(12, { read: false }), item(11, { read: false }), item(10)]);

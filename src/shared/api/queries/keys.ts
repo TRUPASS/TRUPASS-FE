@@ -36,7 +36,7 @@ export const queryKeys = {
   mandateCertificate: (mandateId: number) => ['mandate-certificates', mandateId] as const,
   // 주문 한 건의 진행 상태
   checkout: (checkoutId: number) => ['checkouts', checkoutId] as const,
-  // 방금 만든 주문 초안(항목 이름 · 금액 · 카드). 다시 조회할 수 없는 값이라 진행 상태와 따로 둔다
+  // 결제 확인에서 쓰는 주문 초안(금액 · 카드 · 여행자). 버리면 지우고, 승인한 뒤에도 카드를 읽도록 진행 상태와 따로 둔다
   checkoutDraft: (checkoutId: number) => ['checkout-drafts', checkoutId] as const,
   // 예약 취소 환불 견적. 창을 열 때마다 새로 받는다. 사람마다 따로 둔다
   cancellationQuote: (owner: number, checkoutId: number) =>
@@ -49,6 +49,10 @@ export const queryKeys = {
   // 취소하기 전에 받은 확정서와 확정 메일을 취소한 여행의 것으로 보여 주지 않게 한다
   tripDocuments: (tripId: number, cancelled: boolean) =>
     ['trips', 'documents', tripId, cancelled ? 'cancelled' : 'booked'] as const,
+  // 여행 일정 공유 링크. 사람마다 따로 둔다. 내 여행을 낡은 것으로 표시하면 함께 다시 읽는다 (확정이 아니게 되면 링크도 닫힌다)
+  tripShare: (owner: number, tripId: number) => ['trips', 'share', owner, tripId] as const,
+  // 공유받은 일정. 링크를 아는 사람의 화면이라 로그인한 사람과 상관없다
+  sharedTrip: (token: string) => ['shared-trips', token] as const,
   // 결제 내역. 사람마다 따로 둔다. 한꺼번에 낡은 것으로 표시할 때는 payments 를 쓴다
   payments: ['payments'] as const,
   paymentList: (owner: number) => ['payments', owner] as const,

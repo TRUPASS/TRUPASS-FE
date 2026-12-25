@@ -93,6 +93,9 @@ function saveCheckouts(list: MockCheckout[]) {
 
 const allCheckouts = () => (checkouts ??= loadCheckouts());
 
+// 승인 전 초안. 여행자 정보가 있어 여행자와 같이 메모리에만 둔다 (브라우저를 새로고침하면 없는 초안이 된다)
+const drafts = new Map<number, Schemas['CheckoutDraft']>();
+
 // 알림도 주문과 함께 sessionStorage 에 둔다. 새로고침해도 읽은 것이 다시 새 알림이 되지 않게 한다
 const NOTIFICATIONS_KEY = 'tp.mock.notifications';
 let notifications: MockNotification[] | null = null;
@@ -550,6 +553,9 @@ export const mockDb = {
   findCheckout(checkoutId: number): MockCheckout | undefined {
     return allCheckouts().find((o) => o.checkoutId === checkoutId);
   },
+  findSharedCheckout(shareToken: string): MockCheckout | undefined {
+    return allCheckouts().find((o) => o.shareToken === shareToken);
+  },
   checkoutsOf(userId: number): MockCheckout[] {
     return allCheckouts().filter((o) => o.userId === userId);
   },
@@ -561,6 +567,13 @@ export const mockDb = {
     Object.assign(found, change);
     saveCheckouts(list);
     return found;
+  },
+  /** 초안을 만들 때 준 응답을 기억한다. 그 뒤에 여행자를 고쳐도 초안은 그대로다 */
+  keepDraft(draft: Schemas['CheckoutDraft']) {
+    drafts.set(draft.checkoutId, structuredClone(draft));
+  },
+  draftOf(checkoutId: number): Schemas['CheckoutDraft'] | undefined {
+    return drafts.get(checkoutId);
   },
   /** 한 사람의 알림을 최근 순으로 */
   notificationsOf(userId: number): MockNotification[] {
@@ -818,6 +831,7 @@ export function resetMockDb() {
   users = null;
   searches = null;
   checkouts = null;
+  drafts.clear();
   notifications = null;
   places.clear();
   travelers = [];

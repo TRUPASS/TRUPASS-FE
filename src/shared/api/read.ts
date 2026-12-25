@@ -1,5 +1,5 @@
 // 응답을 검사해서 읽는 도구. 있어야 하는 칸이 약속한 값이 아니면 Malformed 를 던지고, readResult 가 ApiError 로 바꾼다.
-import { ApiError, unwrapResult } from './client';
+import { ApiError, unwrap, unwrapResult } from './client';
 
 export type Check<T> = (v: unknown) => v is T;
 
@@ -29,6 +29,21 @@ export const record = (v: unknown) => need(v, isRecord);
 /** 모든 줄을 읽는다. 하나라도 읽지 못하면 실패한다 (여행이나 금액을 조용히 빠뜨리지 않는다) */
 export const all = <T>(v: unknown, read: (item: unknown) => T): T[] =>
   need(v, (a): a is unknown[] => Array.isArray(a)).map(read);
+
+/**
+ * 성공하면 JSON 이 아니라 파일이 오는 응답을 읽는다. 성공 응답인데 그 파일이 아니면(빈 응답 · 로그인 화면 · 오류 본문)
+ * 열리지 않는 파일을 저장하지 않게 ApiError 로 본다.
+ */
+export function readFile(
+  res: { data?: Blob; error?: unknown; response: Response },
+  mime: string,
+): Blob {
+  const file: Blob | undefined = unwrap(res);
+  if (!file?.size || file.type.split(';')[0]?.trim().toLowerCase() !== mime) {
+    throw new ApiError(res.response.status, undefined);
+  }
+  return file;
+}
 
 /** 응답을 읽는다. 약속한 모양이 아니면 ApiError */
 export function readResult<T>(

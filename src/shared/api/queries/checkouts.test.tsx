@@ -18,11 +18,13 @@ const progress = (status: CheckoutStatus): CheckoutProgress => ({
   totalAmount: 812_000,
   currency: 'KRW',
   failureCode: null,
+  items: [],
   steps: [],
   createdAt: '2026-12-22T00:00:00Z',
   approvedAt: '2026-12-22T00:01:00Z',
   finishedAt: null,
   cancellation: null,
+  draft: null,
 });
 
 /** 받아 둔 내 여행과 결제 권한이 있는 앱 */

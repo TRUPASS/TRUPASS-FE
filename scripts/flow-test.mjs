@@ -25,12 +25,20 @@ const FLOW_ENV = {
 };
 const OUT_DIR = 'dist-flow';
 
-// 배포(vercel.json)가 모든 경로에 붙이는 응답 헤더. 미리보기 서버에도 똑같이 붙여 CSP 를 켠 채로 검사한다
-const DEPLOY_HEADERS = Object.fromEntries(
-  JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'))
-    .headers.filter((rule) => rule.source === '/(.*)')
-    .flatMap((rule) => rule.headers.map((h) => [h.key, h.value])),
-);
+// 배포(vercel.json)가 경로마다 붙이는 응답 헤더. 미리보기 서버에도 똑같이 붙여 CSP 를 켠 채로 검사한다
+const DEPLOY_HEADERS = JSON.parse(
+  readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'),
+).headers.map((rule) => ({ ...rule, path: new RegExp(`^${rule.source}$`) }));
+const deployHeaders = {
+  name: 'deploy-headers',
+  configurePreviewServer: ({ middlewares }) =>
+    void middlewares.use((req, res, next) => {
+      const { pathname } = new URL(req.url, 'http://localhost');
+      for (const { path, headers } of DEPLOY_HEADERS)
+        if (path.test(pathname)) for (const h of headers) res.setHeader(h.key, h.value);
+      next();
+    }),
+};
 
 // 빌드하고 미리보기 서버로 띄워 주소를 돌려준다
 async function startPreview(port = 4319) {
@@ -40,7 +48,8 @@ async function startPreview(port = 4319) {
     const preview = await vite.preview({
       logLevel: 'error',
       build: { outDir: OUT_DIR },
-      preview: { port, strictPort: true, host: '127.0.0.1', headers: DEPLOY_HEADERS },
+      preview: { port, strictPort: true, host: '127.0.0.1' },
+      plugins: [deployHeaders],
     });
     return { base: `http://127.0.0.1:${port}`, stop: () => preview.close() };
   } catch (error) {
@@ -1030,8 +1039,31 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       (await page.isEnabled('button:has-text("패스키로 승인하고 결제")')),
     pax,
   );
-  const drafts = backend.calls.slice(before).filter((c) => c === 'POST /checkouts (토큰)');
-  ok('결제 확인: 두 번 눌러도 주문 초안은 하나만 만든다', drafts.length === 1, drafts.join(', '));
+  const drafts = () =>
+    backend.calls.slice(before).filter((c) => c === 'POST /checkouts (토큰)').length;
+  ok('결제 확인: 두 번 눌러도 주문 초안은 하나만 만든다', drafts() === 1, `${drafts()}번`);
+  ok(
+    '결제 확인: 금액을 확인하면 주소에 주문 번호를 적는다',
+    at(page, `/pay/checkout${KEY}&checkoutId=1`),
+    page.url(),
+  );
+  await page.reload();
+  const resumed = await page
+    .waitForSelector('.pnl:has(#pay-amount-h):has-text("승인 마감까지")', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '결제 확인: 새로고침해도 새 주문을 만들지 않고 확인한 금액 · 여행자 · 동의로 이어진다',
+    ['318,000원', '276,400원', '594,400원', '목업카드 ···· 4821'].every((t) =>
+      resumed.includes(t),
+    ) &&
+      drafts() === 1 &&
+      (await page.textContent('.pnl:has(#pay-pax-h)')).includes('KIM MINSU') &&
+      (await page.locator('main label.chk input:not(:checked)').count()) === 0 &&
+      (await page.isEnabled('button:has-text("패스키로 승인하고 결제")')),
+    resumed,
+  );
+  await page.evaluate(fakePasskey, 0);
   await go(page, '**/pay/processing?**', () =>
     page.click('button:has-text("패스키로 승인하고 결제")'),
   );
@@ -1051,8 +1083,8 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     .then((el) => el.textContent())
     .catch(() => '');
   ok(
-    '결제 진행: 새로고침해도 이어서 본다 (상품 이름을 모르면 판매자 번호로 적는다)',
-    reopened.includes('판매자 A') && reopened.includes('판매자 B'),
+    '결제 진행: 새로고침해도 상품 이름과 함께 이어서 본다',
+    reopened.includes('제주항공 7C 1351') && reopened.includes('276,400원'),
     reopened,
   );
   await page.waitForURL('**/pay/complete?**', { timeout: 9000 }).catch(() => {});
@@ -1093,14 +1125,14 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     `${sending} / ${mailed}`,
   );
   /** 누르면 저장되는 파일의 이름과 앞 글자 */
-  const saveBy = async (selector) => {
+  const saveBy = async (selector, letters = 5) => {
     const [file] = await Promise.all([
       page.waitForEvent('download', { timeout: 6000 }).catch(() => null),
       page.click(selector, { timeout: 4000 }),
     ]);
     const path = await file?.path().catch(() => null);
     return file && path
-      ? `${file.suggestedFilename()} ${readFileSync(path, 'latin1').slice(0, 5)}`
+      ? `${file.suggestedFilename()} ${readFileSync(path, 'latin1').slice(0, letters)}`
       : '';
   };
   const orderNo = /TP-\d{8}-0001/.exec(paid)?.[0];
@@ -1132,6 +1164,103 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       stay === `trupass-${orderNo}-stay.pdf %PDF-`,
     `${receipt} / ${stay}`,
   );
+  const ics = await saveBy('main button:has-text("캘린더에 담기")', 15);
+  const kept = await page
+    .waitForSelector('main [role="status"]:has-text("캘린더 파일을 받았습니다")', { timeout: 4000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  ok(
+    '여행 상세: 캘린더 파일을 받고, 담았다고는 하지 않는다',
+    ics === `trupass-${orderNo}.ics BEGIN:VCALENDAR` && kept.includes('열면 캘린더에 담을 수 있'),
+    `${ics} / ${kept}`,
+  );
+  // 일정 공유: 창을 여는 것으로는 만들지 않는다. 받은 사람은 다른 브라우저에서 로그인 없이 본다
+  await page.click('main button:has-text("일정 공유")');
+  const make = 'dialog[open] button:has-text("링크 만들기")';
+  await page.waitForSelector(make, { timeout: 4000 });
+  const sharePosts = () => backend.calls.filter((c) => c === 'POST /trips/1/share (토큰)').length;
+  const opened = sharePosts();
+  await page.click(make);
+  const link = await page
+    .waitForSelector('dialog[open] input[aria-label="공유 주소"]', { timeout: 4000 })
+    .then((el) => el.inputValue())
+    .catch(() => '');
+  const token = link.split('/shared/')[1] ?? '';
+  ok(
+    '일정 공유: 창을 여는 것으로는 만들지 않고, 누르면 주소를 준다',
+    opened === 0 && sharePosts() === 1 && link === url(`/shared/${token}`) && token.length === 43,
+    `${opened} → ${sharePosts()}번 ${link.length}자`,
+  );
+  const guest = await open({ viewport: { width: 360, height: 780 } });
+  const leaks = []; // 공유 주소가 실린 요청. 그 화면과 일정을 묻는 API 말고는 없어야 한다
+  guest.ctx.on('request', (r) => {
+    const sent = [r.url(), r.headers().referer, r.postData()].join(' ');
+    if (sent.includes(token)) leaks.push(r.url().replace(token, '…'));
+  });
+  const sharedHead = (await guest.page.goto(link)).headers();
+  const sharedText = await guest.page
+    .waitForSelector('main:has(.tl-d)', { timeout: 6000 })
+    .then((el) => el.textContent())
+    .catch(() => '');
+  const sharedMeta = await guest.page.evaluate(() =>
+    ['robots', 'referrer'].map((n) =>
+      [...document.querySelectorAll(`meta[name="${n}"]`)].map((m) => m.content).join(),
+    ),
+  );
+  const sharedSpills = await spills(guest.page);
+  ok(
+    '공유받은 일정: 로그인 없이 항공편 · 숙소 · 날짜를 보고, 테스트 예약이라고 알린다. 예약번호와 금액은 없다',
+    ['오사카 2박 3일', '19:05 → 20:30', '테스트 예약입니다', '공항 현지 시각'].every((t) =>
+      sharedText.includes(t),
+    ) &&
+      !/원|예약번호|PDF|예약 취소/.test(sharedText) &&
+      !sharedText.includes(orderNo) &&
+      sharedSpills.length === 0,
+    `${sharedText} ${JSON.stringify(sharedSpills)}`,
+  );
+  const viewed = backend.calls.filter((c) => c.startsWith('GET /shared-trips/'));
+  // 배포 머리글(vercel.json)은 직접 띄운 미리보기 서버에만 붙인다. --base 로 준 서버에 머리글이 없으면
+  // 메타가 붙기 전에 부른 그 서버의 파일에는 주소가 실린다. 다른 곳으로 나가는 것만 본다
+  const deployed = !arg('base');
+  const allowed = leaks.filter((u) => /\/shared(-trips)?\/…$/.test(u));
+  const leaked = leaks.filter(
+    (u) => !allowed.includes(u) && (deployed || !u.startsWith(`${server.base}/`)),
+  );
+  ok(
+    '공유받은 일정: 토큰 없이 묻고, 주소를 다른 곳에 보내지 않으며 검색에 걸리지 않게 한다',
+    // 개발 서버는 StrictMode 가 화면을 한 번 더 붙여 두 번 묻는다
+    (deployed ? viewed.length === 1 : viewed.length > 0) &&
+      !viewed.some((c) => c.includes('(토큰)')) &&
+      allowed.length === 1 + viewed.length &&
+      leaked.length === 0 &&
+      sharedMeta[0].includes('noindex') &&
+      sharedMeta[1] === 'no-referrer' &&
+      (!deployed ||
+        (sharedHead['referrer-policy'] === 'no-referrer' &&
+          sharedHead['x-robots-tag'] === 'noindex' &&
+          sharedHead['content-security-policy'] !== undefined)),
+    JSON.stringify({ viewed: viewed.length, leaks, sharedMeta, sharedHead }),
+  );
+  await page.click('dialog[open] button:has-text("공유 끊기")');
+  await page.click('dialog[open] button:has-text("끊고 링크 닫기")');
+  await page
+    .waitForSelector('dialog[open] [role="status"]:has-text("공유를 끊었습니다")', {
+      timeout: 4000,
+    })
+    .catch(() => {});
+  await guest.page.reload();
+  const closedText = await guest.page
+    .waitForSelector('main [role="alert"]', { timeout: 6000 })
+    .then(() => guest.page.textContent('main'))
+    .catch(() => '');
+  ok(
+    '일정 공유: 끊으면 이미 보낸 링크가 바로 닫힌다',
+    closedText === '공유받은 일정공유가 끝났거나 없는 일정입니다.',
+    closedText,
+  );
+  await guest.ctx.close();
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 4000 }).catch(() => {});
   await page.dblclick(`#docs ${resend}`, { timeout: 4000 }).catch(() => {});
   const again = await page
     .waitForSelector('#docs:has-text("보내는 중입니다")', { timeout: 4000 })
@@ -1179,6 +1308,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
     tr.places === '/places?searchId=1&versionNo=2',
     tr.places,
   );
+  backend.remindTomorrow(1);
   // 예약 취소: 견적을 본 뒤 패스키로 확인하고 취소한다. 결과는 그 여행의 화면이 스스로 다시 읽어 보여 준다
   await page.evaluate(fakePasskey, 0);
   await page.click('section:has(h2:has-text("예약 취소")) button');
@@ -1210,6 +1340,8 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
       watched &&
       cancelling.includes('이 화면을 닫아도 취소는 계속됩니다') &&
       cancelling.includes('지금은 문서를 받을 수 없습니다') &&
+      !cancelling.includes('캘린더에 담기') &&
+      !cancelling.includes('일정 공유') &&
       !cancelling.includes('예약 확정') &&
       !cancelling.includes('예약을 취소했습니다'),
     `${cancels.length}번 ${watched} ${page.url()} ${cancelling}`,
@@ -1265,7 +1397,7 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   // 알림: 종에 읽지 않은 수가 있고, 목록을 보면 읽은 것이 된다
   const BELL = '.hdr a[href="/notifications"]';
   const rung = await page
-    .waitForSelector(`${BELL}[aria-label="알림, 읽지 않은 알림 2건"]`, { timeout: 4000 })
+    .waitForSelector(`${BELL}[aria-label="알림, 읽지 않은 알림 3건"]`, { timeout: 4000 })
     .then(() => page.textContent('.bell-n'))
     .catch(() => '');
   await go(
@@ -1282,14 +1414,20 @@ const total = (page) => page.evaluate(() => document.querySelector('.sum .t-h1.n
   const reads = backend.calls.filter((c) => c === 'POST /notifications/read (토큰)');
   ok(
     '알림: 종에 읽지 않은 수를 보여 주고, 목록을 보여 준 뒤 한 번만 읽음으로 바꾼다',
-    rung === '2' &&
-      notices.length === 2 &&
+    rung === '3' &&
+      notices.length === 3 &&
       notices[0].includes('예약을 취소했습니다') &&
-      notices[1].includes('예약이 확정됐습니다') &&
+      notices[2].includes('예약이 확정됐습니다') &&
       notices.every((t) => t.includes('새 알림')) &&
       quiet &&
       reads.length === 1,
     `${rung} ${quiet} ${reads.length}번 ${notices.join(' | ')}`,
+  );
+  ok(
+    '알림: 출발 하루 전 안내는 받은 날에만 내일이라고 하고, 메일을 보냈다고 하지 않는다',
+    /여행이 내일 시작됩니다(새 알림)?오사카 2박 3일/.test(notices[1] ?? '') &&
+      !notices[1].includes('메일'),
+    notices[1],
   );
   await go(
     page,

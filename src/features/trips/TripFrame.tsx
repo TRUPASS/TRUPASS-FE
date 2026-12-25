@@ -2,11 +2,11 @@ import type { ReactNode } from 'react';
 
 interface TripFrameProps {
   title: string;
-  /** 예약 상태 (Status) */
-  badge: ReactNode;
-  /** "출발까지 38일" */
+  /** 예약 상태 (Status). 공유받은 일정에는 없다 */
+  badge?: ReactNode;
+  /** "출발까지 38일", 공유받은 일정은 "3박" */
   when: string;
-  /** 요약: 기간 · 인원 · 주문번호 */
+  /** 요약: 기간 · 인원 · 주문번호 등 */
   facts: readonly (readonly [name: string, value: string])[];
   children: ReactNode;
 }

@@ -38,6 +38,8 @@ export interface Traveler {
   nationality: string;
   /** 여권 정보. 등록하지 않았으면 null */
   passport: Passport | null;
+  /** 기본 정보나 여권 정보를 마지막으로 고친 시각. 읽지 못했으면 null */
+  updatedAt: string | null;
 }
 
 export interface TravelerList {
@@ -80,6 +82,7 @@ export function parseTraveler(v: unknown): Traveler | null {
     gender,
     nationality,
     passport,
+    updatedAt: isText(v.updatedAt) && !Number.isNaN(Date.parse(v.updatedAt)) ? v.updatedAt : null,
   };
 }
 

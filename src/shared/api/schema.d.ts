@@ -542,7 +542,7 @@ export interface paths {
         };
         /**
          * 주문 진행 상태
-         * @description 결제 진행 화면이 승인 뒤 1~2초 간격으로 다시 읽는다. IN_PROGRESS · COMPENSATING · CANCELLING 이면 진행 중, COMPLETED 면 예약 완료, COMPENSATED 면 실패해 모두 되돌렸고(failureCode 에 원인), NEEDS_MANUAL_REVIEW 면 자동으로 마무리하지 못해 운영자가 확인한다. COMPLETED 뒤에도 결제가 결제사에서 취소되면 NEEDS_MANUAL_REVIEW(failureCode CHECKOUT409_6)로 바뀔 수 있다. 예약을 취소하면 CANCELLING 을 거쳐 CANCELLED 가 된다. 판매자가 거절하면 COMPLETED 로 돌아오고 cancellation.errorCode 에 까닭이 있다. 취소를 끝내지 못하면 NEEDS_MANUAL_REVIEW(failureCode CHECKOUT500_3)다. 상품 이름과 판매자 이름은 오지 않는다(초안의 items 에만 있다).
+         * @description 결제 진행 화면이 승인 뒤 1~2초 간격으로 다시 읽는다. IN_PROGRESS · COMPENSATING · CANCELLING 이면 진행 중, COMPLETED 면 예약 완료, COMPENSATED 면 실패해 모두 되돌렸고(failureCode 에 원인), NEEDS_MANUAL_REVIEW 면 자동으로 마무리하지 못해 운영자가 확인한다. COMPLETED 뒤에도 결제가 결제사에서 취소되면 NEEDS_MANUAL_REVIEW(failureCode CHECKOUT409_6)로 바뀔 수 있다. 예약을 취소하면 CANCELLING 을 거쳐 CANCELLED 가 된다. 판매자가 거절하면 COMPLETED 로 돌아오고 cancellation.errorCode 에 까닭이 있다. 취소를 끝내지 못하면 NEEDS_MANUAL_REVIEW(failureCode CHECKOUT500_3)다. 상품 이름은 items 에 있고 steps 와 merchantId 로 맞춘다. 판매자 이름은 오지 않는다. 승인 전(DRAFT)이면 draft 에 POST /checkouts 의 응답과 같은 초안을 준다. 판매자 · 결제 권한을 다시 보지 않아 견적이 만료됐거나 결제 권한이 바뀐 초안도 그대로 준다(승인할 때 거절한다). 승인하지 않은 초안은 승인 기한이 지나고 하루 뒤에 지워져 CHECKOUT404_1 이 된다.
          */
         get: operations["getCheckout"];
         put?: never;
@@ -691,6 +691,74 @@ export interface paths {
          * @description upTo 와 그 전 알림을 모두 읽은 것으로 하고 남은 수를 준다. 목록을 보는 동안 새로 온 알림은 읽음이 되지 않는다.
          */
         post: operations["readNotifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{tripId}/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 여행 일정 캘린더 파일(.ics)
+         * @description 가는 편 · 오는 편(시각이 있는 일정)과 숙소(종일 일정)를 담은 iCalendar 파일이다. 성공하면 ApiResponse 로 감싸지 않은 text/calendar 이고, 실패하면 다른 API 처럼 JSON 이다. Authorization 헤더가 필요해 링크로 바로 열 수 없다(받아서 blob 으로 저장한다). 파일 이름은 trupass-{orderNo}.ics 를 쓴다(Content-Disposition 은 CORS 로 읽을 수 없다). 예약번호와 여행자 이름은 넣지 않는다.
+         */
+        get: operations["downloadTripCalendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{tripId}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 일정 공유 링크 보기
+         * @description 지금 열려 있는 링크. 만들지 않았거나 닫혔으면 link 가 null 이다.
+         */
+        get: operations["findTripShare"];
+        put?: never;
+        /**
+         * 일정 공유 링크 만들기
+         * @description 링크를 아는 사람은 로그인하지 않고 일정을 본다. 화면 주소는 FE 가 token 으로 만든다(/shared/{token}). 여행마다 링크는 하나라, 이미 있으면 같은 token 을 돌려준다. openUntil(한국 날짜, 여행이 끝나고 7일 뒤)까지 열린다. 공유하기 전에 무엇이 보이는지(항공편 · 숙소 · 날짜) 알려 준다.
+         */
+        post: operations["createTripShare"];
+        /**
+         * 일정 공유 끊기
+         * @description 이미 보낸 링크가 바로 닫힌다. 다시 만들면 token 이 바뀐다. 링크가 없어도 성공이다.
+         */
+        delete: operations["revokeTripShare"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shared-trips/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 공유받은 일정 보기 (로그인 없이)
+         * @description Authorization 헤더 없이 부른다(만료된 토큰을 붙이면 열린 경로여도 401 이다). 항공편 · 숙소 · 날짜만 있고 여행자 이름 · 인원 · 예약번호 · 금액은 없다. 링크가 없거나, 주인이 끊었거나, 여행을 취소했거나, 기간이 지났으면 모두 TRIP404_2 라 까닭을 구분할 수 없다.
+         */
+        get: operations["openSharedTrip"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1824,7 +1892,7 @@ export interface components {
             status: components["schemas"]["CheckoutStepStatus"];
             errorCode?: string | null;
         };
-        /** @description 주문 진행 상태. 단계별 시각과 상품 · 판매자 이름은 오지 않는다 */
+        /** @description 주문 진행 상태. 단계별 시각과 판매자 이름은 오지 않는다 */
         CheckoutProgress: {
             /** Format: int64 */
             checkoutId: number;
@@ -1835,6 +1903,8 @@ export interface components {
             currency: string;
             /** @description 실패한 단계의 에러 코드 (예 PAYMENT422_1 카드 거절, MERCHANT409_1 품절) */
             failureCode?: string | null;
+            /** @description 주문 항목(판매자마다 하나). steps 와 merchantId 로 맞춘다. 상태와 상관없이 늘 준다 */
+            items: components["schemas"]["CheckoutDraftItem"][];
             steps: components["schemas"]["CheckoutProgressStep"][];
             /** Format: date-time */
             createdAt: string;
@@ -1844,6 +1914,8 @@ export interface components {
             finishedAt?: string | null;
             /** @description 마지막 예약 취소 요청. 취소를 요청한 적이 없으면 null */
             cancellation?: components["schemas"]["CheckoutCancellation"] | null;
+            /** @description 승인 전 초안. status 가 DRAFT 일 때만 있고 POST /checkouts 의 응답과 같다. 승인한 뒤에는 null */
+            draft?: components["schemas"]["CheckoutDraft"] | null;
         };
         /** @description 예약 취소 요청의 진행과 결과 */
         CheckoutCancellation: {
@@ -1996,10 +2068,10 @@ export interface components {
             result?: components["schemas"]["PaymentPage"];
         };
         /**
-         * @description 알림 종류. BOOKING_CONFIRMED 예약 확정 · BOOKING_FAILED 예약하지 못함(결제했으면 모두 돌려줬다) · BOOKING_UNDER_REVIEW 운영자가 확인 중 · BOOKING_CANCELLED 취소와 환불이 끝남 · CANCELLATION_REJECTED 판매자가 취소를 거절해 예약이 그대로 · PASSKEY_RESET_REQUESTED 패스키 초기화를 요청함 · PASSKEY_RESET_COMPLETED 패스키를 초기화함
+         * @description 알림 종류. BOOKING_CONFIRMED 예약 확정 · BOOKING_FAILED 예약하지 못함(결제했으면 모두 돌려줬다) · BOOKING_UNDER_REVIEW 운영자가 확인 중 · BOOKING_CANCELLED 취소와 환불이 끝남 · CANCELLATION_REJECTED 판매자가 취소를 거절해 예약이 그대로 · DEPARTURE_SOON 여행이 일주일 안으로 다가옴 · DEPARTURE_TOMORROW 내일 떠남 · PASSKEY_RESET_REQUESTED 패스키 초기화를 요청함 · PASSKEY_RESET_COMPLETED 패스키를 초기화함
          * @enum {string}
          */
-        NotificationType: "BOOKING_CONFIRMED" | "BOOKING_FAILED" | "BOOKING_UNDER_REVIEW" | "BOOKING_CANCELLED" | "CANCELLATION_REJECTED" | "PASSKEY_RESET_REQUESTED" | "PASSKEY_RESET_COMPLETED";
+        NotificationType: "BOOKING_CONFIRMED" | "BOOKING_FAILED" | "BOOKING_UNDER_REVIEW" | "BOOKING_CANCELLED" | "CANCELLATION_REJECTED" | "DEPARTURE_SOON" | "DEPARTURE_TOMORROW" | "PASSKEY_RESET_REQUESTED" | "PASSKEY_RESET_COMPLETED";
         /** @description 알림 목록 */
         NotificationPage: {
             /** @description 최근 순 */
@@ -2261,6 +2333,73 @@ export interface components {
              * @description 판매자 취소 수수료
              */
             feeAmount: number;
+        };
+        /** @description 일정 공유 링크 */
+        TripShareLink: {
+            /** @description 링크를 아는 사람은 누구나 일정을 본다. 저장소 · 로그 · 분석에 남기지 않는다 */
+            token: string;
+            /**
+             * Format: date
+             * @description 이 날(한국 날짜)까지 열린다
+             */
+            openUntil: string;
+        };
+        TripShareStatus: {
+            /** @description 지금 열려 있는 링크. 만들지 않았거나 닫혔으면 null */
+            link?: components["schemas"]["TripShareLink"] | null;
+        };
+        /** @description 공유받은 일정. 여행자 이름 · 인원 · 예약번호 · 금액은 없다 */
+        SharedTrip: {
+            /** @description 실제 예약이 아니다. 탑승 · 투숙에 쓸 수 없다고 알린다 */
+            testBooking: boolean;
+            /** @example 도쿄 3박 4일 */
+            title: string;
+            destinationName?: string | null;
+            /** Format: date */
+            startDate: string;
+            /** Format: date */
+            endDate: string;
+            /** Format: int32 */
+            nights: number;
+            flight: components["schemas"]["SharedFlight"];
+            stay: components["schemas"]["SharedStay"];
+            schedule: components["schemas"]["TripDay"][];
+        };
+        SharedFlight: {
+            airlineName: string;
+            outbound: components["schemas"]["TripFlightLeg"];
+            /** @description 편도면 null */
+            inbound?: components["schemas"]["TripFlightLeg"] | null;
+        };
+        SharedStay: {
+            hotelName: string;
+            address?: string | null;
+            /** Format: double */
+            latitude?: number | null;
+            /** Format: double */
+            longitude?: number | null;
+            /** Format: date */
+            checkIn: string;
+            /** Format: date */
+            checkOut: string;
+        };
+        ApiResponseTripShareLink: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["TripShareLink"];
+        };
+        ApiResponseTripShareStatus: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["TripShareStatus"];
+        };
+        ApiResponseSharedTrip: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["SharedTrip"];
         };
         ApiResponseMyTrips: {
             isSuccess?: boolean;
@@ -4602,6 +4741,161 @@ export interface operations {
                 };
             };
             /** @description COMMON400_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadTripCalendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 캘린더 파일 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/calendar": string;
+                };
+            };
+            /** @description TRIP404_1 · TRIP409_1(취소했거나 취소하는 중이거나 확인 중인 여행) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    findTripShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 열려 있는 링크 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTripShareStatus"];
+                };
+            };
+            /** @description TRIP404_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    createTripShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 공유 링크 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseTripShareLink"];
+                };
+            };
+            /** @description TRIP404_1 · TRIP409_2(확정된 여행이 아니거나 끝난 지 7일이 지났다) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    revokeTripShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 끊었다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+            /** @description TRIP404_1 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    openSharedTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 공유받은 일정 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseSharedTrip"];
+                };
+            };
+            /** @description TRIP404_2 */
             default: {
                 headers: {
                     [name: string]: unknown;

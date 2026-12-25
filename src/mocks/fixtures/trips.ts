@@ -90,7 +90,7 @@ export function tripOf(
 
 const DAY_MS = 86_400_000;
 const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / DAY_MS;
-const plusDays = (date: string, days: number) =>
+export const plusDays = (date: string, days: number) =>
   new Date(Date.parse(date) + days * DAY_MS).toISOString().slice(0, 10);
 
 /** 확인 중이어도 예약이 끝난 적이 있는 주문: 완료된 뒤 결제가 결제사에서 취소됐거나, 예약 취소를 끝내지 못했다 */

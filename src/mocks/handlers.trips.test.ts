@@ -1,4 +1,10 @@
 import { getTripDocuments, getTripPdf, resendTripMail } from '@/shared/api/tripDocuments';
+import {
+  createTripShare,
+  getSharedTrip,
+  getTripShare,
+  revokeTripShare,
+} from '@/shared/api/tripShare';
 import { getTrip, listTrips } from '@/shared/api/trips';
 import { seoulDate } from '@/shared/lib/seoulDate';
 import { signInMock } from '@/test/mockSession';
@@ -235,5 +241,67 @@ describe('목 문서함 · 확정 메일', () => {
       status: 429,
       serverMessage: '메일은 하루에 5번까지 다시 보낼 수 있습니다.',
     });
+  });
+});
+
+describe('목 일정 공유', () => {
+  const gone = { code: 'TRIP404_2', status: 404 };
+  const refused = { code: 'TRIP409_2', status: 409 };
+
+  it('만들면 같은 링크를 주고, 끊으면 닫히고, 다시 만들면 주소가 바뀐다. 여행이 끝나고 7일 뒤까지 연다', async () => {
+    const { userId } = signInMock();
+    const id = book(userId, trip(userId, 5, 3));
+    expect(await getTripShare(id, userId)).toBeNull();
+    const link = await createTripShare(id, userId);
+    expect(link).toEqual({
+      token: expect.stringMatching(/^[\w-]{43}$/) as string,
+      openUntil: day(15),
+    });
+    expect(await createTripShare(id, userId)).toEqual(link);
+    expect(await getTripShare(id, userId)).toEqual(link);
+
+    const shared = await getSharedTrip(link.token);
+    const { summary, flight } = await getTrip(id);
+    expect(shared).toMatchObject({ testBooking: true, title: summary.title, nights: 3 });
+    expect(shared.flight.outbound).toEqual(flight.outbound);
+    // 예약번호 · 인원 · 금액은 주지 않는다
+    expect(Object.keys(shared.flight).sort()).toEqual(['airlineName', 'inbound', 'outbound']);
+    expect(JSON.stringify(shared)).not.toContain(summary.orderNo);
+
+    await revokeTripShare(id, userId);
+    await revokeTripShare(id, userId); // 링크가 없어도 성공이다
+    await expect(getSharedTrip(link.token)).rejects.toMatchObject(gone);
+    const again = await createTripShare(id, userId);
+    expect(again.token).not.toBe(link.token);
+  });
+
+  it('확정된 여행이 아니거나 끝난 지 7일이 지났으면 만들지 못하고, 만들어 둔 링크도 닫힌다', async () => {
+    const { userId } = signInMock();
+    const review = book(userId, trip(userId, 5), 'payCanceledLater');
+    const old = book(userId, trip(userId, -11, 3)); // 8일 전에 끝났다
+    const last = book(userId, trip(userId, -10, 3)); // 7일 전에 끝났다
+    for (const id of [review, old]) {
+      mockDb.updateCheckout(id, { shareToken: `closed-${id}` });
+      expect(await getTripShare(id, userId)).toBeNull();
+      await expect(createTripShare(id, userId)).rejects.toMatchObject(refused);
+      await expect(getSharedTrip(`closed-${id}`)).rejects.toMatchObject(gone);
+    }
+    expect((await createTripShare(last, userId)).openUntil).toBe(day(0));
+
+    const mine = book(userId, trip(userId, 5));
+    const { token } = await createTripShare(mine, userId);
+    mockDb.updateCheckout(mine, {
+      cancellation: { requestedAt: Date.now(), agreedRefund: 0, refund: 0 },
+    });
+    await expect(getSharedTrip(token)).rejects.toMatchObject(gone);
+  });
+
+  it('없거나 남의 여행이면 셋 다 TRIP404_1 이다', async () => {
+    const { userId } = signInMock();
+    const others = book(userId + 100, trip(userId, 5));
+    const none = { code: 'TRIP404_1', status: 404 };
+    await expect(getTripShare(others, userId)).rejects.toMatchObject(none);
+    await expect(createTripShare(others, userId)).rejects.toMatchObject(none);
+    await expect(revokeTripShare(999, userId)).rejects.toMatchObject(none);
   });
 });

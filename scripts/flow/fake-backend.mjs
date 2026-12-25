@@ -15,7 +15,7 @@
 //   주문(결제)   — POST /checkouts · POST /checkouts/{id}/approve · GET /checkouts/{id} (CheckoutDraftService · CheckoutService)
 //                       진행 상태는 승인한 뒤 흐른 시간으로 정한다 (단계마다 0.6초)
 //   예약 취소    — GET · POST /checkouts/{id}/cancellation. 판매자마다 수수료 10%를 떼고 3초 뒤에 끝난다 (CheckoutCancellationService)
-//   내 여행 · 문서함 — GET /trips · GET /trips/{id} · GET …/documents · GET …/documents/pdf · POST …/documents/mail (TripService · DocumentService)
+//   내 여행 · 문서함 — GET /trips · GET /trips/{id} · GET …/calendar · GET · POST · DELETE …/share · GET /shared-trips/{token} · GET …/documents · GET …/documents/pdf · POST …/documents/mail (TripService · DocumentService)
 //                       확정 메일은 요청한 지 3초가 지나면 보낸 것(SENT)이 된다. PDF 는 여는 데 문제없는 빈 문서다
 //   결제 내역 · 알림 — GET /payments · GET /notifications · GET …/unread-count · POST …/read (PaymentHistoryService · NotificationService)
 //                       주문이 끝나거나 취소가 끝난 때를 알림 한 건으로 본다. 한 쪽에 다 담겨 다음 쪽은 없다
@@ -23,6 +23,8 @@
 //                       평점과 실제 도보 시간은 1번 장소에 둘 다, 2번에 도보 시간만 있고 3번은 찾지 못한 것으로 둔다
 //   최근 검색 (새 검색 화면) — GET /searches?limit=. 검색마다 한 줄, 다시 열 버전은 COMPLETED · IN_PROGRESS 중 가장 최신
 // 응답은 모두 {isSuccess, code, message, result} 형식이고, 다른 출처(origin)에서 부르므로 CORS 머리글을 붙인다.
+
+import { randomBytes } from 'node:crypto';
 
 // 가짜 ID 토큰 'fake:<이름>' 이 가리키는 Google 계정
 const ACCOUNTS = {
@@ -272,7 +274,7 @@ const tripStatus = ({ status }) =>
 
 /** 주문의 진행 상태. 단계를 하나씩 끝내고, 취소를 요청하면 잠시 뒤 취소가 끝난다 */
 function checkoutProgress(order, now) {
-  const { checkoutId, totalAmount, approvedAt, cancellation } = order;
+  const { checkoutId, totalAmount, approvedAt, cancellation, draft } = order;
   const cancelled = cancellation && now >= cancellation.at + CANCEL_MS;
   const passed = approvedAt ? Math.floor((now - approvedAt) / CHECKOUT_STEP_MS) : 0;
   const done = passed >= CHECKOUT_STEPS.length;
@@ -290,6 +292,7 @@ function checkoutProgress(order, now) {
     totalAmount,
     currency: 'KRW',
     failureCode: null,
+    items: draft.items,
     steps: CHECKOUT_STEPS.map(([type, merchantId], i) => ({
       type,
       merchantId,
@@ -308,6 +311,7 @@ function checkoutProgress(order, now) {
           errorCode: null,
         }
       : null,
+    draft: approvedAt ? null : draft,
   };
 }
 
@@ -592,6 +596,67 @@ function tripDetail(order, now) {
       refundedAmount: ended.refundedAmount,
       feeAmount: order.totalAmount - ended.refundedAmount,
     },
+  };
+}
+
+/** 여행 일정 캘린더 파일 (TripCalendar). 시각은 현지 시각 그대로 적는다 */
+function calendarFile({ summary, flight, stay }, at) {
+  const digits = (at) => at.replace(/[-:]/g, '');
+  const event = (kind, title, ...when) => [
+    'BEGIN:VEVENT',
+    `UID:trip-${summary.tripId}-${kind}@trupass`,
+    `DTSTAMP:${digits(iso(at).slice(0, 19))}Z`,
+    ...when,
+    `SUMMARY:(테스트) ${title}`,
+    'END:VEVENT',
+  ];
+  const fly = (kind, leg) =>
+    event(
+      kind,
+      `${flight.airlineName} ${leg.flightNo} ${leg.originName} → ${leg.destinationName}`,
+      `DTSTART:${digits(leg.departingAt)}`,
+      `DTEND:${digits(leg.arrivingAt)}`,
+    );
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Trupass//Trip//KO',
+    ...fly('outbound', flight.outbound),
+    ...fly('inbound', flight.inbound),
+    ...event(
+      'stay',
+      `숙소: ${stay.hotelName}`,
+      `DTSTART;VALUE=DATE:${digits(stay.checkIn)}`,
+      `DTEND;VALUE=DATE:${digits(plusDays(stay.checkOut, 1))}`,
+    ),
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n');
+}
+
+/** 지금 열려 있는 공유 링크. 확정된 여행이 아니면 닫힌다 (TripShareService) */
+function shareLink(order, now) {
+  const { status, endDate } = tripDetail(order, now).summary;
+  return order.shareToken && status === 'CONFIRMED'
+    ? { token: order.shareToken, openUntil: plusDays(endDate, 7) }
+    : null;
+}
+
+/** 링크로 본 일정. 항공편 · 숙소 · 날짜만 있다 */
+function sharedTrip({ summary, flight, stay, schedule }) {
+  const { title, destinationName, startDate, endDate, nights } = summary;
+  const { airlineName, outbound, inbound } = flight;
+  const { hotelName, address, latitude, longitude, checkIn, checkOut } = stay;
+  return {
+    testBooking: true,
+    title,
+    destinationName,
+    startDate,
+    endDate,
+    nights,
+    flight: { airlineName, outbound, inbound },
+    stay: { hotelName, address, latitude, longitude, checkIn, checkOut },
+    schedule,
   };
 }
 
@@ -918,6 +983,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
         if (path.startsWith('/passkeys/reset')) return resetRoute();
         if (path === '/checkouts' || path.startsWith('/checkouts/')) return checkoutRoute();
         if (path === '/trips' || path.startsWith('/trips/')) return tripRoute();
+        if (path.startsWith('/shared-trips/')) return sharedTripRoute();
         if (path === '/payments' || path.startsWith('/notifications')) return historyRoute();
         // 권한 증명서(등록한 권한에 서명한 원문을 더해 준다)와 폐기. 없거나 남의 권한이면 MANDATE404_1
         if (['GET', 'DELETE'].includes(req.method()) && /^\/mandates\/\d+$/.test(path)) {
@@ -1104,8 +1170,40 @@ export function createFakeBackend({ now = Date.now } = {}) {
         });
         const { flight, stay } = c;
         const flightNos = `${flight.outboundFlightNo} · ${flight.inboundFlightNo}`;
-        const order = {
-          checkoutId: orders.size + 1,
+        const checkoutId = orders.size + 1;
+        const expiresAt = at + 600_000;
+        const items = [
+          item(
+            'A',
+            'FLIGHT',
+            `${flight.airlineName} ${flightNos} (${flight.passengerCount}명)`,
+            c.flightAmount,
+          ),
+          item('B', 'STAY', `${stay.hotelName} ${stay.nights}박 · ${stay.roomType}`, c.stayAmount),
+        ];
+        // 승인하기 전에는 GET /checkouts/{id} 도 이 초안을 그대로 준다
+        const draft = {
+          checkoutId,
+          status: 'DRAFT',
+          orderName: `${flight.airlineName} 항공권 · ${stay.hotelName} ${stay.nights}박`,
+          items,
+          totalAmount: c.totalAmount,
+          currency: 'KRW',
+          priceChanged: false,
+          passkeyRequired: mandate.approvalMode === 'PASSKEY_EVERY_PAYMENT',
+          expiresAt: iso(expiresAt),
+          card: { cardCompany: CARD.cardCompany, cardLast4: CARD.cardLast4 },
+          travelers: picked.map((t) => ({
+            travelerId: t.travelerId,
+            nameKo: t.nameKo,
+            familyName: t.familyName,
+            givenName: t.givenName,
+            passportNumberMasked: t.passport.numberMasked,
+            passportExpiresSoon: expiresBefore(t, safeUntil),
+          })),
+        };
+        orders.set(checkoutId, {
+          checkoutId,
           userId,
           searchId,
           versionNo,
@@ -1113,46 +1211,14 @@ export function createFakeBackend({ now = Date.now } = {}) {
           totalAmount: c.totalAmount,
           trip: tripOf(c),
           createdAt: at,
-          expiresAt: at + 600_000,
-        };
-        orders.set(order.checkoutId, order);
+          expiresAt,
+          draft,
+        });
         return send(201, {
           isSuccess: true,
           code: 'COMMON201',
           message: '생성했습니다.',
-          result: {
-            checkoutId: order.checkoutId,
-            status: 'DRAFT',
-            orderName: `${flight.airlineName} 항공권 · ${stay.hotelName} ${stay.nights}박`,
-            items: [
-              item(
-                'A',
-                'FLIGHT',
-                `${flight.airlineName} ${flightNos} (${flight.passengerCount}명)`,
-                c.flightAmount,
-              ),
-              item(
-                'B',
-                'STAY',
-                `${stay.hotelName} ${stay.nights}박 · ${stay.roomType}`,
-                c.stayAmount,
-              ),
-            ],
-            totalAmount: c.totalAmount,
-            currency: 'KRW',
-            priceChanged: false,
-            passkeyRequired: mandate.approvalMode === 'PASSKEY_EVERY_PAYMENT',
-            expiresAt: iso(order.expiresAt),
-            card: { cardCompany: CARD.cardCompany, cardLast4: CARD.cardLast4 },
-            travelers: picked.map((t) => ({
-              travelerId: t.travelerId,
-              nameKo: t.nameKo,
-              familyName: t.familyName,
-              givenName: t.givenName,
-              passportNumberMasked: t.passport.numberMasked,
-              passportExpiresSoon: expiresBefore(t, safeUntil),
-            })),
-          },
+          result: draft,
         });
       }
       const m = /^\/checkouts\/(\d+)(\/approve|\/cancellation)?$/.exec(path);
@@ -1264,6 +1330,35 @@ export function createFakeBackend({ now = Date.now } = {}) {
       switch (`${req.method()} ${rest}`) {
         case 'GET ':
           return order ? ok(tripDetail(order, at)) : none();
+        case 'GET /calendar':
+          if (!order) return none();
+          if (status !== 'CONFIRMED') {
+            return fail(409, 'TRIP409_1', '예약이 확정된 여행만 캘린더에 담을 수 있습니다.');
+          }
+          return route.fulfill({
+            status: 200,
+            headers: cors,
+            contentType: 'text/calendar;charset=UTF-8',
+            body: calendarFile(tripDetail(order, at), at),
+          });
+        // 공유 링크: 여행마다 하나다. 여행이 끝나고 7일 뒤까지 열리는데, 여기 여행은 늘 앞날이라 확정됐는지만 본다
+        case 'GET /share':
+          return order ? ok({ link: shareLink(order, at) }) : none();
+        case 'POST /share':
+          if (!order) return none();
+          if (status !== 'CONFIRMED') {
+            return fail(
+              409,
+              'TRIP409_2',
+              '예약이 확정됐고 끝난 지 7일이 지나지 않은 여행만 공유할 수 있습니다.',
+            );
+          }
+          order.shareToken ??= randomBytes(32).toString('base64url');
+          return ok(shareLink(order, at));
+        case 'DELETE /share':
+          if (!order) return none();
+          delete order.shareToken;
+          return ok(null);
         case 'GET /documents': {
           if (!order) return none();
           const { orderNo } = tripDetail(order, at).summary;
@@ -1306,6 +1401,19 @@ export function createFakeBackend({ now = Date.now } = {}) {
         default:
           return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
       }
+    }
+
+    // 공유받은 일정: 로그인하지 않아도 된다. 틀린 토큰을 붙이면 열린 경로여도 401 이고, 없는 링크와 닫힌 링크는 구분하지 않는다
+    function sharedTripRoute() {
+      if (bearer && !access.has(bearer)) {
+        return fail(401, 'COMMON401_1', 'access token이 올바르지 않거나 만료됐습니다.');
+      }
+      const token = path.slice('/shared-trips/'.length);
+      const order = [...orders.values()].find((o) => o.shareToken === token);
+      if (!order || !shareLink(order, now())) {
+        return fail(404, 'TRIP404_2', '공유가 끝났거나 없는 일정입니다.');
+      }
+      return ok(sharedTrip(tripDetail(order, now())));
     }
 
     // 검색: 로그인이 필요하다. 남의 검색 · 없는 버전은 404
@@ -1572,6 +1680,23 @@ export function createFakeBackend({ now = Date.now } = {}) {
     /** 지금까지 내준 access token 을 모두 만료시킨다 (30분이 지난 것처럼) */
     expireAccessTokens() {
       access.clear();
+    },
+    /** 내일 떠나는 여행인 것처럼 출발 전 안내를 적는다. 서버는 10분마다 찾아 여행마다 한 번, 확정된 여행만 알린다 */
+    remindTomorrow(checkoutId) {
+      const at = now();
+      const order = orders.get(checkoutId);
+      if (!order || tripStatus(checkoutProgress(order, at)) !== 'CONFIRMED') return;
+      const type = 'DEPARTURE_TOMORROW';
+      // 앞서 정해진 주문의 결과를 먼저 적는다
+      const known = noticesOf(order.userId, at);
+      if (known.some((n) => n.type === type && n.checkoutId === checkoutId)) return;
+      const subject = tripDetail(order, at).summary.title;
+      addNotice(order.userId, {
+        type,
+        subject,
+        checkoutId,
+        createdAt: iso(at),
+      });
     },
     /** 패스키 초기화를 기다리는 시간(72시간)이 지난 것처럼 만든다 */
     endResetWait() {

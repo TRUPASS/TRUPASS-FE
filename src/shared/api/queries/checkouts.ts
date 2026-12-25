@@ -1,6 +1,7 @@
-// 주문(결제). 초안은 다시 조회할 수 없어 받은 값을 쿼리 캐시(메모리)에만 둔다. 새로고침하면 사라지고, 로그아웃하면 clearOnSignOut 이 지운다.
+// 주문(결제). 초안에는 여행자 정보가 있어 쿼리 캐시(메모리)에만 둔다. 새로고침하면 사라져 진행 상태의 draft 로 다시 받고, 로그아웃하면 clearOnSignOut 이 지운다.
 import { skipToken, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
+import { AccountChangedError } from '@/shared/auth/accountChanged';
 import { session } from '@/shared/auth/session';
 import {
   getCancellationQuote,
@@ -17,8 +18,12 @@ export const CHECKOUT_POLL_MS = 1500;
 /** 취소는 판매자가 답하지 않으면 몇 분 걸린다. 처음 몇 번만 자주 읽고 그 뒤로는 천천히 읽는다 */
 export const CANCEL_POLL_MS = 10_000;
 const CANCEL_QUICK_READS = 20;
+/** 승인 전 주문이 다른 탭에서 승인됐는지 보는 간격 */
+export const DRAFT_POLL_MS = 5000;
+/** 초안은 10분이 지나면 승인할 수 없다. 그 뒤로는 저절로 읽지 않는다 */
+const DRAFT_READS = 150;
 
-/** 받아 둔 초안을 버리지 않는 시간. 결제 진행 화면이 상품 이름을 여기서 읽는다 */
+/** 받아 둔 초안을 버리지 않는 시간. 결제 진행 화면이 카드를 여기서 읽는다 */
 const DRAFT_KEEP_MS = 30 * 60 * 1000;
 
 /** 아직 끝나지 않아 다시 읽어야 하는 상태인가 */
@@ -63,26 +68,38 @@ function refreshOnChange(client: QueryClient, { checkoutId, status }: CheckoutPr
   for (const queryKey of FOLLOWS) void client.invalidateQueries({ queryKey, refetchType });
 }
 
+/** 화면에서 버린 초안의 주문 번호. 그 뒤에 온 답의 초안(여행자 정보가 들어 있다)은 캐시에 넣지 않는다 */
+const dropped = new WeakMap<QueryClient, Set<number>>();
+
 /**
  * 주문의 진행 상태. 진행 중이면 끝날 때까지 다시 읽는다. checkoutId 가 null 이면 조회하지 않는다.
  * 조회가 실패해도 결제가 실패한 것이 아니므로, 이미 받은 상태는 그대로 두고 계속 읽는다.
+ * watchDraft: 승인 전이어도 다시 읽어 다른 탭에서 승인됐는지 본다
  */
-export function useCheckout(checkoutId: number | null) {
+export function useCheckout(checkoutId: number | null, { watchDraft = false } = {}) {
   const queryClient = useQueryClient();
   return useQuery({
     queryKey: queryKeys.checkout(checkoutId ?? 0),
     queryFn: async () => {
-      const progress = await getCheckout(checkoutId!);
+      const owner = session.get()?.user.userId;
+      if (owner === undefined) throw new AccountChangedError();
+      const progress = await getCheckout(checkoutId!, owner);
       refreshOnChange(queryClient, progress);
-      return progress;
+      return dropped.get(queryClient)?.has(progress.checkoutId)
+        ? { ...progress, draft: null }
+        : progress;
     },
     enabled: checkoutId !== null,
     // 화면을 열 때마다 지금 상태를 묻는다. 끝난 주문도 결제가 결제사에서 취소되면 운영자 확인으로 바뀔 수 있다
     staleTime: 0,
     // 다시 읽기가 재시도를 대신한다
     retry: false,
-    refetchInterval: ({ state }) =>
-      checkoutPollInterval(state.data, state.error, state.dataUpdateCount),
+    refetchInterval: ({ state }) => {
+      const next = checkoutPollInterval(state.data, state.error, state.dataUpdateCount);
+      const waiting = watchDraft && !state.error && state.data?.status === 'DRAFT';
+      return waiting && state.dataUpdateCount < DRAFT_READS ? DRAFT_POLL_MS : next;
+    },
+    refetchOnWindowFocus: watchDraft,
   });
 }
 
@@ -130,7 +147,7 @@ export function useBookingUpdate(checkoutId: number) {
   };
 }
 
-/** 이 탭에서 만든 초안. 없으면(새로고침 등) null */
+/** 이 탭에서 만들었거나 이어받은 초안. 없으면(결제 진행에서 새로고침 등) null */
 export function useCheckoutDraft(checkoutId: number | null): CheckoutDraft | null {
   const { data } = useQuery<CheckoutDraft>({
     queryKey: queryKeys.checkoutDraft(checkoutId ?? 0),
@@ -164,10 +181,15 @@ export function useKeepCheckout() {
       },
       [queryClient],
     ),
-    /** 버린 초안(여행자 정보가 들어 있다)을 캐시에서 지운다 */
+    /** 버린 초안(여행자 정보가 들어 있다)을 캐시에서 지운다. 진행 상태에 딸려 온 것도 지우고, 나중에 다시 읽어도 넣지 않는다 */
     drop: useCallback(
-      (checkoutId: number) =>
-        queryClient.removeQueries({ queryKey: queryKeys.checkoutDraft(checkoutId) }),
+      (checkoutId: number) => {
+        dropped.set(queryClient, (dropped.get(queryClient) ?? new Set()).add(checkoutId));
+        queryClient.removeQueries({ queryKey: queryKeys.checkoutDraft(checkoutId) });
+        queryClient.setQueryData<CheckoutProgress>(queryKeys.checkout(checkoutId), (prev) =>
+          prev?.draft ? { ...prev, draft: null } : prev,
+        );
+      },
       [queryClient],
     ),
   };

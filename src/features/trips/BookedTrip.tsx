@@ -1,23 +1,16 @@
 import { Link } from 'react-router';
 import { searchPaths } from '@/features/search/searchRef';
 import { useCombination } from '@/shared/api/queries/searches';
-import type {
-  TripDetail,
-  TripLeg,
-  TripPlaces,
-  TripScheduleType,
-  TripSummary,
-} from '@/shared/api/trips';
+import type { TripDetail, TripPlaces, TripSummary } from '@/shared/api/trips';
+import { AddToCalendar } from './AddToCalendar';
 import { CancelNotice } from './CancelNotice';
 import { shownStatus, type CancelStage } from './cancelStage';
+import { Itinerary } from './Itinerary';
 import { LoadFailed, Loading } from './LoadNotice';
-import { TripDay, TripEvent } from './TripDay';
+import { ShareTrip } from './ShareTrip';
 import { TripFrame } from './TripFrame';
 import { TripStatusBadge } from './TripStatusBadge';
-import { dayText, periodText, roomText, tripLegView, whenText } from './tripView';
-
-const codeText = (bookingNo: string | null) =>
-  bookingNo === null ? undefined : `예약번호 ${bookingNo}`;
+import { periodText, whenText } from './tripView';
 
 /**
  * 추천 장소로 가는 길. 받아 둔 추천이 없으면 새로 찾으러 간다.
@@ -43,54 +36,6 @@ function PlacesLink({ places, hotelName }: { places: TripPlaces; hotelName: stri
   );
 }
 
-/** 일정 한 줄. 종류만 오므로 자세한 값은 항공 · 숙소 · 장소에서 읽는다 */
-function Event({
-  type,
-  trip,
-  showPlaces,
-}: {
-  type: TripScheduleType;
-  trip: TripDetail;
-  /** 자유 일정이 없는 여행(1박)은 체크인 줄에 추천 장소를 둔다 */
-  showPlaces: boolean;
-}) {
-  const { flight, stay, places } = trip;
-  const link = <PlacesLink places={places} hotelName={stay.hotelName} />;
-  const fly = (leg: TripLeg) => {
-    const { time, route, sub } = tripLegView(leg, flight);
-    return <TripEvent time={time} title={route} sub={sub} code={codeText(flight.bookingNo)} />;
-  };
-  switch (type) {
-    case 'OUTBOUND_FLIGHT':
-      return fly(flight.outbound);
-    case 'INBOUND_FLIGHT':
-      return flight.inbound && fly(flight.inbound);
-    case 'CHECK_IN':
-      return (
-        <TripEvent
-          time="체크인"
-          title={stay.hotelName}
-          sub={
-            <>
-              {[stay.address, roomText(stay)].filter(Boolean).join(', ')}
-              {showPlaces && (
-                <>
-                  <br />
-                  {link}
-                </>
-              )}
-            </>
-          }
-          code={codeText(stay.bookingNo)}
-        />
-      );
-    case 'CHECK_OUT':
-      return <TripEvent time="체크아웃" title={stay.hotelName} />;
-    case 'FREE':
-      return <TripEvent time="종일" title="자유 일정" sub={link} />;
-  }
-}
-
 /**
  * 예약한 여행 한 건. 요약은 목록에서 받은 값으로 먼저 보여 주고, 일정은 상세를 받으면 그린다.
  * 체크인 · 체크아웃 시각은 서버에 없어 적지 않는다. 문서는 문서함(TripDocBox)에서 따로 읽는다.
@@ -112,11 +57,16 @@ export function BookedTrip({
   busy: boolean;
   retry: () => void;
 }) {
+  const status = shownStatus(stage, summary.status);
+  // 자유 일정이 없는 여행(1박)은 체크인 줄에 추천 장소를 둔다
   const hasFree = detail?.schedule.some((day) => day.items.includes('FREE')) ?? false;
+  const placesLink = detail && (
+    <PlacesLink places={detail.places} hotelName={detail.stay.hotelName} />
+  );
   return (
     <TripFrame
       title={summary.title}
-      badge={<TripStatusBadge status={shownStatus(stage, summary.status)} />}
+      badge={<TripStatusBadge status={status} />}
       when={whenText(summary)}
       facts={[
         ['기간', periodText(summary)],
@@ -135,20 +85,13 @@ export function BookedTrip({
         </div>
       )}
       {detail ? (
-        <ol className="tl" aria-label="날짜별 일정">
-          {detail.schedule.map((day, i) => (
-            <TripDay key={day.date} date={dayText(day)} first={i === 0}>
-              {day.items.map((type) => (
-                <Event
-                  key={type}
-                  type={type}
-                  trip={detail}
-                  showPlaces={!hasFree && type === 'CHECK_IN'}
-                />
-              ))}
-            </TripDay>
-          ))}
-        </ol>
+        <Itinerary
+          schedule={detail.schedule}
+          flight={detail.flight}
+          stay={detail.stay}
+          atCheckIn={!hasFree && placesLink}
+          onFreeDay={placesLink}
+        />
       ) : (
         <div className="pnl-b">
           {failed ? (
@@ -157,6 +100,12 @@ export function BookedTrip({
             <Loading text="여행 일정을 불러오는 중입니다" />
           )}
         </div>
+      )}
+      {status === 'CONFIRMED' && (
+        <>
+          <AddToCalendar trip={summary} />
+          <ShareTrip trip={summary} />
+        </>
       )}
     </TripFrame>
   );

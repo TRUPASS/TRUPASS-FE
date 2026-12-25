@@ -1,5 +1,5 @@
 // Mock 주문(결제). 백엔드(CheckoutDraftService · CheckoutService · CheckoutErrorCode)와 같은 검사 순서 · 문구로 돌려준다.
-// 진행 상태는 승인한 뒤 흐른 시간으로 정한다. 여행자 · 여권 정보는 주문에 저장하지 않는다(초안 응답에만 싣는다).
+// 진행 상태는 승인한 뒤 흐른 시간으로 정한다. 여행자 · 여권 정보는 주문에 저장하지 않는다(초안에만 있고, 초안은 메모리에만 둔다).
 import type { Schemas } from '@/shared/api/client';
 import { seoulDate } from '@/shared/lib/seoulDate';
 import type { MockMandate } from '../db';
@@ -100,6 +100,8 @@ export interface MockCheckout {
   feeRaised?: boolean;
   /** 메일을 다시 보낸 시각들 (epoch ms) */
   mailResentAt?: number[];
+  /** 일정 공유 링크의 token. 끊으면 지운다 */
+  shareToken?: string;
 }
 
 export const CHECKOUT_ERRORS = {
@@ -284,7 +286,8 @@ export const cancelMs = (c: MockCancellation) =>
 export function checkoutProgressOf(order: MockCheckout, now: number): Progress {
   const booked = paymentProgressOf(order, now);
   const c = order.cancellation;
-  if (!c) return booked;
+  // 지난 시각의 상태를 물을 때도 있다(출발 전 안내). 그때 아직 취소하지 않았으면 취소는 없던 일이다
+  if (!c || now < c.requestedAt) return booked;
   const endedAt = c.requestedAt + cancelMs(c);
   const view = (
     status: Progress['status'],
@@ -348,11 +351,13 @@ function paymentProgressOf(order: MockCheckout, now: number): Progress {
     totalAmount,
     currency,
     failureCode,
+    items: order.items,
     steps: PLAN.map(([type, merchantId], i) => ({ type, merchantId, ...stepOf(i) })),
     createdAt: iso(order.createdAt),
     approvedAt: approvedAt === undefined ? null : iso(approvedAt),
     finishedAt: finishedAt === null ? null : iso(finishedAt),
     cancellation: null,
+    draft: null,
   });
   if (approvedAt === undefined)
     return view('DRAFT', () => ({ status: 'PENDING', errorCode: null }));
