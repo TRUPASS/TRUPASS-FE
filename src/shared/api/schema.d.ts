@@ -2150,10 +2150,10 @@ export interface components {
             result?: components["schemas"]["PaymentPage"];
         };
         /**
-         * @description 알림 종류. BOOKING_CONFIRMED 예약 확정 · BOOKING_FAILED 예약하지 못함(결제했으면 모두 돌려줬다) · BOOKING_UNDER_REVIEW 운영자가 확인 중 · BOOKING_CANCELLED 취소와 환불이 끝남 · CANCELLATION_REJECTED 판매자가 취소를 거절해 예약이 그대로 · DEPARTURE_SOON 여행이 일주일 안으로 다가옴 · DEPARTURE_TOMORROW 내일 떠남 · PASSKEY_RESET_REQUESTED 패스키 초기화를 요청함 · PASSKEY_RESET_COMPLETED 패스키를 초기화함
+         * @description 알림 종류. BOOKING_CONFIRMED 예약 확정 · BOOKING_FAILED 예약하지 못함(결제했으면 모두 돌려줬다) · BOOKING_UNDER_REVIEW 운영자가 확인 중 · BOOKING_CANCELLED 취소와 환불이 끝남 · CANCELLATION_REJECTED 판매자가 취소를 거절해 예약이 그대로 · DEPARTURE_SOON 여행이 일주일 안으로 다가옴 · DEPARTURE_TOMORROW 내일 떠남 · PASSKEY_RESET_REQUESTED 패스키 초기화를 요청함 · PASSKEY_RESET_COMPLETED 패스키를 초기화함 · AUTO_PAYMENT_NOT_PAID 자동 결제가 결제를 시작하지 않고 끝남(사용자가 멈춘 것은 알리지 않는다)
          * @enum {string}
          */
-        NotificationType: "BOOKING_CONFIRMED" | "BOOKING_FAILED" | "BOOKING_UNDER_REVIEW" | "BOOKING_CANCELLED" | "CANCELLATION_REJECTED" | "DEPARTURE_SOON" | "DEPARTURE_TOMORROW" | "PASSKEY_RESET_REQUESTED" | "PASSKEY_RESET_COMPLETED";
+        NotificationType: "BOOKING_CONFIRMED" | "BOOKING_FAILED" | "BOOKING_UNDER_REVIEW" | "BOOKING_CANCELLED" | "CANCELLATION_REJECTED" | "DEPARTURE_SOON" | "DEPARTURE_TOMORROW" | "PASSKEY_RESET_REQUESTED" | "PASSKEY_RESET_COMPLETED" | "AUTO_PAYMENT_NOT_PAID";
         /** @description 알림 목록 */
         NotificationPage: {
             /** @description 최근 순 */
@@ -2175,15 +2175,20 @@ export interface components {
             notificationId: number;
             type: components["schemas"]["NotificationType"];
             /**
-             * @description 무엇에 대한 알림인지(주문 이름, 패스키 알림이면 "패스키 초기화")
+             * @description 무엇에 대한 알림인지(주문 이름, 패스키 알림이면 "패스키 초기화", 견적을 받기 전에 끝난 자동 결제면 "AI 자동 결제")
              * @example 도쿄 3박 4일
              */
             subject: string;
             /**
              * Format: int64
-             * @description 주문 ID. 내 여행의 tripId 와 같다. PASSKEY_RESET_ 으로 시작하는 알림은 null
+             * @description 주문 ID. 내 여행의 tripId 와 같다. PASSKEY_RESET_ 으로 시작하는 알림과 AUTO_PAYMENT_NOT_PAID 는 null
              */
             checkoutId?: number | null;
+            /**
+             * Format: int64
+             * @description 검색 ID. AUTO_PAYMENT_NOT_PAID 일 때만 있다. 그 검색의 결과 화면으로 보낸다
+             */
+            searchId?: number | null;
             /** Format: date-time */
             createdAt: string;
             read: boolean;

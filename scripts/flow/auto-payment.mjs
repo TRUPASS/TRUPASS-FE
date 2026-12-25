@@ -302,11 +302,29 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, 
   );
   const direct = paid().length;
 
-  // 메일에서 멈추기: 로그인하지 않은 휴대폰에서 메일의 링크를 연다
+  // 내 여행 · 알림의 위쪽에서도 기다리는 자동 결제로 갈 수 있다
   await searchOn();
   backend.skip(4000);
-  await reread();
+  const above = [];
+  for (const path of ['/trips', '/notifications']) {
+    await page.goto(url(path));
+    const said = await text(RESULT);
+    above.push(`${said} → ${await page.getAttribute(`${RESULT} a`, 'href').catch(() => '')}`);
+    await phone(`${path} 의 자동 결제`);
+  }
+  ok(
+    '내 여행 · 알림: 기다리는 자동 결제가 있으면 위쪽에서 남은 시간 화면으로 잇는다',
+    above.every(
+      (t) =>
+        t.includes('자동 결제가 기다리고 있습니다') &&
+        t.endsWith('→ /pay/auto?searchId=5&versionNo=1'),
+    ),
+    above.join(' | '),
+  );
+  await page.goto(url('/results?searchId=5&versionNo=1'));
   await page.waitForSelector(`${RESULT} [role="timer"]`, { timeout: 4000 }).catch(() => {});
+
+  // 메일에서 멈추기: 로그인하지 않은 휴대폰에서 메일의 링크를 연다
   const token = 'mock-stop-5'; // 가짜 백엔드가 5번 자동 결제의 메일에 넣은 값
   const stops = () => backend.calls.filter((c) => c.includes('/cancel-by-token'));
   const guest = await open({ viewport: { width: 360, height: 780 } }, backend);
@@ -453,6 +471,21 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, 
     ['이미 확정된 여행', '돈이 빠지지 않았습니다'].every((t) => skipped.includes(t)) &&
       buttons.join() === '내 여행 보기,직접 결제,조합 다시 보기',
     `${skipped} → ${buttons.join()}`,
+  );
+  await page.goto(url('/notifications'));
+  const unpaid = page.locator('main li:has-text("결제하지 않았습니다")');
+  await unpaid
+    .first()
+    .waitFor({ timeout: 4000 })
+    .catch(() => {});
+  const told = await unpaid.allTextContents();
+  await go(page, '**/results?searchId=7&versionNo=1', () => unpaid.locator('a').click(), RESULT);
+  ok(
+    '알림: 결제하지 않고 끝난 자동 결제만 알리고(멈춘 것은 알리지 않는다), 누르면 까닭이 있는 결과 화면으로 간다',
+    told.length === 1 &&
+      told[0].includes('이유는 결과 화면에서') &&
+      (await text(RESULT)).includes('이미 확정된 여행'),
+    told.join(' | '),
   );
   await ctx.close();
 }

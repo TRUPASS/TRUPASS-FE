@@ -54,3 +54,19 @@ export function serveAutoPayment(first: View | null, serverTime = SERVER_TIME) {
   );
   return box;
 }
+
+/** 내 자동 결제 조회가 이 값을 준다. 서버가 자동 결제를 닫았어도(available: false) 이미 켠 것은 온다 */
+export function servePending(first: View | null) {
+  const box = { pending: first, asked: 0, down: false };
+  server.use(
+    http.get('*/auto-payments/me', () => {
+      box.asked += 1;
+      if (box.down) return HttpResponse.error();
+      const { pending } = box;
+      return HttpResponse.json(
+        ok({ serverTime: SERVER_TIME, available: false, blocked: null, pending }),
+      );
+    }),
+  );
+  return box;
+}

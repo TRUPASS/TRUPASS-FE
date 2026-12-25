@@ -113,6 +113,27 @@ describe('알림', () => {
     expect(seen[6]!.text).toContain('본인이 요청하지 않았다면');
   });
 
+  it('결제하지 않은 자동 결제는 그 검색의 결과 화면으로 보내고, 까닭과 돈은 적지 않는다', async () => {
+    signInMock();
+    const type = 'AUTO_PAYMENT_NOT_PAID';
+    serve([
+      item(3, { type, checkoutId: null, searchId: 12 }),
+      item(2, { type, checkoutId: null, searchId: 13, subject: 'AI 자동 결제' }),
+      // 검색 번호를 받지 못했으면 갈 곳을 지어내지 않는다
+      item(1, { type, checkoutId: null }),
+    ]);
+    open();
+    const rows = (await list()).getAllByRole('listitem');
+    expect(
+      rows.map((row) => within(row).queryByRole('link')?.getAttribute('href') ?? null),
+    ).toEqual(['/results?searchId=12&versionNo=1', '/results?searchId=13&versionNo=1', null]);
+    expect(rows[0]).toHaveTextContent('결제하지 않았습니다');
+    expect(rows[0]).toHaveTextContent('도쿄 3박 4일');
+    expect(rows[0]).toHaveTextContent('이유는 결과 화면에서 볼 수 있습니다');
+    expect(rows[1]).toHaveTextContent('AI 자동 결제');
+    expect(rows[0]).not.toHaveTextContent(/빠|환불|한도|카드/);
+  });
+
   describe('출발 전 안내', () => {
     /** 한국 시각 at 에 화면을 열었을 때 알림 한 줄 */
     async function seenAt(at: string, type: Item['type'], createdAt: string) {

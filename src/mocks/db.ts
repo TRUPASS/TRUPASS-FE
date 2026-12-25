@@ -1,6 +1,6 @@
 import type { Schemas } from '@/shared/api/client';
 import { seoulDate } from '@/shared/lib/seoulDate';
-import type { MockAutoPayment } from './autoPaymentEngine';
+import { withdrawn, type MockAutoPayment } from './autoPaymentEngine';
 import type { MockCheckout } from './fixtures/checkout';
 import type { MockNotification } from './fixtures/notifications';
 import type { MockPlaces } from './fixtures/places';
@@ -448,6 +448,7 @@ export const mockDb = {
   },
   /**
    * 회원 탈퇴 (백엔드 UserService.withdraw). 개인정보 · 회원 정보 · 약관 동의를 지우고 여행자 · 패스키를 지운다.
+   * 기다리던 자동 결제는 멈추고 고른 여행자와 메일 링크를 지운다.
    * 같은 Google 계정으로 다시 로그인하면 새 회원이 된다. 이 회원의 토큰으로 오는 요청은 USER401_1 이다
    */
   withdrawUser(userId: number) {
@@ -463,6 +464,9 @@ export const mockDb = {
     travelers = travelers.filter((t) => t.userId !== userId);
     for (const p of mockDb.passkeysOf(userId)) mockDb.deletePasskey(p.passkeyId);
     mockDb.closePasskeyReset(userId);
+    for (const p of mockDb.autoPaymentsOf(userId)) {
+      mockDb.saveAutoPayment(withdrawn(p, Date.now()));
+    }
   },
   /** 내 여행자: 본인이 맨 앞이고 나머지는 등록 순 (백엔드 findAllByUserIdOrderBySelfDescIdAsc) */
   travelersOf(userId: number): MockTraveler[] {

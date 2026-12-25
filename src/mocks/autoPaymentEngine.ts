@@ -13,6 +13,8 @@ export interface MockAutoPayment {
   searchId: number;
   versionNo: number;
   travelerIds: number[];
+  /** 탈퇴해 메일 링크를 지웠다 */
+  linkErased?: boolean;
   status: View['status'];
   reason: AutoPaymentReason | null;
   charge: View['charge'];
@@ -108,7 +110,14 @@ export const stopped = (p: MockAutoPayment, reason: AutoPaymentReason, at: numbe
 
 /** 메일 링크의 토큰. 조합 안내 메일을 보낼 때 생긴다. 실제 서버는 짐작할 수 없는 값을 만들고 해시만 둔다 */
 export const stopTokenOf = (p: MockAutoPayment) =>
-  p.noticeSentAt === null ? null : `mock-stop-${p.autoPaymentId}`;
+  p.noticeSentAt === null || p.linkErased ? null : `mock-stop-${p.autoPaymentId}`;
+
+/** 탈퇴하면 기다리던 것은 멈추고, 고른 여행자와 메일 링크를 지운다. 나머지 기록은 남는다 */
+export const withdrawn = (p: MockAutoPayment, at: number): MockAutoPayment => ({
+  ...stopped(p, 'WITHDRAWN', at),
+  travelerIds: [],
+  linkErased: true,
+});
 
 function step(p: MockAutoPayment, now: number, world: AutoPaymentWorld): MockAutoPayment | null {
   if (p.status === 'PREPARING') {
@@ -182,5 +191,21 @@ export function autoPaymentView(p: MockAutoPayment): View {
     cancellable: waiting(p),
     createdAt: new Date(p.createdAt).toISOString(),
     finishedAt: iso(p.finishedAt),
+  };
+}
+
+/** 결제를 시작하지 않고 끝났다는 알림. 사용자가 멈췄거나 결제를 시작한 뒤에 끝난 것은 null (AutoPaymentStore.announceNotPaid) */
+export function notPaidNotice(p: MockAutoPayment) {
+  const neverStarted =
+    p.status === 'SKIPPED' ||
+    // 예정 시각에 승인하지 못한 것. 승인한 뒤 실패한 주문은 예약의 결과로 알린다
+    (p.status === 'FAILED' && p.finishedAt === p.scheduledAt! + CHECK_MS);
+  if (!neverStarted) return null;
+  return {
+    type: 'AUTO_PAYMENT_NOT_PAID' as const,
+    subject: p.orderName ?? 'AI 자동 결제',
+    checkoutId: null,
+    searchId: p.searchId,
+    createdAt: p.finishedAt!,
   };
 }

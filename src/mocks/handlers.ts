@@ -322,7 +322,11 @@ function pageOf<T>(request: Request, list: T[], idOf: (item: T) => number) {
 /** 이 사람의 알림을 최근 순으로. 그사이 정해진 주문의 결과를 먼저 적는다 */
 function noticesOf({ userId }: MockUser): MockNotification[] {
   const known = mockDb.notificationsOf(userId);
-  newNotices(mockDb.checkoutsOf(userId), known, Date.now()).forEach(mockDb.addNotification);
+  const now = Date.now();
+  settleAutoPayments(userId, now);
+  newNotices(mockDb.checkoutsOf(userId), mockDb.autoPaymentsOf(userId), known, now).forEach(
+    mockDb.addNotification,
+  );
   return mockDb.notificationsOf(userId);
 }
 const unreadIn = (list: MockNotification[]) => list.filter((n) => !n.read).length;
