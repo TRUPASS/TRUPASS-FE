@@ -11,7 +11,9 @@
 //                     — GET …/offers · PUT …/combination · POST /searches/{id}/versions · GET /searches/{id}/versions
 //                       금액은 아래에 미리 적어 둔 값이다 (추가 선택은 두지 않는다)
 //   결제 권한 등록 — GET /payment-methods · GET /passkeys (카드와 패스키가 하나씩 있다) · POST /mandates/signing-options · POST /mandates · GET /mandates/me · GET · DELETE /mandates/{id}
-//   자동 결제    — GET /auto-payments/me. 실제 서버처럼 처음에는 닫혀 있고, openAutoPayment() 로 연다 (AutoPaymentQueryService)
+//   자동 결제    — GET /auto-payments/me · GET …/versions/{n}/auto-payment · POST /auto-payments/{id}/cancel. POST /searches 의 autoPayment 로 켠다
+//                       실제 서버처럼 처음에는 닫혀 있고, openAutoPayment() 로 연다. 메일을 보낸 뒤 3분을 기다리며, skip(ms) 로 서버의 시각을 앞당긴다
+//                       상태를 정하는 규칙은 MSW 와 같은 파일(src/mocks/autoPaymentEngine.ts)이다
 //   재확인       — POST /step-up/options · POST /step-up/verify. 받은 토큰은 그 동작 · 대상에 한 번만 쓴다 (StepUpService)
 //   주문(결제)   — POST /checkouts · POST /checkouts/{id}/approve · GET /checkouts/{id} (CheckoutDraftService · CheckoutService)
 //                       진행 상태는 승인한 뒤 흐른 시간으로 정한다 (단계마다 0.6초)
@@ -26,6 +28,13 @@
 // 응답은 모두 {isSuccess, code, message, result} 형식이고, 다른 출처(origin)에서 부르므로 CORS 머리글을 붙인다.
 
 import { randomBytes } from 'node:crypto';
+import {
+  advanced,
+  autoPaymentActive,
+  autoPaymentView,
+  newAutoPayment,
+  stopped,
+} from '../../src/mocks/autoPaymentEngine.ts';
 
 // 가짜 ID 토큰 'fake:<이름>' 이 가리키는 Google 계정
 const ACCOUNTS = {
@@ -105,6 +114,7 @@ const DESTINATION = {
   visaLabel: '무비자 90일',
   checkedAt: '2026-11-28T01:30:00Z',
 };
+const expiresBefore = (traveler, day) => traveler.passport.expiresOn < day;
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 /** 그날의 몇 달 뒤. 없는 날이면 말일이다 (백엔드 LocalDate.plusMonths) */
@@ -326,7 +336,6 @@ function phase(search, now) {
     : { status: 'COMPLETED', step: 'SUMMARY', endedAt: search.startedAt + STEP_AT.at(-1)[0] };
 }
 
-/** 고른 조합(없으면 1순위 + 1순위)과 그 금액. 끝난 검색에만 있다 */
 // 추천 장소 세 곳. 도보 시간은 직선거리로 어림한 값이라 "약" 이 붙는다
 const PLACES = [
   ['나카노시마 미술관', '美術館', '미술관', 34.6917, 135.4925, 650, 10],
@@ -421,6 +430,7 @@ const MAP_INFO = (recommendationNo) => ({
   ],
 });
 
+/** 고른 조합(없으면 1순위 + 1순위)과 그 금액. 끝난 검색에만 있다 */
 function combinationOf(search) {
   const { flightOfferId, stayOfferId } = search.selection ?? {
     flightOfferId: 101,
@@ -429,7 +439,8 @@ function combinationOf(search) {
   const flight = offerFlights().find((f) => f.flightOfferId === flightOfferId);
   const i = flight.stays.findIndex((x) => x.stayOfferId === stayOfferId);
   const stay = flight.stays[i];
-  const at = iso(search.selectedAt ?? phase(search, Date.now()).endedAt);
+  // 끝난 검색이므로 끝난 시각은 묻는 때와 상관없다
+  const at = iso(search.selectedAt ?? phase(search, Infinity).endedAt);
   return {
     combinationId: 40 + search.searchId,
     searchId: search.searchId,
@@ -704,8 +715,17 @@ const NO_MANDATE = [
   '사용할 수 있는 결제 권한이 없습니다. 결제 권한을 먼저 등록해 주세요.',
 ];
 
-/** now: 지금 시각(ms)을 주는 함수. 결제 권한의 유효기간과 만료를 이 시계로 정한다 */
-export function createFakeBackend({ now = Date.now } = {}) {
+/** 진행 중인 자동 결제를 멈출 때의 답 (AUTOPAY409_2) */
+const STARTED = [
+  409,
+  'AUTOPAY409_2',
+  '이미 결제가 시작돼 멈출 수 없습니다. 예약이 끝나면 내 여행에서 취소할 수 있습니다.',
+];
+
+/** now: 지금 시각(ms)을 주는 함수. 검색 · 주문 · 자동 결제의 진행과 결제 권한의 유효기간을 이 시계로 정한다. skip(ms) 으로 앞당긴다 */
+export function createFakeBackend({ now: clock = Date.now } = {}) {
+  let ahead = 0;
+  const now = () => clock() + ahead;
   const users = new Map(); // 계정 이름 → 사용자
   const access = new Map(); // access token → userId
   const refresh = new Map(); // refresh token → { userId, revoked }
@@ -718,6 +738,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
   let signingSeq = 0;
   let mandateSeq = 0;
   let autoPaymentOpen = false;
+  const autoPayments = []; // 켠 자동 결제. 번호는 켠 순서대로 붙는다
   const stepUps = new Map(); // 재확인 토큰 → { userId, action, targetId }. 확인하면 지운다
   const asking = new Map(); // userId → 진행 중인 재확인 { action, targetId }
   const orders = new Map(); // checkoutId → 주문. 여행자는 담지 않는다
@@ -791,10 +812,135 @@ export function createFakeBackend({ now = Date.now } = {}) {
     const saved = mandates.get(userId);
     return saved?.status === 'ACTIVE' && saved.validUntil >= seoulDate(at) ? saved : null;
   };
+  /** 주문 초안을 만들어 둔다. 승인하기 전에는 GET /checkouts/{id} 도 이 초안을 그대로 준다 */
+  const keepDraft = (search, picked, mandate, at) => {
+    const c = combinationOf(search);
+    const { flight, stay } = c;
+    const trip = tripOf(c);
+    const safeUntil = plusMonths(trip.flight.outbound.arrivingAt.slice(0, 10), 6);
+    const item = (merchantId, category, title, amount) => ({
+      merchantId,
+      category,
+      title,
+      amount,
+      searchedAmount: amount,
+    });
+    const flightNos = `${flight.outboundFlightNo} · ${flight.inboundFlightNo}`;
+    const checkoutId = orders.size + 1;
+    const expiresAt = at + 600_000;
+    const items = [
+      item(
+        'A',
+        'FLIGHT',
+        `${flight.airlineName} ${flightNos} (${flight.passengerCount}명)`,
+        c.flightAmount,
+      ),
+      item('B', 'STAY', `${stay.hotelName} ${stay.nights}박 · ${stay.roomType}`, c.stayAmount),
+    ];
+    const draft = {
+      checkoutId,
+      status: 'DRAFT',
+      orderName: `${flight.airlineName} 항공권 · ${stay.hotelName} ${stay.nights}박`,
+      items,
+      totalAmount: c.totalAmount,
+      currency: 'KRW',
+      priceChanged: false,
+      passkeyRequired: mandate.approvalMode !== 'AUTO_WITHIN_LIMIT',
+      expiresAt: iso(expiresAt),
+      card: { cardCompany: CARD.cardCompany, cardLast4: CARD.cardLast4 },
+      travelers: picked.map((t) => ({
+        travelerId: t.travelerId,
+        nameKo: t.nameKo,
+        familyName: t.familyName,
+        givenName: t.givenName,
+        passportNumberMasked: t.passport.numberMasked,
+        passportExpiresSoon: expiresBefore(t, safeUntil),
+      })),
+    };
+    orders.set(checkoutId, {
+      checkoutId,
+      userId: search.userId,
+      searchId: search.searchId,
+      versionNo: search.versionNo,
+      mandateId: mandate.mandateId,
+      totalAmount: c.totalAmount,
+      trip,
+      createdAt: at,
+      expiresAt,
+      draft,
+    });
+    return draft;
+  };
+
+  /** 끝나지 않은 자동 결제. 회원마다 하나뿐이다 */
+  const waitingOf = (userId) =>
+    autoPayments.find((p) => p.userId === userId && autoPaymentActive(p));
+  const putAutoPayment = (next) => (autoPayments[next.autoPaymentId - 1] = next);
+  /** 자동 결제가 기대는 검색 · 견적 · 주문 (AutoPaymentPreparer · AutoPaymentPayer). 금액 한도와 예산은 보지 않는다 */
+  const autoWorld = (at) => ({
+    searchOf: (p) => phase(searches.get(p.searchId)[p.versionNo - 1], at),
+    quote({ userId, searchId, versionNo, travelerIds }, when) {
+      const mandate = mandateOf(userId, when);
+      if (mandate?.approvalMode !== 'AUTO_AFTER_NOTICE') return 'MANDATE_UNAVAILABLE';
+      if (bookedOf(userId, when)) return 'DATE_CONFLICT';
+      if (travelerIds.length !== TRIP.adultCount) return 'TRAVELER_COUNT_MISMATCH';
+      const picked = travelerIds.map((id) => TRAVELERS.find((t) => t.travelerId === id));
+      const search = searches.get(searchId)[versionNo - 1];
+      const { checkoutId, orderName, totalAmount, currency, card } = keepDraft(
+        search,
+        picked,
+        mandate,
+        when,
+      );
+      const amount = totalAmount;
+      return { checkoutId, orderName, amount, searchedAmount: amount, currency, card };
+    },
+    approve({ userId, checkoutId }, when) {
+      const order = orders.get(checkoutId);
+      const mandate = mandateOf(userId, when);
+      if (order.expiresAt <= when) return 'QUOTE_EXPIRED';
+      if (mandate?.approvalMode !== 'AUTO_AFTER_NOTICE' || mandate.mandateId !== order.mandateId) {
+        return 'MANDATE_UNAVAILABLE';
+      }
+      if (bookedOf(userId, when)) return 'DATE_CONFLICT';
+      order.approvedAt = when;
+      return null;
+    },
+    outcomeOf({ checkoutId }) {
+      const { finishedAt } = checkoutProgress(orders.get(checkoutId), at);
+      return (
+        finishedAt && {
+          status: 'COMPLETED',
+          reason: null,
+          charge: 'PAID',
+          endedAt: Date.parse(finishedAt),
+        }
+      );
+    },
+  });
+  /** 확정된 여행이 있는가. 이 서버의 여행은 모두 같은 날짜라 하나라도 있으면 날짜가 겹친다 */
+  const bookedOf = (userId, at) =>
+    [...orders.values()].some(
+      (o) => o.userId === userId && tripStatus(checkoutProgress(o, at)) === 'CONFIRMED',
+    );
+  /** 자동 결제에 그사이 일어났어야 할 일을 적는다. 요청을 받을 때마다 부른다 */
+  const settleAutoPayments = () => {
+    const at = now();
+    for (const p of autoPayments.filter(autoPaymentActive)) {
+      putAutoPayment(advanced(p, at, autoWorld(at)));
+    }
+  };
+
   /** 자동 결제를 켤 수 없는 까닭. 켤 수 있으면 null (AutoPaymentReservationService.requireReady 와 같은 순서) */
   const autoPaymentBlock = (userId, at) => {
     const block = (code, message) => ({ code, message });
     if (!autoPaymentOpen) return block('AUTOPAY503_1', '지금은 자동 결제를 켤 수 없습니다.');
+    if (waitingOf(userId)) {
+      return block(
+        'AUTOPAY409_1',
+        '이미 기다리는 자동 결제가 있습니다. 먼저 멈춘 뒤 다시 켜 주세요.',
+      );
+    }
     const mandate = mandateOf(userId, at);
     if (!mandate) return block(...NO_MANDATE);
     if (mandate.approvalMode !== 'AUTO_AFTER_NOTICE') {
@@ -825,6 +971,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
     const path = new URL(req.url()).pathname;
     const bearer = (headers.authorization ?? '').replace(/^Bearer /, '');
     calls.push(`${req.method()} ${path}${bearer ? ' (토큰)' : ''}`);
+    settleAutoPayments();
     const send = (status, body) =>
       route.fulfill({
         status,
@@ -962,7 +1109,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
           },
           signedPayload: '{}',
           publicKey: { challenge: 'Zmxvdw', rpId: '127.0.0.1', allowCredentials: [] },
-          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+          expiresAt: new Date(now() + 300_000).toISOString(),
         });
       }
       case 'PUT /users/me/profile': {
@@ -1033,7 +1180,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
         if (path === '/trips' || path.startsWith('/trips/')) return tripRoute();
         if (path.startsWith('/shared-trips/')) return sharedTripRoute();
         if (path === '/payments' || path.startsWith('/notifications')) return historyRoute();
-        if (path === '/auto-payments/me') return autoPaymentRoute();
+        if (path.startsWith('/auto-payments/')) return autoPaymentRoute();
         // 권한 증명서(등록한 권한에 서명한 원문을 더해 준다)와 폐기. 없거나 남의 권한이면 MANDATE404_1
         if (['GET', 'DELETE'].includes(req.method()) && /^\/mandates\/\d+$/.test(path)) {
           const userId = access.get(bearer);
@@ -1196,66 +1343,11 @@ export function createFakeBackend({ now = Date.now } = {}) {
         if (picked.length !== c.flight.passengerCount) {
           return fail(400, 'CHECKOUT400_2', '여행자 수가 검색한 인원과 다릅니다.');
         }
-        const { outbound, inbound } = tripOf(c).flight;
-        const expiresBefore = (t, day) => t.passport.expiresOn < day;
-        if (picked.some((t) => expiresBefore(t, inbound.arrivingAt.slice(0, 10)))) {
+        if (picked.some((t) => expiresBefore(t, RETURN))) {
           return fail(400, 'CHECKOUT400_4', '여행이 끝나기 전에 만료되는 여권이 있습니다.');
         }
         if (!mandate) return noMandate();
-        const safeUntil = plusMonths(outbound.arrivingAt.slice(0, 10), 6);
-        const item = (merchantId, category, title, amount) => ({
-          merchantId,
-          category,
-          title,
-          amount,
-          searchedAmount: amount,
-        });
-        const { flight, stay } = c;
-        const flightNos = `${flight.outboundFlightNo} · ${flight.inboundFlightNo}`;
-        const checkoutId = orders.size + 1;
-        const expiresAt = at + 600_000;
-        const items = [
-          item(
-            'A',
-            'FLIGHT',
-            `${flight.airlineName} ${flightNos} (${flight.passengerCount}명)`,
-            c.flightAmount,
-          ),
-          item('B', 'STAY', `${stay.hotelName} ${stay.nights}박 · ${stay.roomType}`, c.stayAmount),
-        ];
-        // 승인하기 전에는 GET /checkouts/{id} 도 이 초안을 그대로 준다
-        const draft = {
-          checkoutId,
-          status: 'DRAFT',
-          orderName: `${flight.airlineName} 항공권 · ${stay.hotelName} ${stay.nights}박`,
-          items,
-          totalAmount: c.totalAmount,
-          currency: 'KRW',
-          priceChanged: false,
-          passkeyRequired: mandate.approvalMode !== 'AUTO_WITHIN_LIMIT',
-          expiresAt: iso(expiresAt),
-          card: { cardCompany: CARD.cardCompany, cardLast4: CARD.cardLast4 },
-          travelers: picked.map((t) => ({
-            travelerId: t.travelerId,
-            nameKo: t.nameKo,
-            familyName: t.familyName,
-            givenName: t.givenName,
-            passportNumberMasked: t.passport.numberMasked,
-            passportExpiresSoon: expiresBefore(t, safeUntil),
-          })),
-        };
-        orders.set(checkoutId, {
-          checkoutId,
-          userId,
-          searchId,
-          versionNo,
-          mandateId: mandate.mandateId,
-          totalAmount: c.totalAmount,
-          trip: tripOf(c),
-          createdAt: at,
-          expiresAt,
-          draft,
-        });
+        const draft = keepDraft(search, picked, mandate, at);
         return send(201, {
           isSuccess: true,
           code: 'COMMON201',
@@ -1317,17 +1409,28 @@ export function createFakeBackend({ now = Date.now } = {}) {
       return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
     }
 
-    // 자동 결제: 켤 수 있는지. 닫혀 있으면 켤 수 없는 까닭도 AUTOPAY503_1 이다
+    // 자동 결제: 켤 수 있는지와 멈추기. 닫혀 있으면 켤 수 없는 까닭도 AUTOPAY503_1 이다
     function autoPaymentRoute() {
       const userId = access.get(bearer);
       if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
       const at = now();
-      return ok({
-        serverTime: iso(at),
-        available: autoPaymentOpen,
-        blocked: autoPaymentBlock(userId, at),
-        pending: null,
-      });
+      if (req.method() === 'GET' && path === '/auto-payments/me') {
+        const pending = waitingOf(userId);
+        return ok({
+          serverTime: iso(at),
+          available: autoPaymentOpen,
+          blocked: autoPaymentBlock(userId, at),
+          pending: pending ? autoPaymentView(pending) : null,
+        });
+      }
+      const m = /^\/auto-payments\/(\d+)\/cancel$/.exec(path);
+      const found = m && autoPayments[Number(m[1]) - 1];
+      if (req.method() !== 'POST' || found?.userId !== userId) {
+        return fail(404, 'AUTOPAY404_1', '자동 결제를 찾을 수 없습니다.');
+      }
+      if (['PAYING', 'COMPLETED', 'FAILED'].includes(found.status)) return fail(...STARTED);
+      const next = putAutoPayment(stopped(found, 'USER', at));
+      return ok({ serverTime: iso(at), autoPayment: autoPaymentView(next) });
     }
 
     // 결제 내역 · 알림. 목록을 읽어도 읽음으로 바뀌지 않고, POST /notifications/read 가 그 번호까지 읽은 것으로 한다
@@ -1492,7 +1595,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
         }
         const running = [...searches.values()]
           .flat()
-          .some((s) => s.userId === userId && phase(s, Date.now()).status === 'IN_PROGRESS');
+          .some((s) => s.userId === userId && phase(s, now()).status === 'IN_PROGRESS');
         if (running) {
           return fail(
             409,
@@ -1500,16 +1603,45 @@ export function createFakeBackend({ now = Date.now } = {}) {
             '이미 진행 중인 검색이 있습니다. 끝나거나 취소한 뒤 다시 시작해 주세요.',
           );
         }
+        const { autoPayment, ...sentences } = body;
+        if (autoPayment) {
+          // 켤 수 없으면 검색도 시작하지 않는다
+          const { travelerIds, personalInfoAgreed } = autoPayment;
+          if (!travelerIds?.length || personalInfoAgreed !== true) {
+            return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+          }
+          const blocked = autoPaymentBlock(userId, now());
+          // 코드에 상태가 적혀 있다 (MANDATE404_2 → 404)
+          if (blocked) {
+            return fail(Number(/\d{3}/.exec(blocked.code)[0]), blocked.code, blocked.message);
+          }
+          if (travelerIds.some((id) => !TRAVELERS.find((t) => t.travelerId === id))) {
+            return fail(404, 'TRAVELER404_1', '여행자를 찾을 수 없습니다.');
+          }
+        }
         const search = {
           searchId: searches.size + 1,
           versionNo: 1,
           userId,
-          ...body,
+          ...sentences,
           revisionRequest: null,
-          startedAt: Date.now(),
+          startedAt: now(),
         };
         searches.set(search.searchId, [search]);
+        const reserved =
+          autoPayment &&
+          putAutoPayment({
+            autoPaymentId: autoPayments.length + 1,
+            ...newAutoPayment({
+              userId,
+              searchId: search.searchId,
+              versionNo: 1,
+              travelerIds: autoPayment.travelerIds,
+              createdAt: search.startedAt,
+            }),
+          });
         return ok({
+          autoPaymentId: reserved?.autoPaymentId ?? null,
           searchId: search.searchId,
           versionNo: 1,
           status: 'IN_PROGRESS',
@@ -1524,18 +1656,18 @@ export function createFakeBackend({ now = Date.now } = {}) {
         if (!Number.isInteger(limit) || limit < 1 || limit > 20) {
           return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
         }
-        const now = Date.now();
+        const at = now();
         const reopen = [...searches.values()]
           .filter((versions) => versions[0].userId === userId)
           .map((versions) =>
-            versions.findLast((s) => ['COMPLETED', 'IN_PROGRESS'].includes(phase(s, now).status)),
+            versions.findLast((s) => ['COMPLETED', 'IN_PROGRESS'].includes(phase(s, at).status)),
           )
           .filter(Boolean)
           .sort((a, b) => b.startedAt - a.startedAt || b.searchId - a.searchId)
           .slice(0, limit);
         return ok(
           reopen.map((s) => {
-            const p = phase(s, now);
+            const p = phase(s, at);
             // 문장 해석이 끝나기 전에는 목적지 · 일정 · 인원을 모른다
             const known = p.step !== 'PARSING';
             return {
@@ -1566,7 +1698,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
         if (req.method() === 'GET') {
           return ok(
             [...versions].reverse().map((s) => {
-              const p = phase(s, Date.now());
+              const p = phase(s, now());
               return {
                 versionNo: s.versionNo,
                 status: p.status,
@@ -1580,14 +1712,14 @@ export function createFakeBackend({ now = Date.now } = {}) {
         if (typeof body.revisionRequest !== 'string' || !body.revisionRequest.trim()) {
           return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
         }
-        if (phase(latest, Date.now()).status === 'IN_PROGRESS') {
+        if (phase(latest, now()).status === 'IN_PROGRESS') {
           return fail(409, 'SEARCH409_1', '이미 진행 중인 검색이 있습니다.');
         }
         const next = {
           ...latest,
           versionNo: latest.versionNo + 1,
           revisionRequest: body.revisionRequest.trim(),
-          startedAt: Date.now(),
+          startedAt: now(),
           canceledAt: undefined,
           selection: undefined,
           places: undefined,
@@ -1601,15 +1733,15 @@ export function createFakeBackend({ now = Date.now } = {}) {
           startedAt: iso(next.startedAt),
         });
       }
-      const m = /^\/searches\/(\d+)\/versions\/(\d+)(\/[a-z]+(?:\/map-info)?)?$/.exec(path);
+      const m = /^\/searches\/(\d+)\/versions\/(\d+)(\/[a-z-]+(?:\/map-info)?)?$/.exec(path);
       const versions = m && searches.get(Number(m[1]));
       if (!versions || versions[0].userId !== userId) {
         return fail(404, 'SEARCH404_1', '검색을 찾을 수 없습니다.');
       }
       const search = versions.find((s) => s.versionNo === Number(m[2]));
       if (!search) return fail(404, 'SEARCH404_2', '검색 버전을 찾을 수 없습니다.');
-      const now = Date.now();
-      const p = phase(search, now);
+      const at = now();
+      const p = phase(search, at);
       const parsed = p.step !== 'PARSING';
       const base = {
         searchId: search.searchId,
@@ -1639,7 +1771,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
           });
         case 'POST /cancel':
           if (p.status !== 'IN_PROGRESS') return fail(409, 'SEARCH409_2', '이미 끝난 검색입니다.');
-          search.canceledAt = now;
+          search.canceledAt = at;
           return ok({ searchId: search.searchId, versionNo: search.versionNo, status: 'CANCELED' });
         case 'GET ':
           return ok({
@@ -1673,6 +1805,12 @@ export function createFakeBackend({ now = Date.now } = {}) {
             priceCheckedAt: base.completedAt,
             destinationInfo: parsed ? DESTINATION : null,
           });
+        case 'GET /auto-payment': {
+          const found = autoPayments.find(
+            (a) => a.searchId === search.searchId && a.versionNo === search.versionNo,
+          );
+          return ok({ serverTime: iso(at), autoPayment: found ? autoPaymentView(found) : null });
+        }
         case 'GET /combination':
           if (p.status !== 'COMPLETED') {
             return fail(
@@ -1695,7 +1833,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
             return fail(400, 'COMBINATION400_3', '고를 수 없는 추가 선택입니다.');
           }
           search.selection = { flightOfferId: body.flightOfferId, stayOfferId: body.stayOfferId };
-          search.selectedAt = now;
+          search.selectedAt = at;
           return ok(combinationOf(search));
         }
         case 'GET /places':
@@ -1706,7 +1844,7 @@ export function createFakeBackend({ now = Date.now } = {}) {
             no: (search.places?.no ?? 0) + 1,
             stay: combinationOf(search).stay,
             revisions: [...(search.places?.revisions ?? []), body?.revisionRequest].filter(Boolean),
-            at: now,
+            at,
           };
           return ok(placesOf(search));
         case 'GET /places/map-info':
@@ -1749,6 +1887,10 @@ export function createFakeBackend({ now = Date.now } = {}) {
     /** 자동 결제를 연다 (서버의 TRUPASS_AUTO_PAYMENT_ENABLED 를 켠 것처럼) */
     openAutoPayment() {
       autoPaymentOpen = true;
+    },
+    /** 서버의 시각을 앞당긴다 (자동 결제의 3분을 실제로 기다리지 않게). 되돌릴 수는 없다 */
+    skip(ms) {
+      ahead += ms;
     },
     /** 지금까지 내준 access token 을 모두 만료시킨다 (30분이 지난 것처럼) */
     expireAccessTokens() {
