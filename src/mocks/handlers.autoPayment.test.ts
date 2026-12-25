@@ -201,6 +201,52 @@ describe('POST /auto-payments/{id}/cancel', () => {
   });
 });
 
+describe('결제하지 않았다는 알림', () => {
+  const notices = async () =>
+    (await call<Schemas['NotificationPage']>('GET', '/notifications')).result.items.map(
+      ({ type, subject, checkoutId, searchId }) => ({ type, subject, checkoutId, searchId }),
+    );
+  const NOT_PAID = { type: 'AUTO_PAYMENT_NOT_PAID', checkoutId: null, searchId: 2 };
+
+  it('견적을 받기 전에 끝나면 주문 이름 대신 "AI 자동 결제"로 한 번만 알린다', async () => {
+    readyToPay(AUTO);
+    await start({ ...both, travelerIds: [1] });
+    expect(await notices()).toEqual([]);
+    endSearch();
+    pass(4000);
+    expect(await notices()).toEqual([{ ...NOT_PAID, subject: 'AI 자동 결제' }]);
+    expect(await notices()).toHaveLength(1);
+  });
+
+  it('예정 시각에 승인하지 못해도 주문 이름으로 알린다', async () => {
+    const { sign } = readyToPay(AUTO);
+    await start(both);
+    endSearch();
+    pass(4000);
+    const { orderName } = await stateOf();
+    sign({ approvalMode: 'PASSKEY_EVERY_PAYMENT' });
+    pass(WAIT_MS + 2000);
+    expect(await stateOf()).toMatchObject({ status: 'FAILED', charge: 'NONE' });
+    expect(await notices()).toEqual([{ ...NOT_PAID, subject: orderName }]);
+  });
+
+  it('사용자가 멈춘 것은 알리지 않고, 결제한 것은 예약의 결과로 알린다', async () => {
+    readyToPay(AUTO);
+    await start(both);
+    await call('POST', '/auto-payments/1/cancel');
+    endSearch();
+    pass(60_000);
+    expect(await notices()).toEqual([]);
+    expect((await start(both)).result.autoPaymentId).toBe(2);
+    pass(WAIT_MS * 3);
+    await notices(); // 이때 승인한 것으로 적힌다. 예약이 끝날 때까지 더 기다린다
+    pass(WAIT_MS);
+    expect((await notices()).map((n) => [n.type, n.searchId])).toEqual([
+      ['BOOKING_CONFIRMED', null],
+    ]);
+  });
+});
+
 describe('메일 링크로 멈추기 (POST /auto-payments/cancel-by-token)', () => {
   /** 로그인 토큰 없이 보낸다. authorization 을 주면 그 값을 붙인다 */
   async function stopByMail(token: unknown, authorization?: string) {
