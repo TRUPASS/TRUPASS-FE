@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { startRegistration } from '@simplewebauthn/browser';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { clearOnSignOut } from '@/app/clearOnSignOut';
@@ -11,7 +12,7 @@ import { passkeyError, RESETS_PER_DAY, type PasskeyErrorCode } from '@/mocks/fix
 import { queryKeys } from '@/shared/api/queries/keys';
 import { nextAsk } from '@/shared/api/queries/passkeyReset';
 import { session } from '@/shared/auth/session';
-import { installFakePasskey } from '@/test/fakePasskey';
+import { ceremonyError, installFakePasskey } from '@/test/fakePasskey';
 import { signInMock, signInMockElsewhere } from '@/test/mockSession';
 import { newQueryClient, renderWithQuery } from '@/test/render';
 import { server } from '@/test/server';
@@ -142,22 +143,61 @@ describe('패스키 초기화', () => {
     expect(mockDb.paymentMethodsOf(user.userId)).toHaveLength(0);
   });
 
-  it('방금 초기화했으면 카드가 이미 지워졌으므로 카드가 삭제된다고 또 알리지 않는다. 새로 등록했다가 지우면 다시 알린다', async () => {
+  describe('끝낸 뒤 새로 등록하기 전의 카드 안내', () => {
     const oldCards = /^예전에 등록한 카드가 있으면/;
-    signIn({ waited: HOUR });
-    openPasskeys();
-    await agree();
-    await click('패스키 초기화');
-    const register = await screen.findByRole('button', { name: '패스키 등록' });
-    expect(screen.queryByText(oldCards)).toBeNull();
-    expect(register).not.toHaveAccessibleDescription();
+    const registerButton = () => screen.findByRole('button', { name: '패스키 등록' });
+    async function reset() {
+      const user = signIn({ waited: HOUR });
+      openPasskeys();
+      await agree();
+      await click('패스키 초기화');
+      await registerButton();
+      return user;
+    }
+    async function removeLast() {
+      await userEvent.click(await screen.findByRole('button', { name: '삭제' }));
+      await userEvent.click(screen.getByRole('button', { name: '삭제 확인' }));
+      expect(await screen.findByText('패스키를 삭제했습니다.')).toBeInTheDocument();
+    }
 
-    await userEvent.click(register);
-    expect(await screen.findByText('패스키를 등록했습니다.')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: '삭제' }));
-    await userEvent.click(screen.getByRole('button', { name: '삭제 확인' }));
-    expect(await screen.findByText('패스키를 삭제했습니다.')).toBeInTheDocument();
-    expect(screen.getByText(oldCards)).toBeInTheDocument();
+    it('카드가 이미 지워졌으므로 알리지 않는다. 등록을 취소해도 같다', async () => {
+      await reset();
+      expect(screen.queryByText(oldCards)).toBeNull();
+      expect(await registerButton()).not.toHaveAccessibleDescription();
+
+      vi.mocked(startRegistration).mockRejectedValueOnce(ceremonyError('NotAllowedError'));
+      await userEvent.click(await registerButton());
+      expect(await screen.findByText('취소했습니다.')).toBeInTheDocument();
+      expect(screen.queryByText(oldCards)).toBeNull();
+    });
+
+    it('새로 등록한 패스키를 지우면, 그사이 카드를 등록했을 수 있으므로 다시 알린다', async () => {
+      await reset();
+      await userEvent.click(await registerButton());
+      expect(await screen.findByText('패스키를 등록했습니다.')).toBeInTheDocument();
+
+      await removeLast();
+      expect(screen.getByText(oldCards)).toBeInTheDocument();
+      expect(await registerButton()).toHaveAccessibleDescription(oldCards);
+    });
+
+    it('다른 기기에서 등록한 패스키를 이 화면이 늦게 알았어도, 그것을 지우면 다시 알린다', async () => {
+      const { userId } = await reset();
+      mockDb.addPasskey({
+        userId,
+        credentialId: 'cred-elsewhere',
+        transports: ['hybrid'],
+        backedUp: false,
+      });
+      mockDb.addPaymentMethod({ userId, cardLast4: '1234' });
+      // 이 화면의 빈 목록은 낡았다. 등록이 거절된 뒤 목록을 다시 읽어 그 패스키가 보인다
+      await userEvent.click(await registerButton());
+
+      await removeLast();
+      expect(mockDb.paymentMethodsOf(userId)).toHaveLength(1);
+      expect(screen.getByText(oldCards)).toBeInTheDocument();
+      expect(await registerButton()).toHaveAccessibleDescription(oldCards);
+    });
   });
 
   it('확인한 뒤 다른 요청으로 바뀌었으면 다시 확인받는다', async () => {
