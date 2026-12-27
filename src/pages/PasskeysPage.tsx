@@ -6,6 +6,7 @@ import { routes } from '@/app/routes';
 import { forgetGoogleSelection } from '@/features/auth/gis';
 import { signOutToLogin } from '@/features/auth/relogin';
 import {
+  FIRST_PASSKEY_MESSAGE,
   LAST_PASSKEY_MESSAGE,
   RELOGIN_MESSAGE,
   UNSUPPORTED_MESSAGE,
@@ -136,7 +137,8 @@ function PasskeyRow({
  * 패스키 관리. 계정 메뉴의 [패스키 관리]를 누르면 온다.
  * 등록한 패스키를 보여 주고, 새로 등록하거나 삭제한다. 패스키는 결제수단 변경 · 회원 탈퇴 같은 민감한 동작 전에 본인 확인에 쓴다.
  * - 첫 패스키: [패스키 등록] 한 번에 만든다 (방금 로그인한 상태여야 한다. 아니면 다시 로그인하도록 안내한다).
- *   예전 카드가 남아 있으면 서버가 카드를 지우고 결제 권한을 폐기한 뒤 등록한다. 카드 화면에 지워진 카드가 남지 않게 함께 다시 읽는다.
+ *   예전 카드가 남아 있으면 서버가 카드를 지우고 결제 권한을 폐기한 뒤 등록한다. 누르기 전에 이것을 알리고, 카드 화면에 지워진 카드가
+ *   남지 않게 함께 다시 읽는다.
  * - 추가: [패스키 추가]로 기존 패스키로 본인을 확인한 뒤, [새 패스키 만들기]로 만든다.
  *   한 번의 클릭에는 패스키 창을 하나만 띄운다 (Safari 는 두 번째 창을 막는다).
  * - 삭제: 한 번 더 묻고, 패스키로 본인을 확인한 뒤 지운다. 하나 남은 패스키면 지우기 전에 카드가 어떻게 되는지 알린다.
@@ -159,9 +161,10 @@ export function PasskeysPage() {
   /** [삭제]를 눌러 한 번 더 묻는 패스키 */
   const [asking, setAsking] = useState<number | null>(null);
 
-  /** 초기화를 막 끝냈다. 이어서 할 [패스키 등록]으로 초점을 옮긴다 */
+  /** 초기화를 막 끝냈다. 이어서 할 [패스키 등록]으로 초점을 옮긴다. 카드도 이미 지워졌으므로 등록하면 지워진다고 알리지 않는다 */
   const [resetDone, setResetDone] = useState(false);
   const registerButton = useRef<HTMLButtonElement>(null);
+  const oldCardsNote = useId();
 
   const passkeys = signedIn ? (query.data ?? []) : [];
   const loading = signedIn && query.isPending;
@@ -207,6 +210,7 @@ export function PasskeysPage() {
     try {
       await completeRegistration(await prepareRegistration(false));
       await oldCards.forgetAll();
+      setResetDone(false);
       setNotice({ tone: 'ok', text: '패스키를 등록했습니다.' });
     } catch (error) {
       // 패스키 창만 닫았으면 서버에서 바뀐 것이 없다. 그 밖에는 등록하지 못했어도 예전 카드가 이미 지워졌을 수 있어 모두 다시 읽는다.
@@ -362,12 +366,18 @@ export function PasskeysPage() {
             {empty && (
               <div className="pnl-b">
                 <p className="t-md">등록된 패스키가 없습니다</p>
+                {!resetDone && (
+                  <Note>
+                    <span id={oldCardsNote}>{FIRST_PASSKEY_MESSAGE}</span>
+                  </Note>
+                )}
                 <div className="row">
                   <Button
                     ref={registerButton}
                     kind="pri"
                     icon="add"
                     disabled={blocked}
+                    aria-describedby={resetDone ? undefined : oldCardsNote}
                     onClick={() => void registerFirst()}
                   >
                     {busy === 'register' ? '등록하는 중' : '패스키 등록'}
