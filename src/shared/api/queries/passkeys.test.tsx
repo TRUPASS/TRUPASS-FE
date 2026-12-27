@@ -1,5 +1,6 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook } from '@testing-library/react';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { renderHook, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { queryKeys } from './keys';
 import { useOldCardsRemoval } from './passkeys';
 
@@ -14,15 +15,16 @@ const CHANGED = {
   알림: queryKeys.notificationList(ME),
 };
 
+const wrapperOf = (client: QueryClient) =>
+  function Wrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  };
+
 function open() {
   const client = new QueryClient();
   for (const key of [...Object.values(CHANGED), queryKeys.travelers])
     client.setQueryData(key, '전');
-  const { result } = renderHook(() => useOldCardsRemoval(), {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  });
+  const { result } = renderHook(() => useOldCardsRemoval(), { wrapper: wrapperOf(client) });
   return { client, removal: result.current };
 }
 
@@ -48,4 +50,42 @@ describe('예전 카드가 지워졌을 때 받아 둔 값 (useOldCardsRemoval)'
     }
     expect(client.getQueryState(queryKeys.travelers)?.isInvalidated).toBe(false);
   });
+
+  it.each(['forgetAll', 'reloadAll'] as const)(
+    '%s: 권한 증명서는 버린다. 폐기됐을 수 있는 권한이 유효로 보이지 않는다',
+    async (how) => {
+      const { client, removal } = open();
+      client.setQueryData(queryKeys.mandateCertificate(7), { status: 'ACTIVE' });
+
+      await removal[how]();
+
+      expect(client.getQueryData(queryKeys.mandateCertificate(7))).toBeUndefined();
+    },
+  );
+
+  it.each(['forgetAll', 'reloadAll'] as const)(
+    '%s: 카드 화면이 처음 묻는 중이었으면 새로 묻는다. 지우기 전에 읽은 목록이 늦게 와도 남지 않는다',
+    async (how) => {
+      const answers: ((list: string) => void)[] = [];
+      const { result } = renderHook(
+        () => ({
+          removal: useOldCardsRemoval(),
+          cards: useQuery({
+            queryKey: queryKeys.paymentMethods,
+            queryFn: () => new Promise<string>((answer) => answers.push(answer)),
+          }),
+        }),
+        { wrapper: wrapperOf(new QueryClient()) },
+      );
+      await waitFor(() => expect(answers).toHaveLength(1));
+
+      const done = result.current.removal[how]();
+      await waitFor(() => expect(answers).toHaveLength(2));
+      answers[0]!('지우기 전');
+      answers[1]!('지운 뒤');
+      await done;
+
+      await waitFor(() => expect(result.current.cards.data).toBe('지운 뒤'));
+    },
+  );
 });
