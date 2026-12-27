@@ -173,6 +173,9 @@ export function PasskeysPage() {
   const full = passkeys.length >= PASSKEY_LIMIT;
   const blocked = !supported || !signedIn || busy !== null;
 
+  // 초기화한 뒤에 등록한 패스키가 보이면(다른 탭 · 기기에서 한 것도) 그 뒤로는 카드도 다시 있을 수 있다. 막 끝낸 상태를 마친다
+  if (resetDone && passkeys.length > 0) setResetDone(false);
+
   const empty = !loading && !loadFailed && passkeys.length === 0;
   useEffect(() => {
     if (resetDone && empty) registerButton.current?.focus();
@@ -210,7 +213,6 @@ export function PasskeysPage() {
     try {
       await completeRegistration(await prepareRegistration(false));
       await oldCards.forgetAll();
-      setResetDone(false);
       setNotice({ tone: 'ok', text: '패스키를 등록했습니다.' });
     } catch (error) {
       // 패스키 창만 닫았으면 서버에서 바뀐 것이 없다. 그 밖에는 등록하지 못했어도 예전 카드가 이미 지워졌을 수 있어 모두 다시 읽는다.
