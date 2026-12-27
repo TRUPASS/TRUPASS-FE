@@ -277,6 +277,14 @@ export const session = {
     session.get();
     return ended;
   },
+  /**
+   * 마지막으로 끝난 이유. 이미 알린 것과, 이 탭을 닫아 둔 사이에 다른 탭에서 끝난 것도 들어 있다. 다시 로그인하면 사라진다.
+   * 저장소에 적힌 이유를 먼저 본다(저장소를 못 쓰면 이 탭이 본 이유)
+   */
+  lastEnd(): SessionEnd | null {
+    session.get();
+    return readEnd() ?? ended;
+  },
   /** 끝난 이유를 화면에 알렸다. 같은 안내를 다시 띄우지 않는다 */
   noticed() {
     if (ended === null) return;

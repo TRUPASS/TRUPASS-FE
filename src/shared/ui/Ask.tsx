@@ -1,5 +1,5 @@
 import { useImperativeHandle, useRef, useState, type Ref } from 'react';
-import { prompts, type PromptKey } from '@/shared/lib/prompts';
+import { prompts, usePrompts, type PromptKey } from '@/shared/lib/prompts';
 import { Icon } from './Icon';
 import type { IconName } from './icons';
 
@@ -48,6 +48,7 @@ interface AskProps {
 
 /**
  * 문장 검색 상자 (랜딩 · 새 검색). 적는 대로 sessionStorage 에 담아 다음 화면으로 넘긴다.
+ * 적어 둔 문장이 지워지면(로그아웃 · 탈퇴 · 다른 사람의 로그인) 떠 있는 칸도 함께 비운다.
  */
 export function Ask({
   prompt: p,
@@ -60,7 +61,14 @@ export function Ask({
   onSubmit,
   ref,
 }: AskProps) {
-  const [value, setValue] = useState(() => prompts.get()[p.k] || (filled ? p.v : ''));
+  const saved = usePrompts()[p.k];
+  const [value, setValue] = useState(saved || (filled ? p.v : ''));
+  const [before, setBefore] = useState(saved);
+  if (saved !== before) {
+    setBefore(saved);
+    // 손님이 지운 칸은 빈 문장('')으로 남는다. 없어진 것(undefined)은 로그인한 사람이 바뀌어 지워진 것이다
+    if (saved === undefined) setValue('');
+  }
   const input = useRef<HTMLInputElement>(null);
   const answer = value.trim();
 
