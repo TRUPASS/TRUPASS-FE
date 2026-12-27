@@ -37,7 +37,8 @@ cp .env.example .env.local
 
 `VITE_` 로 시작하는 값은 빌드 결과물(브라우저)에 그대로 노출됩니다. 비밀 값은 넣지 마세요.
 `pnpm build` 는 환경 변수를 먼저 검사해서, 시크릿(Google client secret `GOCSPX-…`, 토스 시크릿 키 `…_sk_…`)이 들어 있거나
-클라이언트 ID 모양이 틀리면 빌드를 멈춥니다 (`config/env-guard.ts`).
+클라이언트 ID 모양이 틀리면 빌드를 멈춥니다 (`config/env-guard.ts`). 토스 라이브 키(`live_…`)를 넣었거나, Vercel 운영 빌드에
+`VITE_USE_MOCK=true` 가 들어 있어도 멈춥니다. 지금은 테스트 결제만 하고, 운영에 가짜 로그인이 올라가면 안 되기 때문입니다.
 
 ### 3. 실행
 
@@ -98,12 +99,7 @@ http://localhost:5173 을 열면 랜딩부터 결제 완료 · 내 여행까지 
 검색 중 · 검색 결과는 주소에 `?searchId=12&versionNo=1` 이 붙으면 백엔드 검색 API 로 그리고, 없으면 예시 화면입니다. 아래 [검색 (API)](#검색-api).
 결제 확인 · 진행 · 완료는 로그인했으면 늘 백엔드 주문 API 로 그립니다. 주소에 번호가 없으면 예시 대신 안내를 보여 줍니다. 아래 [결제 (주문 API)](#결제-주문-api). 내 여행도 로그인했으면 늘 백엔드 API 로 그립니다. 아래 [내 여행 (API)](#내-여행-api).
 
-아래는 디자인 틀 밖의 화면입니다. 예전 API 연동 뼈대(`/chat` · `/packages/:requestId` · `/checkout/:checkoutId` · `/checkout/:checkoutId/approve`)는 지금 흐름(검색 → 장소 → 결제)이 대신해 지웠습니다.
-
-| 경로                | 페이지                                  |
-| ------------------- | --------------------------------------- |
-| `/payments/success` | 토스 결제 성공 (`toss.ts` 의 성공 주소) |
-| `/payments/fail`    | 토스 결제 실패                          |
+디자인 틀 밖의 화면은 없는 주소를 열었을 때의 안내뿐입니다. 예전 API 연동 뼈대(`/chat` · `/packages/:requestId` · `/checkout/:checkoutId` · `/checkout/:checkoutId/approve`)는 지금 흐름(검색 → 장소 → 결제)이 대신해 지웠습니다. 결제는 등록한 카드로 백엔드가 하므로 토스 결제창이 돌아오는 주소도 없습니다. 카드 등록창은 `/account/payment-methods?card=…` 로 돌아옵니다.
 
 ## 디자인 시스템
 
@@ -308,7 +304,7 @@ TRUPASS 용 OAuth 2.0 클라이언트(웹 애플리케이션)는 발급되어 �
 - **여는 방법**: 회원 정보 입력 · 재동의 · 설정의 [보기]는 창으로 띄우고, 앱 화면의 푸터는 새 탭으로 엽니다. 적거나 고르던 내용이 사라지지 않게 하기 위해서입니다. 랜딩의 푸터와 로그인 화면의 링크는 같은 탭에서 엽니다.
 - **판**: 글의 판(`documents.ts` 의 `version`)과 서버의 판(`GET /terms`)이 다른 약관은 체크할 수 없고 새로고침을 권합니다(`textMatches`). 저장 직전과 설정에서 마케팅 수신을 켜기 직전에도 다시 봅니다. 전자금융거래 이용약관은 서버에 동의 항목이 없어 읽기만 합니다.
 - **판을 올릴 때**: 초안을 확정하거나 글 · 시행일을 고치면 반드시 판을 올립니다. 서버는 동의한 판만 기록하므로, 같은 판에서 글을 고치면 누가 어느 글에 동의했는지 알 수 없고 재동의도 받지 못합니다. FE 의 글과 백엔드의 판을 함께 올립니다. 한쪽만 배포된 동안에는 새 가입과 재동의를 받지 못합니다.
-- **운영에 올리기 전에 할 일**: 개인정보 처리방침에 일정 공유 링크와 결제하지 않은 주문을 더했지만 판은 아직 `v1` 입니다. 백엔드의 판(`TermsType.PRIVACY_COLLECTION`)이 `v1` 이라 FE 만 올리면 가입과 재동의가 막히기 때문입니다. `main` 에 올릴 때 백엔드의 판과 `documents.ts` 의 `privacy.version` 을 함께 올립니다.
+- **운영에 올리기 전에 할 일**: 개인정보 처리방침의 법률 검토입니다. 처음 만든 뒤 일정 공유 링크 · 결제하지 않은 주문 · 자동 결제 · 로그아웃하면 지우는 검색 문장 · 탈퇴하면 지우는 정보와 남는 기록을 고쳤지만 판은 아직 `v1` 입니다. 법률 검토 전 초안이고, 백엔드의 판(`TermsType.PRIVACY_COLLECTION`)도 `v1` 이라 FE 만 올리면 가입과 재동의가 막히기 때문입니다. 그전까지는 `v1` 에 동의한 사람이 어느 글에 동의했는지 구분되지 않습니다. 검토를 마치고 글을 확정할 때 백엔드의 판과 `documents.ts` 의 `privacy.version` 을 함께 올립니다.
 
 ### 설정 (`/account`)
 
@@ -425,7 +421,7 @@ DELETE /travelers/{id}                 여행자 삭제
 검색할 때 자동 결제를 켜면 서버가 1순위 조합을 메일로 알리고 3분 뒤 등록한 카드로 결제합니다. 계약은 백엔드의 `docs/auto-payment-api.md` 이고, 화면은 결제를 요청하지 않고 상태만 읽습니다(`src/shared/api/autoPayment.ts`).
 
 - **보여 주는 때**: `GET /auto-payments/me` 의 `available` 이 true 일 때만 보여 줍니다(`useAutoPaymentOpen`). 묻는 중이거나 실패했으면 숨기고, 오류를 알리지 않습니다.
-- **테스트 결제 안내**: 지금은 서버가 토스 테스트 키만 받으므로 새 검색의 스위치를 켰을 때, 남은 시간 화면, 결제 권한 등록에서 자동 결제 방식을 골랐을 때 테스트 결제라고 알립니다. 서버가 알려 주는 값이 아니라 `TestPaymentNote.tsx` 에 고정해 둔 문장입니다. 실제 결제로 바꿀 때 이 파일과 쓰는 세 곳, 이 문장을 확인하는 테스트(`SearchAutoPay` · `AutoPayPage` · `MandatePage`)와 흐름 검사의 `TEST_PAYMENT` 를 함께 지웁니다.
+- **테스트 결제 안내**: 지금은 서버가 토스 테스트 키만 받으므로 새 검색의 스위치를 켰을 때, 남은 시간 화면, 결제 권한 등록에서 자동 결제 방식을 골랐을 때 테스트 결제라고 알립니다. 서버가 알려 주는 값이 아니라 `TestPaymentNote.tsx` 에 고정해 둔 문장입니다. 실제 결제로 바꿀 때 이 파일과 쓰는 세 곳, 이 문장을 확인하는 테스트(`SearchAutoPay` · `AutoPayPage` · `MandatePage`)와 흐름 검사의 `TEST_PAYMENT`, 라이브 키(`live_…`)를 막는 빌드 검사(`config/env-guard.ts` 의 `TOSS_LIVE_KEY` 와 그 테스트)를 함께 지웁니다.
 - **승인 방식**: 결제 권한 등록에 "조합을 메일로 알리고 3분 뒤 자동 결제"(`AUTO_AFTER_NOTICE`)가 더해집니다. 항공권과 숙소를 모두 허용해야 하므로 하나라도 꺼져 있으면 서명하기 전에 막습니다. `AUTO_WITHIN_LIMIT` 는 직접 결제할 때 본인 확인을 건너뛰는 방식이고 자동 결제에 동의한 것이 아닙니다.
 - **새 검색의 스위치** (`src/features/autoPay`): 늘 꺼진 채로 시작하고 검색할 때마다 직접 켭니다. 켠 것 · 고른 여행자 · 동의는 화면의 상태로만 두고(`useAutoPayChoice`) 주소나 저장소에 남기지 않습니다. 로그인하고 돌아오거나 랜딩에서 시작한 검색(`?start=1`)에는 켜지지 않습니다. 켠 채로 로그인이 풀렸으면 로그인만 하고 돌아오게 하고 검색을 이어 시작하지 않습니다. 다른 탭에서 로그아웃했다가 같은 사람이 다시 로그인해도 꺼집니다(`Session.signedInAt`).
 - **켤 수 없을 때**: `blocked` 의 까닭과 갈 곳을 보여 줍니다(`blocked.ts`). 켠 뒤에 막히거나, 여행자 · 여권 정보 · 동의가 모자라면 끄지 않고 시작을 막습니다. 켠 사이 서버가 닫혔으면 끄고, 껐다는 것을 알린 뒤 다시 누르게 합니다. `POST /searches` 가 거절되면 검색도 시작되지 않은 것이므로 `autoPayment` 를 빼고 다시 보내지 않습니다.
@@ -639,7 +635,7 @@ src/
 ├── shared/
 │   ├── api/    # client.ts, auth.ts(로그인 · 로그아웃), profile.ts(내 정보 · 회원 정보 · 약관 · 탈퇴), travelers.ts, schema.d.ts(생성물), queries/
 │   ├── auth/   # 로그인 상태(session), 토큰을 붙이고 바꾸는 fetch(authFetch), 로그인 방식(mode)
-│   ├── lib/    # env, format, cx, prompts(적어 둔 검색 문장), passkey, toss(카드 등록창, 결제 요청은 스텁)
+│   ├── lib/    # env, format, cx, prompts(적어 둔 검색 문장), passkey, toss(카드 등록창)
 │   ├── sample/ # 화면을 채우는 예시 데이터
 │   └── ui/     # 공용 컴포넌트
 ├── styles/     # 디자인 시스템 CSS (tokens, components, screens)
@@ -667,10 +663,11 @@ Vercel GitHub 연동으로 배포합니다 (CI 워크플로에는 포함하지 �
    | `VITE_GOOGLE_CLIENT_ID` | 클라이언트 ID — **운영 백엔드가 생긴 뒤에** | 넣지 않음                 |
    | `VITE_API_BASE_URL`     | 운영 백엔드 주소 (`https://…`)              | 넣지 않음                 |
    | `VITE_USE_MOCK`         | `false`                                     | `true`                    |
-   | `VITE_TOSS_CLIENT_KEY`  | 토스 클라이언트 키                          | 토스 테스트 클라이언트 키 |
+   | `VITE_TOSS_CLIENT_KEY`  | 토스 테스트 클라이언트 키 (`test_ck_…`)     | 토스 테스트 클라이언트 키 |
    - Preview 는 Mock 로그인으로 백엔드 없이 확인합니다 (미리보기 주소에서는 Google 버튼이 동작하지 않음).
    - Production 에 `VITE_GOOGLE_CLIENT_ID` 만 넣고 `VITE_API_BASE_URL` 이 없거나 localhost · http 이면 **빌드가 실패**합니다.
      실패한 빌드는 배포되지 않으니 이전 배포가 그대로 남습니다. 운영 백엔드가 아직 없으면 Production 은 비워 두세요(로그인 없이 화면만 이어 봄).
+   - Production 에 `VITE_USE_MOCK=true` 를 넣거나, 어느 환경이든 토스 라이브 키(`live_…`)를 넣어도 **빌드가 실패**합니다.
 
 4. **Settings → General → Node.js Version** 을 26.x 로 설정
 5. 이후 PR 마다 프리뷰 URL 이 생성되고 `main` 머지 시 프로덕션에 배포됩니다.

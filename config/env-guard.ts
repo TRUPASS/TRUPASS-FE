@@ -14,6 +14,8 @@ const GOOGLE_CLIENT_ID = /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/;
 const GOOGLE_CLIENT_SECRET = /GOCSPX-/i;
 /** 토스페이먼츠 시크릿 키는 test_sk_ / live_sk_ (클라이언트 키는 _ck_, 결제위젯 키는 _gck_) */
 const TOSS_SECRET_KEY = /^(test|live)_(g?sk)_/;
+/** 실제 결제에 쓰는 토스 키는 live_ 로 시작한다 */
+const TOSS_LIVE_KEY = /^live_/;
 
 const isLocalUrl = (url: string) =>
   /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/.test(url);
@@ -79,7 +81,26 @@ export function checkEnv(env: Record<string, string | undefined>, vercelEnv?: st
     }
   }
 
-  // 4. 운영에서 지도 키는 있는데 지도 ID 가 없을 때 (앱은 Google 의 시험용 DEMO_MAP_ID 를 쓴다)
+  // 4. 운영에 가짜 로그인(Mock)이 올라가지 않게 한다
+  if (vercelEnv === 'production' && value('VITE_USE_MOCK') === 'true') {
+    issues.push({
+      level: 'error',
+      message:
+        'Vercel 운영 빌드에 VITE_USE_MOCK=true 가 들어 있습니다. 운영 화면이 백엔드 대신 가짜 로그인과 예시 응답으로 동작합니다. Production 의 VITE_USE_MOCK 을 false 로 바꾸세요. Mock 은 Preview 에만 씁니다.',
+    });
+  }
+
+  // 5. 아직 실제 결제를 하지 않는다. 화면은 테스트 결제라고 안내하고(TestPaymentNote.tsx) 서버도 테스트 키만 받는다. 실제 결제로 바꿀 때 함께 지운다
+  const tossKey = value('VITE_TOSS_CLIENT_KEY');
+  if (TOSS_LIVE_KEY.test(tossKey) && !TOSS_SECRET_KEY.test(tossKey)) {
+    issues.push({
+      level: 'error',
+      message:
+        'VITE_TOSS_CLIENT_KEY 가 토스페이먼츠 라이브 키(live_…)입니다. 화면은 테스트 결제라고 안내하고 서버도 테스트 키만 받습니다. 테스트 클라이언트 키(test_ck_…)를 넣으세요.',
+    });
+  }
+
+  // 6. 운영에서 지도 키는 있는데 지도 ID 가 없을 때 (앱은 Google 의 시험용 DEMO_MAP_ID 를 쓴다)
   if (
     vercelEnv === 'production' &&
     value('VITE_GOOGLE_MAPS_API_KEY') &&

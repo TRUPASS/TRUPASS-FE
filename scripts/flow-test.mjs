@@ -893,6 +893,20 @@ if (only !== 'auto') {
       legal.every((x) => x.over.length === 0),
     JSON.stringify(legal),
   );
+  // 결제는 등록한 카드로 백엔드가 한다. 토스 결제창이 돌아오던 주소는 이제 없다
+  const dead = [];
+  for (const path of [
+    '/payments/success?paymentKey=x&orderId=y&amount=1',
+    '/payments/fail?code=X',
+  ]) {
+    await page.goto(url(path));
+    dead.push(await page.textContent('main', { timeout: 4000 }).catch(() => ''));
+  }
+  ok(
+    '쓰지 않는 결제 주소를 열면 없는 주소라고 알린다 (개발용 문구가 보이지 않는다)',
+    dead.every((text) => text.includes('페이지를 찾을 수 없습니다') && !text.includes('TODO')),
+    dead.join(' | '),
+  );
   await page.goto(url('/results'));
   await page.waitForTimeout(900);
   await page.tap('.dock-h');

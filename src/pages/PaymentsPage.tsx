@@ -4,7 +4,7 @@ import { PaymentsScreen } from '@/features/payments/PaymentsScreen';
 import { useSignedInUser } from '@/shared/auth/member';
 import { Note } from '@/shared/ui/Status';
 
-/** 결제 내역. 상단 메뉴(모바일은 계정 메뉴)의 [결제 내역]으로 온다. 토스가 돌아오는 /payments/success · fail 과는 다른 화면이다 */
+/** 결제 내역. 상단 메뉴(모바일은 계정 메뉴)의 [결제 내역]으로 온다 */
 export function PaymentsPage() {
   const owner = useSignedInUser()?.userId;
   return (
