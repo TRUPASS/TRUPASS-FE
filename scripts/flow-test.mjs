@@ -1764,16 +1764,19 @@ if (only !== 'auto') {
 /* 6-2) 마지막 패스키를 지우고 새로 등록하면 예전 카드가 없어진다. 새로고침하지 않고 카드 화면으로 돌아와도 남아 보이지 않는다 */
 if (only !== 'auto') {
   const { ctx, page } = await open(D);
-  // 계정 메뉴로만 화면을 옮긴다: 새로고침하면 받아 둔 카드 목록이 사라져 결함이 드러나지 않는다
-  const menuTo = async (name, path) => {
+  // 계정 메뉴로만 화면을 옮긴다: 새로고침하면 받아 둔 카드 목록이 사라져 결함이 드러나지 않는다.
+  // 주소가 먼저 바뀌고 잠깐은 앞 화면이 남아 있으므로, 가려는 화면에만 있는 제목의 패널을 기다린다
+  const menuTo = (name, path, title) => async () => {
     await page.click('.hdr .me');
     await go(
       page,
       (u) => u.pathname === path,
       () => page.click(`.me-menu .me-it:has-text("${name}")`),
-      '.pnl .doc, .pnl:has-text("없습니다")',
+      `.pnl:has-text("${title}"):has(.doc), .pnl:has-text("${title}가 없습니다")`,
     );
   };
+  const toCards = menuTo('결제수단', '/account/payment-methods', '등록된 카드');
+  const toPasskeys = menuTo('패스키', '/account/passkeys', '등록된 패스키');
   const textOf = (selector) =>
     page
       .waitForSelector(selector, { timeout: 4000 })
@@ -1796,11 +1799,11 @@ if (only !== 'auto') {
     (u) => u.pathname !== '/pay/mandate',
     () => page.click('button:has-text("패스키로 서명하고 등록")'),
   );
-  await menuTo('결제수단', '/account/payment-methods');
+  await toCards();
   const cardsBefore = await textOf('.pnl:has-text("등록된 카드"):has(.doc)');
   const mandateBefore = await textOf('[aria-label="결제 권한"]:has-text("등록됨")');
 
-  await menuTo('패스키', '/account/passkeys');
+  await toPasskeys();
   await page.click('button:has-text("패스키 추가")');
   await page.click('button:has-text("새 패스키 만들기")', { timeout: 4000 });
   await page.waitForSelector('text=2 / 10개', { timeout: 4000 }).catch(() => {});
@@ -1809,7 +1812,7 @@ if (only !== 'auto') {
   const twoLeft = await page.locator(`text=${LAST}`).count();
   await page.click('button:has-text("삭제 확인")');
   await page.waitForSelector('text=1 / 10개', { timeout: 4000 }).catch(() => {});
-  await menuTo('결제수단', '/account/payment-methods');
+  await toCards();
   const cardsKept = await textOf('.pnl:has-text("등록된 카드"):has(.doc)');
   ok(
     '패스키가 이미 있을 때 더하고 하나를 지우면 카드는 그대로이고, 마지막 패스키 안내는 나오지 않는다',
@@ -1822,7 +1825,7 @@ if (only !== 'auto') {
   );
 
   // 하나 남았다. 키보드로 지운다
-  await menuTo('패스키', '/account/passkeys');
+  await toPasskeys();
   await page.setViewportSize({ width: 360, height: 800 });
   await page.focus('.doc button:has-text("삭제")');
   await page.keyboard.press('Enter');
@@ -1847,9 +1850,9 @@ if (only !== 'auto') {
   await page.focus('button:has-text("삭제 확인")');
   await page.keyboard.press('Enter');
   await page.waitForSelector('button:has-text("패스키 등록")', { timeout: 4000 }).catch(() => {});
-  await menuTo('결제수단', '/account/payment-methods');
+  await toCards();
   const cardsLeft = await textOf('.pnl:has-text("등록된 카드"):has(.doc)');
-  await menuTo('패스키', '/account/passkeys');
+  await toPasskeys();
   await page.focus('button:has-text("패스키 등록")');
   await page.keyboard.press('Enter');
   await page.waitForSelector('text=1 / 10개', { timeout: 4000 }).catch(() => {});
@@ -1861,7 +1864,7 @@ if (only !== 'auto') {
       if (document.querySelector('main')?.textContent.includes(card)) window.__sawCard = true;
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
   }, CARD);
-  await menuTo('결제수단', '/account/payment-methods');
+  await toCards();
   const cardsAfter = await textOf(
     '.pnl:has-text("등록된 카드"):has-text("등록된 카드가 없습니다")',
   );
