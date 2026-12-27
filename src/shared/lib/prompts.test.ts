@@ -25,9 +25,8 @@ describe('prompts', () => {
 
   it('적은 문장을 sessionStorage 에 담아 다음 화면에서 다시 읽는다', async () => {
     act(() => prompts.put('exp', '먹거리 위주'));
-    expect(JSON.parse(sessionStorage.getItem('tp.prompts') ?? '{}')).toEqual({
-      flight: '삿포로 1월 말',
-      exp: '먹거리 위주',
+    expect(JSON.parse(sessionStorage.getItem('tp.prompts.v2') ?? '{}')).toMatchObject({
+      texts: { flight: '삿포로 1월 말', exp: '먹거리 위주' },
     });
 
     // 새로 불러온 모듈은 저장소에서 읽는다 (화면을 새로 연 것과 같다)

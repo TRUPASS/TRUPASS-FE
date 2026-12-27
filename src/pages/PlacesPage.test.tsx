@@ -209,7 +209,7 @@ describe('추천 장소 (API)', () => {
     const sent = spyRecommends();
     const gets = spyPlaceGets();
     // 새 브라우저 세션처럼 적어 둔 문장이 없다. 화면은 API 응답만으로 채운다
-    expect(sessionStorage.getItem('tp.prompts')).toBeNull();
+    expect(sessionStorage.getItem('tp.prompts.v2')).toBeNull();
     const router = renderSearchApp('/search');
 
     const heading = await screen.findByRole('heading', { name: '최근 검색' });

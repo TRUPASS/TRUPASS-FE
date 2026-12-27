@@ -144,6 +144,43 @@ describe('적어 둔 검색 문장 지우기', () => {
     expect(app.prompts.get()).toEqual({ flight: '3월에 김포에서 제주' });
   });
 
+  it.each([0, 1])(
+    '고친 문장을 다 저장하지 못해도(%d번 쓰고 실패) 앞 사람의 문장이 다음 사람의 것이 되지 않는다',
+    async (written) => {
+      let app = await open();
+      app.signInMock(A);
+      app.prompts.put('flight', FLIGHT);
+      app.session.end('expired');
+
+      const write = Storage.prototype.setItem;
+      let left = written;
+      const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+        this: Storage,
+        key,
+        value,
+      ) {
+        left -= 1;
+        if (left < 0) throw new Error('저장소가 가득 찼다');
+        write.call(this, key, value);
+      });
+      onTestFinished(() => setItem.mockRestore());
+      app.prompts.put('flight', '3월에 김포에서 제주');
+      setItem.mockRestore();
+
+      app = await open();
+      app.signInMock(B);
+      expect(app.prompts.get().flight).not.toBe(FLIGHT);
+    },
+  );
+
+  it('누가 적었는지 적지 않던 예전 버전의 문장은 쓰지 않고 지운다', async () => {
+    sessionStorage.setItem('tp.prompts', JSON.stringify({ flight: FLIGHT }));
+    const app = await open();
+    app.signInMock(B);
+    expect(app.prompts.get()).toEqual({});
+    expect(stored()).not.toContain(FLIGHT);
+  });
+
   it('탭을 닫아 둔 사이 다른 탭에서 로그아웃했거나 다른 사람이 로그인했으면, 다시 열 때 지운다', async () => {
     let app = await open();
     app.signInMock(A);

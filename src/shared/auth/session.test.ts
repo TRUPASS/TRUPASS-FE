@@ -231,6 +231,12 @@ describe('로그인 상태가 끝난 이유', () => {
     onTestFinished(() => getItem.mockRestore());
     session.end('signed-out');
     expect(session.lastEnd()).toBe('signed-out');
+    session.noticed();
+    expect(session.lastEnd()).toBe('signed-out');
+
+    // 다시 로그인하면 사라진다
+    session.set(sessionFrom(tokens, USER));
+    expect(session.lastEnd()).toBeNull();
   });
 
   it('다른 탭에서 로그아웃하면 이 탭은 로그아웃으로 따라간다 (만료가 아니다)', () => {
