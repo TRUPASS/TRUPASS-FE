@@ -142,6 +142,24 @@ describe('패스키 초기화', () => {
     expect(mockDb.paymentMethodsOf(user.userId)).toHaveLength(0);
   });
 
+  it('방금 초기화했으면 카드가 이미 지워졌으므로 카드가 삭제된다고 또 알리지 않는다. 새로 등록했다가 지우면 다시 알린다', async () => {
+    const oldCards = /^예전에 등록한 카드가 있으면/;
+    signIn({ waited: HOUR });
+    openPasskeys();
+    await agree();
+    await click('패스키 초기화');
+    const register = await screen.findByRole('button', { name: '패스키 등록' });
+    expect(screen.queryByText(oldCards)).toBeNull();
+    expect(register).not.toHaveAccessibleDescription();
+
+    await userEvent.click(register);
+    expect(await screen.findByText('패스키를 등록했습니다.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '삭제' }));
+    await userEvent.click(screen.getByRole('button', { name: '삭제 확인' }));
+    expect(await screen.findByText('패스키를 삭제했습니다.')).toBeInTheDocument();
+    expect(screen.getByText(oldCards)).toBeInTheDocument();
+  });
+
   it('확인한 뒤 다른 요청으로 바뀌었으면 다시 확인받는다', async () => {
     const { userId } = signIn({ waited: HOUR });
     const { client } = openPasskeys();

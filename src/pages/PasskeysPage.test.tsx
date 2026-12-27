@@ -276,6 +276,74 @@ describe('마지막 패스키를 지우기 전의 안내', () => {
   });
 });
 
+const OLD_CARDS =
+  '예전에 등록한 카드가 있으면, 패스키를 새로 등록할 때 카드가 삭제되고 결제 권한이 폐기됩니다.';
+
+describe('패스키를 새로 등록하기 전의 안내', () => {
+  it('패스키가 없으면 [패스키 등록]과 함께 보여 주고, 등록하면 없앤다. 카드가 있는지는 묻지 않는다', async () => {
+    signInWithPasskeys(0);
+    const asked: string[] = [];
+    const listen = ({ request }: { request: Request }) => {
+      asked.push(new URL(request.url).pathname);
+    };
+    server.events.on('request:start', listen);
+    onTestFinished(() => {
+      server.events.removeListener('request:start', listen);
+    });
+    renderPasskeys();
+
+    const register = await screen.findByRole('button', { name: '패스키 등록' });
+    expect(screen.getByText(OLD_CARDS)).toBeInTheDocument();
+    // 스크린리더도 [패스키 등록]에서 함께 읽는다
+    expect(register).toHaveAccessibleDescription(OLD_CARDS);
+    expect(asked.filter((path) => path.includes('payment-methods'))).toEqual([]);
+
+    await userEvent.click(register);
+    expect(await screen.findByText('패스키를 등록했습니다.')).toBeInTheDocument();
+    expect(screen.queryByText(OLD_CARDS)).toBeNull();
+  });
+
+  it('패스키가 있으면 보여 주지 않는다. 마지막 하나를 지우면 보여 준다', async () => {
+    signInWithPasskeys(1);
+    renderPasskeys();
+
+    await userEvent.click(await screen.findByRole('button', { name: '삭제' }));
+    expect(screen.queryByText(OLD_CARDS)).toBeNull();
+    await userEvent.click(button('삭제 확인'));
+
+    expect(await screen.findByText('패스키를 삭제했습니다.')).toBeInTheDocument();
+    expect(screen.getByText(OLD_CARDS)).toBeInTheDocument();
+  });
+
+  it('패스키가 없는지 아직 모르면(불러오는 중 · 실패) 보여 주지 않는다', async () => {
+    signInWithPasskeys(0);
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.get(
+        '*/passkeys',
+        async () => {
+          await waiting;
+          return HttpResponse.json(failure('COMMON400', '오류'), { status: 400 });
+        },
+        { once: true },
+      ),
+    );
+    renderPasskeys();
+
+    expect(await screen.findByText('패스키를 불러오는 중입니다')).toBeInTheDocument();
+    expect(screen.queryByText(OLD_CARDS)).toBeNull();
+    answer();
+    expect(await screen.findByText('패스키 목록을 불러오지 못했습니다.')).toBeInTheDocument();
+    expect(screen.queryByText(OLD_CARDS)).toBeNull();
+
+    await userEvent.click(button('다시 시도'));
+    expect(await screen.findByText(OLD_CARDS)).toBeInTheDocument();
+  });
+});
+
 describe('새 패스키와 예전 카드', () => {
   /** 카드 화면에서 시작한다. 받아 둔 값을 앱처럼 30초 동안 쓰고, 돌려준 함수로 새로고침 없이 화면을 옮긴다 */
   function openCards() {
