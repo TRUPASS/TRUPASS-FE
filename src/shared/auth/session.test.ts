@@ -213,7 +213,24 @@ describe('로그인 상태가 끝난 이유', () => {
     session.set(sessionFrom(tokens, USER));
 
     expect(session.ended()).toBeNull();
+    expect(session.lastEnd()).toBeNull();
     expect(localStorage.getItem('tp.auth.end')).toBeNull();
+  });
+
+  it('화면에 알린 뒤에도 마지막으로 끝난 이유는 알 수 있다. 저장소를 못 쓰면 이 탭이 본 이유를 따른다', () => {
+    session.set(sessionFrom(tokens, USER));
+    session.end('expired');
+    session.noticed();
+    expect(session.ended()).toBeNull();
+    expect(session.lastEnd()).toBe('expired');
+
+    session.set(sessionFrom(tokens, USER));
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    onTestFinished(() => getItem.mockRestore());
+    session.end('signed-out');
+    expect(session.lastEnd()).toBe('signed-out');
   });
 
   it('다른 탭에서 로그아웃하면 이 탭은 로그아웃으로 따라간다 (만료가 아니다)', () => {
