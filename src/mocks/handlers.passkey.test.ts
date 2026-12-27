@@ -4,6 +4,7 @@ import type {
 } from '@simplewebauthn/browser';
 import { env } from '@/shared/lib/env';
 import { fakeAssertion, fakeAttestation, type FakeCredential } from '@/test/fakePasskey';
+import { mockDb } from './db';
 
 const T0 = Date.parse('2026-12-02T03:04:05Z');
 const HOUR = 60 * 60 * 1000;
@@ -280,6 +281,101 @@ describe('Mock API 의 패스키 · 재확인 (백엔드 계약과 같은 코드
         await call('POST', '/passkeys/registration/options', { token, stepUp: await grant() }),
       ),
     ).toBe('409 PASSKEY409_2');
+  });
+
+  describe('예전 카드', () => {
+    /** 카드 한 장을 결제 권한에 연결해 둔다. left 는 지금 남은 카드 수와 결제 권한을 서버에 묻는다 */
+    async function withCard(token: string) {
+      const { userId } = (await call('GET', '/users/me', { token })).result as { userId: number };
+      const { paymentMethodId } = mockDb.addPaymentMethod({ userId, cardLast4: '4821' });
+      mockDb.addMandate(
+        {
+          userId,
+          paymentMethodId,
+          termType: 'ONE_YEAR',
+          document: {
+            holderName: '여행자',
+            email: 'traveler@example.com',
+            cardCompany: '목업카드',
+            cardLast4: '4821',
+            perPaymentLimit: 2_000_000,
+            monthlyLimit: 5_000_000,
+            allowedItems: ['FLIGHT', 'STAY'],
+            validFrom: '2026-12-01',
+            validUntil: '2027-12-01',
+            approvalMode: 'PASSKEY_EVERY_PAYMENT',
+          },
+          signedPayload: '{}',
+        },
+        T0,
+      );
+      const left = async () => {
+        const cards = (await call('GET', '/payment-methods', { token })).result;
+        const mandate = (await call('GET', '/mandates/me', { token })).result;
+        return {
+          cards: (cards as { paymentMethods: unknown[] }).paymentMethods.length,
+          mandate: (mandate as { registered: boolean }).registered,
+        };
+      };
+      return { userId, left };
+    }
+    const remove = async (token: string, passkeyId: number) =>
+      call('DELETE', `/passkeys/${passkeyId}`, {
+        token,
+        stepUp: await stepUp(
+          token,
+          'PASSKEY_DELETE',
+          String(passkeyId),
+          mockDb.findPasskey(passkeyId)!.credentialId,
+        ),
+      });
+    const add = async (token: string, id: string, by: string) =>
+      register(token, { id }, await stepUp(token, 'PASSKEY_REGISTER', undefined, by));
+
+    it('패스키가 하나도 없는 회원이 새로 등록할 때만 카드를 지우고 결제 권한을 폐기한다', async () => {
+      const token = await login();
+      await register(token, { id: 'cred-1' });
+      const { left } = await withCard(token);
+
+      // 이미 있을 때 더 등록하거나, 마지막 패스키를 지울 때는 그대로다
+      expect((await add(token, 'cred-2', 'cred-1')).status).toBe(201);
+      expect(await left()).toEqual({ cards: 1, mandate: true });
+      expect((await remove(token, 1)).status).toBe(200);
+      expect((await remove(token, 2)).status).toBe(200);
+      expect(await left()).toEqual({ cards: 1, mandate: true });
+
+      expect((await register(token, { id: 'cred-3' })).status).toBe(201);
+      expect(await left()).toEqual({ cards: 0, mandate: false });
+    });
+
+    it('등록을 시작한 뒤 패스키가 생겼거나 모두 없어졌으면 PASSKEY400_1 이고 카드는 그대로다', async () => {
+      const token = await login();
+      const { userId, left } = await withCard(token);
+      const verify = (options: PublicKeyCredentialCreationOptionsJSON, id: string) =>
+        call('POST', '/passkeys/registration/verify', {
+          token,
+          body: { credential: fakeAttestation(options, { id }) },
+        });
+
+      // 첫 패스키로 시작했는데 다른 기기에서 먼저 등록했다
+      const first = await registrationOptions(token);
+      mockDb.addPasskey({
+        userId,
+        credentialId: 'cred-1',
+        transports: ['internal'],
+        backedUp: false,
+      });
+      expect(outcome(await verify(first, 'cred-2'))).toBe('400 PASSKEY400_1');
+
+      // 하나 더 등록하려고 시작했는데 마지막 패스키가 지워졌다
+      const more = await registrationOptions(
+        token,
+        await stepUp(token, 'PASSKEY_REGISTER', undefined, 'cred-1'),
+      );
+      mockDb.deletePasskey(1);
+      expect(outcome(await verify(more, 'cred-2'))).toBe('400 PASSKEY400_1');
+      expect(await left()).toEqual({ cards: 1, mandate: true });
+    });
   });
 
   it('패스키가 있으면 추가 등록에 재확인 토큰이 필요하다: 없으면 PASSKEY403_2, 틀리면 PASSKEY403_3', async () => {

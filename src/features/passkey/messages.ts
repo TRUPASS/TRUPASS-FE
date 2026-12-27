@@ -28,6 +28,10 @@ export const UNSUPPORTED_MESSAGE =
 export const RELOGIN_MESSAGE =
   '첫 패스키는 방금 로그인한 상태(10분 이내)에서만 등록할 수 있습니다. 다시 로그인한 뒤 등록해 주세요.';
 
+/** 마지막 패스키를 지우기 전에 알리는 말. 카드는 지울 때가 아니라 새 패스키를 등록할 때 없어진다. 카드가 있는지는 묻지 않는다 */
+export const LAST_PASSKEY_MESSAGE =
+  '마지막 패스키입니다. 지운 뒤 패스키를 새로 등록하면, 등록한 카드가 삭제되고 결제 권한이 폐기됩니다.';
+
 /** 사용자가 패스키 창을 닫았을 때. 에러가 아니라 알림이다 */
 export const CANCELLED_MESSAGE = '취소했습니다.';
 
@@ -42,6 +46,8 @@ const BY_REASON: Record<RegisterFailure | StepUpFailure, string> = {
   limit: BY_CODE.PASSKEY409_2 as string,
   failed: '패스키를 확인하지 못했습니다. 다시 시도해 주세요.',
   unavailable: UNAVAILABLE,
+  'old-cards':
+    '예전에 등록한 카드를 지우지 못해 패스키를 등록하지 않았습니다. 잠시 뒤 다시 등록해 주세요.',
   'no-passkey': BY_CODE.PASSKEY403_1 as string,
   'approver-too-new': BY_CODE.PASSKEY403_5 as string,
 };

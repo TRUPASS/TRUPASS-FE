@@ -119,6 +119,19 @@ describe('패스키 등록 (prepareRegistration · completeRegistration)', () =>
     expect(await reasonOf(prepareRegistration(false))).toBe('unavailable');
   });
 
+  it.each([
+    ['PAYMENT502_1', 502],
+    ['PAYMENT504_1', 504],
+  ])('결제사가 예전 카드를 지우지 못하면(%s) old-cards 다', async (code, status) => {
+    signInWithPasskeys(0);
+    installFakePasskey();
+    server.use(http.post('*/passkeys/registration/verify', () => fail(status, code)));
+
+    expect(await reasonOf(completeRegistration(await prepareRegistration(false)))).toBe(
+      'old-cards',
+    );
+  });
+
   it('이미 등록된 인증기면 already-registered 다 (브라우저가 막았을 때도, 서버가 PASSKEY409_1 을 줬을 때도)', async () => {
     const user = signInWithPasskeys(1);
     const passkey = installFakePasskey();

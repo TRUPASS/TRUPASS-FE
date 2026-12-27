@@ -32,7 +32,8 @@ export const queryKeys = {
   paymentMethods: ['payment-methods'] as const,
   // 지금 유효한 내 결제 권한
   myMandate: ['mandates', 'me'] as const,
-  // 결제 권한 한 건의 권한 증명서. 내 결제 권한의 앞부분이 되지 않게 이름을 따로 둔다
+  // 결제 권한 한 건의 권한 증명서. 내 결제 권한의 앞부분이 되지 않게 이름을 따로 둔다. 한꺼번에 버릴 때는 mandateCertificates 를 쓴다
+  mandateCertificates: ['mandate-certificates'] as const,
   mandateCertificate: (mandateId: number) => ['mandate-certificates', mandateId] as const,
   // 내 자동 결제(켤 수 있는지 · 기다리는 것). 사람마다 따로 둔다. 한꺼번에 낡은 것으로 표시할 때는 autoPayments 를 쓴다
   autoPayments: ['auto-payments'] as const,

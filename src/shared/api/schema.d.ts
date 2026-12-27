@@ -248,7 +248,7 @@ export interface paths {
         put?: never;
         /**
          * 패스키 등록 완료
-         * @description startRegistration() 이 돌려준 값을 가공하지 않고 credential 에 담아 보낸다. 재확인 헤더는 필요 없다(관문은 options 에서 통과했다). verify 를 한 번 부르면 성공하든 실패하든 그 challenge 는 끝이다. 실패하면 options 부터 다시 한다.
+         * @description startRegistration() 이 돌려준 값을 가공하지 않고 credential 에 담아 보낸다. 재확인 헤더는 필요 없다(관문은 options 에서 통과했다). verify 를 한 번 부르면 성공하든 실패하든 그 challenge 는 끝이다. 실패하면 options 부터 다시 한다. 패스키가 하나도 없는 회원이 등록하면, 남아 있던 카드를 결제사에서 지우고 결제 권한을 폐기한 뒤 등록한다. 지운 카드가 있으면 메일로 알린다(응답에는 없다). 카드를 지우지 못하면 PAYMENT502_1 · PAYMENT504_1 이고 패스키도 등록되지 않는다. 그때도 결제 권한은 이미 폐기됐고 카드는 일부만 지워졌을 수 있다. 패스키가 이미 있을 때 추가하면 카드와 결제 권한은 그대로다.
          */
         post: operations["verifyPasskeyRegistration"];
         delete?: never;
@@ -317,7 +317,7 @@ export interface paths {
         post?: never;
         /**
          * 패스키 삭제
-         * @description 재확인 토큰 헤더가 필요하다(action PASSKEY_DELETE, targetId 는 passkeyId 의 십진 표기). 마지막 패스키도 지울 수 있다. 삭제된 패스키로 받아 둔 재확인 토큰은 그 순간부터 쓸 수 없다(PASSKEY403_3).
+         * @description 재확인 토큰 헤더가 필요하다(action PASSKEY_DELETE, targetId 는 passkeyId 의 십진 표기). 마지막 패스키도 지울 수 있다. 그때 카드와 결제 권한은 그대로 남고, 새 패스키를 등록할 때 없어진다(POST /passkeys/registration/verify). 삭제된 패스키로 받아 둔 재확인 토큰은 그 순간부터 쓸 수 없다(PASSKEY403_3).
          */
         delete: operations["deletePasskey"];
         options?: never;
@@ -4137,7 +4137,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponsePasskey"];
                 };
             };
-            /** @description PASSKEY400_1(challenge 없음 · 만료 · 이미 씀) · PASSKEY400_2(패스키 검증 실패 · 필드 누락) · PASSKEY409_1(이미 등록된 패스키) · PASSKEY409_2(한도 10개) · PASSKEY503_1 · PASSKEY503_2 · COMMON400_1(credential 없음) · 401 */
+            /** @description PASSKEY400_1(challenge 없음 · 만료 · 이미 씀) · PASSKEY400_2(패스키 검증 실패 · 필드 누락) · PASSKEY409_1(이미 등록된 패스키) · PASSKEY409_2(한도 10개) · PASSKEY503_1 · PASSKEY503_2 · PAYMENT502_1(첫 패스키인데 결제사가 예전 카드를 지우지 못함) · PAYMENT504_1(첫 패스키인데 결제사 응답 시간 초과) · COMMON400_1(credential 없음) · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;

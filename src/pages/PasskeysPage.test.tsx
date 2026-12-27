@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { startAuthentication } from '@simplewebauthn/browser';
+import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { clearOnSignOut } from '@/app/clearOnSignOut';
+import { AppProviders } from '@/app/providers';
 import { routes } from '@/app/routes';
 import { RequireSession } from '@/features/auth/RequireSession';
 import { RELOGIN_MESSAGE, UNSUPPORTED_MESSAGE } from '@/features/passkey/messages';
@@ -16,6 +17,7 @@ import { ceremonyError, installFakePasskey, type FakePasskey } from '@/test/fake
 import { signInMock } from '@/test/mockSession';
 import { server } from '@/test/server';
 import { PasskeysPage } from './PasskeysPage';
+import { PaymentMethodsPage } from './PaymentMethodsPage';
 
 vi.mock('@simplewebauthn/browser');
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
@@ -238,5 +240,165 @@ describe('패스키 관리', () => {
     expect(rows()).toHaveLength(2);
     expect(screen.getByText('2 / 10개')).toBeInTheDocument();
     expect(button('패스키 추가')).toBeEnabled();
+  });
+});
+
+const LAST_PASSKEY =
+  '마지막 패스키입니다. 지운 뒤 패스키를 새로 등록하면, 등록한 카드가 삭제되고 결제 권한이 폐기됩니다.';
+
+describe('마지막 패스키를 지우기 전의 안내', () => {
+  it('하나 남은 패스키면 [삭제 확인]과 함께 보여 준다', async () => {
+    signInWithPasskeys(1);
+    renderPasskeys();
+
+    await userEvent.click(await screen.findByRole('button', { name: '삭제' }));
+    expect(screen.getByText(LAST_PASSKEY)).toBeInTheDocument();
+    // 스크린리더도 [삭제 확인]에서 함께 읽는다
+    expect(button('삭제 확인')).toHaveAccessibleDescription(LAST_PASSKEY);
+
+    await userEvent.click(button('취소'));
+    expect(screen.queryByText(LAST_PASSKEY)).toBeNull();
+  });
+
+  it('패스키가 더 있으면 보여 주지 않는다. 하나를 지워 마지막 하나가 되면 보여 준다', async () => {
+    signInWithPasskeys(2);
+    renderPasskeys();
+
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    await userEvent.click(screen.getAllByRole('button', { name: '삭제' })[1]!);
+    expect(button('삭제 확인')).not.toHaveAccessibleDescription();
+    expect(screen.queryByText(LAST_PASSKEY)).toBeNull();
+    await userEvent.click(button('삭제 확인'));
+
+    expect(await screen.findByText('패스키를 삭제했습니다.')).toBeInTheDocument();
+    await userEvent.click(button('삭제'));
+    expect(screen.getByText(LAST_PASSKEY)).toBeInTheDocument();
+  });
+});
+
+describe('새 패스키와 예전 카드', () => {
+  /** 카드 화면에서 시작한다. 받아 둔 값을 앱처럼 30초 동안 쓰고, 돌려준 함수로 새로고침 없이 화면을 옮긴다 */
+  function openCards() {
+    const router = createMemoryRouter(
+      [
+        { path: routes.paymentMethods, Component: PaymentMethodsPage },
+        { path: routes.passkeys, Component: PasskeysPage },
+      ],
+      { initialEntries: [routes.paymentMethods] },
+    );
+    render(
+      <AppProviders>
+        <RouterProvider router={router} />
+      </AppProviders>,
+    );
+    return (to: string) => act(() => router.navigate(to));
+  }
+  const card = (last4: string) => screen.queryByText(`목업카드 ···· ${last4}`);
+  const press = async (name: string) =>
+    userEvent.click(await screen.findByRole('button', { name }));
+
+  it('마지막 패스키를 지우고 새로 등록하면, 새로고침하지 않고 돌아온 카드 화면에 지워진 카드가 없다', async () => {
+    const { userId } = signInWithPasskeys(1);
+    mockDb.addPaymentMethod({ userId, cardLast4: '4821' });
+    const go = openCards();
+    expect(await screen.findByText('목업카드 ···· 4821')).toBeInTheDocument();
+
+    await go(routes.passkeys);
+    await press('삭제');
+    await press('삭제 확인');
+    // 카드는 패스키를 지울 때가 아니라 새로 등록할 때 없어진다
+    expect(await screen.findByText('패스키를 삭제했습니다.')).toBeInTheDocument();
+    expect(mockDb.paymentMethodsOf(userId)).toHaveLength(1);
+    passkey.next = { id: 'cred-new' };
+    await press('패스키 등록');
+    expect(await screen.findByText('패스키를 등록했습니다.')).toBeInTheDocument();
+    expect(mockDb.paymentMethodsOf(userId)).toHaveLength(0);
+
+    await go(routes.paymentMethods);
+    // 다시 읽는 동안에도 앞서 받은 카드를 보여 주지 않는다
+    expect(card('4821')).toBeNull();
+    expect(await screen.findByText('등록된 카드가 없습니다')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['PAYMENT502_1', 502],
+    ['PAYMENT504_1', 504],
+  ])(
+    '예전 카드를 지우지 못하면(%s) 등록하지 않았다고 알리고, 그사이 지워진 카드도 다시 읽는다',
+    async (code, status) => {
+      const { userId } = signInWithPasskeys(0);
+      const { paymentMethodId } = mockDb.addPaymentMethod({ userId, cardLast4: '1111' });
+      mockDb.addPaymentMethod({ userId, cardLast4: '2222' });
+      let started = 0;
+      server.use(
+        http.post('*/passkeys/registration/options', () => {
+          started += 1;
+        }),
+        // 한 장은 지우고 다음 장에서 실패했다
+        http.post(
+          '*/passkeys/registration/verify',
+          () => {
+            mockDb.deletePaymentMethod(paymentMethodId);
+            return HttpResponse.json(failure(code, '결제사 문구'), { status });
+          },
+          { once: true },
+        ),
+      );
+      const go = openCards();
+      expect(await screen.findByText('목업카드 ···· 1111')).toBeInTheDocument();
+
+      await go(routes.passkeys);
+      await press('패스키 등록');
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /^예전에 등록한 카드를 지우지 못해 패스키를 등록하지 않았습니다\. 잠시 뒤 다시 등록해 주세요\.$/,
+      );
+      expect(screen.getByText('0 / 10개')).toBeInTheDocument();
+      await go(routes.paymentMethods);
+      await waitFor(() => expect(card('1111')).toBeNull());
+      expect(card('2222')).toBeInTheDocument();
+
+      // 다시 누르면 등록 시작부터 새로 한다
+      await go(routes.passkeys);
+      await press('패스키 등록');
+      expect(await screen.findByText('패스키를 등록했습니다.')).toBeInTheDocument();
+      expect({ started, created: passkey.created }).toEqual({ started: 2, created: 2 });
+      expect(mockDb.paymentMethodsOf(userId)).toHaveLength(0);
+    },
+  );
+
+  it('첫 등록에서 패스키 창만 닫았으면 바뀐 것이 없으므로 다시 읽지 않는다', async () => {
+    signInWithPasskeys(0);
+    let read = 0;
+    server.use(
+      http.get('*/passkeys', () => {
+        read += 1;
+      }),
+    );
+    vi.mocked(startRegistration).mockRejectedValueOnce(ceremonyError('NotAllowedError'));
+    renderPasskeys();
+
+    await press('패스키 등록');
+
+    expect(await screen.findByRole('status')).toHaveTextContent('취소했습니다.');
+    expect(button('패스키 등록')).toBeEnabled();
+    expect(read).toBe(1);
+  });
+
+  it('패스키가 이미 있을 때 하나 더 등록하면 카드는 그대로다', async () => {
+    const { userId } = signInWithPasskeys(1);
+    mockDb.addPaymentMethod({ userId, cardLast4: '4821' });
+    const go = openCards();
+    expect(await screen.findByText('목업카드 ···· 4821')).toBeInTheDocument();
+
+    await go(routes.passkeys);
+    await press('패스키 추가');
+    passkey.next = { id: 'cred-new' };
+    await press('새 패스키 만들기');
+    expect(await screen.findByText('패스키를 등록했습니다.')).toBeInTheDocument();
+    expect(mockDb.passkeysOf(userId)).toHaveLength(2);
+    expect(mockDb.paymentMethodsOf(userId)).toHaveLength(1);
+
+    await go(routes.paymentMethods);
+    expect(card('4821')).toBeInTheDocument();
   });
 });

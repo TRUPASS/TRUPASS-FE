@@ -304,6 +304,15 @@ function noteReset(user: MockUser, type: Schemas['NotificationType'], now: numbe
   });
 }
 
+/** 결제 권한을 폐기하고 카드를 모두 지운다 (백엔드 OldCardRemover). 패스키를 초기화할 때와 새 첫 패스키를 등록할 때 한다 */
+function removeOldCards(userId: number, now: number) {
+  const mandate = mockDb.activeMandateOf(userId, now);
+  if (mandate) mockDb.revokeMandate(userId, mandate.mandateId, now);
+  for (const card of mockDb.paymentMethodsOf(userId)) {
+    mockDb.deletePaymentMethod(card.paymentMethodId);
+  }
+}
+
 /** 최근 순 목록의 한 쪽: size 건(기본 20, 1–50)과 다음 쪽을 읽을 때 넣는 값 */
 function pageOf<T>(request: Request, list: T[], idOf: (item: T) => number) {
   const query = new URL(request.url).searchParams;
@@ -651,7 +660,8 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
 
     // ── 패스키 · 재확인(step-up). 코드 · 상태 · 응답 모양은 백엔드 계약과 같다 ──
     // 서명은 검증하지 않는다(clientDataJSON 의 challenge · type 만 본다). 첫 패스키 등록의 "최근 로그인" 관문은 늘 통과한다.
-    // PASSKEY403_4 · PASSKEY503_1 · PASSKEY503_2 는 테스트에서 server.use(...) 로 덮어써서 낸다.
+    // PASSKEY403_4 · PASSKEY503_1 · PASSKEY503_2 와 등록할 때의 PAYMENT502_1 · PAYMENT504_1(예전 카드를 지우지 못함)은
+    // 테스트에서 server.use(...) 로 덮어써서 낸다.
     http.get(api('/passkeys'), ({ request }) => {
       const user = signedInUser(request);
       if (user instanceof Response) return user;
@@ -672,6 +682,7 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       mockDb.saveChallenge('registration', user.userId, {
         challenge,
         expiresAt: Date.now() + CHALLENGE_TTL_S * 1000,
+        first: mine.length === 0,
       });
       return json(
         ok({
@@ -696,9 +707,12 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         return passkeyFailure('PASSKEY400_2');
       }
       if (mockDb.findPasskeyByCredential(read.id)) return passkeyFailure('PASSKEY409_1');
-      if (mockDb.passkeysOf(user.userId).length >= PASSKEY_LIMIT) {
-        return passkeyFailure('PASSKEY409_2');
-      }
+      const mine = mockDb.passkeysOf(user.userId);
+      if (mine.length >= PASSKEY_LIMIT) return passkeyFailure('PASSKEY409_2');
+      // 시작한 뒤 패스키가 생겼거나 모두 없어졌으면 처음부터 다시 해야 한다
+      if (saved.first !== (mine.length === 0)) return passkeyFailure('PASSKEY400_1');
+      // 패스키가 하나도 없던 회원이면 남아 있던 카드를 지우고 결제 권한을 폐기한 뒤 등록한다
+      if (mine.length === 0) removeOldCards(user.userId, Date.now());
       const added = mockDb.addPasskey({
         userId: user.userId,
         credentialId: read.id,
@@ -756,10 +770,7 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       const reset = mockDb.openPasskeyReset(userId, now);
       if (!reset) return passkeyFailure('PASSKEY404_2');
       if (reset.availableAt > now) return passkeyFailure('PASSKEY409_3');
-      const mandate = mockDb.activeMandateOf(userId, now);
-      if (mandate) mockDb.revokeMandate(userId, mandate.mandateId, now);
-      for (const m of mockDb.paymentMethodsOf(userId))
-        mockDb.deletePaymentMethod(m.paymentMethodId);
+      removeOldCards(userId, now);
       for (const p of mockDb.passkeysOf(userId)) mockDb.deletePasskey(p.passkeyId);
       mockDb.closePasskeyReset(userId);
       noteReset(user, 'PASSKEY_RESET_COMPLETED', now);
