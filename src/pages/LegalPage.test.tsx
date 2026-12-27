@@ -81,6 +81,7 @@ describe('약관 화면', () => {
     expect(article).toHaveTextContent('카드번호 전체는 받지 않습니다');
     expect(article).toHaveTextContent('등록한 카드의 끝 네 자리와 암호화된 결제용 토큰');
     expect(article).toHaveTextContent('배포 7번 동안 남습니다');
+    expect(article).toHaveTextContent('로그아웃하면 로그인 토큰과 검색 문장을 모두 지웁니다');
   });
 
   it('회원 정보 입력 전이거나 필수 약관이 지난 판이어도 막지 않고 글을 보여 준다', async () => {

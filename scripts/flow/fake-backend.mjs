@@ -41,6 +41,8 @@ import {
 // 가짜 ID 토큰 'fake:<이름>' 이 가리키는 Google 계정
 const ACCOUNTS = {
   traveler: { email: 'traveler@example.com', name: '여행자', emailVerified: true },
+  // 같은 브라우저를 이어서 쓰는 다른 사람
+  other: { email: 'other@example.com', name: '다음 사람', emailVerified: true },
   unverified: { email: 'unverified@example.com', name: '미인증', emailVerified: false },
 };
 

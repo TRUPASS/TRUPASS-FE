@@ -1689,6 +1689,72 @@ if (only !== 'auto') {
   await ctx.close();
 }
 
+/* 6-1) 같은 탭을 다음 사람이 이어서 쓴다: 앞 사람이 적은 검색 문장이 보이거나 검색에 쓰이지 않는다 */
+if (only !== 'auto') {
+  const { ctx, page } = await open(D);
+  backend.addMember('other');
+  const written = ['부산에서 오사카, 성인 2명', '난바역 근처 호텔 2박', '먹거리 위주'];
+  const asks = () => page.$$eval('.ask input', (list) => list.map((input) => input.value));
+  const empty = (values) => values.length === 3 && values.every((v) => v === '');
+  const write = async () => {
+    for (const [i, text] of written.entries()) await page.locator('.ask input').nth(i).fill(text);
+  };
+  const signIn = async (account) => {
+    await page.waitForSelector('.auth-gsi .fake-gsi', { timeout: 4000 }).catch(() => {});
+    await page.evaluate((name) => (window.__googleAccount = name), account);
+    await go(page, '**/search', () => page.click('.auth-gsi .fake-gsi'), '.ask');
+  };
+
+  await page.goto(url('/login'));
+  await signIn('traveler');
+  await write();
+  const mine = await asks();
+  await page.click('.hdr .me');
+  await go(
+    page,
+    (u) => u.pathname === '/',
+    () => page.click('.me-menu .me-it:has-text("로그아웃")'),
+    '.ask',
+  );
+  await page.waitForSelector('.lp-top a[href="/login"]', { timeout: 4000 }).catch(() => {});
+  const afterOut = await asks();
+  await page.goto(url('/login'));
+  await signIn('other');
+  await page.waitForSelector('.hdr .me', { timeout: 4000 }).catch(() => {});
+  const next = await asks();
+  const who = await page.evaluate(() => document.querySelector('.hdr .me')?.textContent ?? '');
+  ok(
+    'A 로그아웃 → B 로그인: 랜딩과 새 검색의 입력 칸이 비어 있다',
+    mine.join() === written.join() && empty(afterOut) && who.includes('다음 사람') && empty(next),
+    [...afterOut, ...next].join(' | '),
+  );
+
+  // 로그인이 만료되면 적은 문장을 남긴다. 다른 사람이 로그인하면 그 문장으로 검색을 시작하지 않는다
+  await write();
+  backend.expireAccessTokens();
+  backend.revokeAll();
+  await go(
+    page,
+    '**/login?from=search',
+    () => page.locator('.ask input').nth(2).press('Enter'),
+    '.rc',
+  );
+  const kept = await page.evaluate(() => document.querySelector('.rc')?.textContent ?? '');
+  const mark = backend.calls.length;
+  await signIn('traveler');
+  await page.waitForSelector('.hdr .me', { timeout: 4000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  ok(
+    '만료 뒤 다른 사람이 로그인: 남아 있던 문장을 지우고, 그 문장으로 검색을 시작하지 않는다',
+    kept.includes(written[0]) &&
+      at(page, '/search') &&
+      empty(await asks()) &&
+      !backend.calls.slice(mark).some((c) => c.startsWith('POST /searches')),
+    backend.calls.slice(mark).join(' → '),
+  );
+  await ctx.close();
+}
+
 /* 7) 자동 결제: 서버가 연 회원에게만 보인다. 1)~6) 은 모두 닫힌 서버로 한다 */
 if (only !== 'main')
   await autoPaymentFlow({ open, url, ok, go, at, spills, desktop: D, deployed: !arg('base') });

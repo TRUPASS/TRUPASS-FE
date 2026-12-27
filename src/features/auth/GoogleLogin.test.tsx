@@ -1,12 +1,15 @@
-import { screen } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
+import { clearOnSignOut } from '@/app/clearOnSignOut';
 import { routes } from '@/app/routes';
 import { mockDb } from '@/mocks/db';
 import { LoginPage } from '@/pages/LoginPage';
 import { session, sessionFrom } from '@/shared/auth/session';
 import { prompts } from '@/shared/lib/prompts';
 import { installFakeGoogle, type FakeGoogle } from '@/test/fakeGoogle';
+import { signInMock } from '@/test/mockSession';
 import { renderWithQuery } from '@/test/render';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'google' }));
@@ -127,6 +130,43 @@ describe('Google 로그인 (google 모드)', () => {
       await screen.findByText('회원 정보 입력 화면', {}, { timeout: 2000 }),
     ).toBeInTheDocument();
     expect(router.state.location.search).toBe('?from=search');
+  });
+
+  describe('다른 사람이 적은 문장이 남아 있을 때', () => {
+    const OTHER = { sub: 'other', email: 'other@example.com', name: '다음 사람' };
+    // 앱이 하는 것처럼 로그인 상태를 지켜본다. 다른 사람이 문장을 적은 뒤 로그인이 만료됐다
+    beforeEach(() => {
+      onTestFinished(clearOnSignOut(new QueryClient()));
+      signInMock(OTHER);
+      prompts.put('flight', '앞 사람이 적은 여행 조건');
+      session.end('expired');
+    });
+
+    it('로그인하면 그 문장을 지운 뒤에 넘어간다: 앞 사람의 문장으로 검색을 시작하지 않는다', async () => {
+      signedUpBefore();
+      const router = renderLogin('?from=search');
+      expect(screen.getByText('앞 사람이 적은 여행 조건')).toBeInTheDocument();
+      await userEvent.click(await googleButton());
+
+      expect(await screen.findByText('새 검색 화면')).toBeInTheDocument();
+      expect(router.state.location.search).toBe('');
+      expect(prompts.any()).toBe(false);
+    });
+
+    it('처음 온 계정이면 검색 경로 없이 회원 정보 입력으로 간다. 넘어가는 동안 예시 문장을 보이지 않는다', async () => {
+      const router = renderLogin('?from=search');
+      await userEvent.click(await googleButton());
+
+      // 로그인했지만 아직 이 화면이다 (구름 장막이 덮이는 동안)
+      await waitFor(() => expect(session.get()?.user.email).toBe(TRAVELER.email));
+      expect(screen.getByText(/Trupass에서 시작하세요/)).toBeInTheDocument();
+      expect(screen.queryByText(/예시 조건/)).not.toBeInTheDocument();
+
+      expect(
+        await screen.findByText('회원 정보 입력 화면', {}, { timeout: 2000 }),
+      ).toBeInTheDocument();
+      expect(router.state.location.search).toBe('');
+    });
   });
 
   it('백엔드가 거절하면(이메일 미인증) 이유를 보여 주고 이 화면에 남는다', async () => {
