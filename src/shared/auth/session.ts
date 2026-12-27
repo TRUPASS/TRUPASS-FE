@@ -159,6 +159,13 @@ let cache: Session | null | undefined;
  * 새로고침하거나 새로 연 탭은 이미 끝난 세션을 다시 알리지 않는다.
  */
 let ended: SessionEnd | null = null;
+/** 이 탭이 본 마지막으로 끝난 이유. 화면에 알린 뒤에도 둔다. 저장소에 적힌 이유를 읽지 못할 때 쓴다 */
+let last: SessionEnd | null = null;
+/** 끝난 이유를 적는다. 로그인했으면 null */
+function note(reason: SessionEnd | null) {
+  ended = reason;
+  last = reason;
+}
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((fn) => fn());
 
@@ -178,10 +185,10 @@ function adopt({ stored, expired }: Loaded) {
   const had = cache != null;
   cache = stored;
   memoryOnly = null; // 이제 저장소에서 읽은 값이다
-  if (stored) ended = null;
-  else if (expired) ended = 'expired';
+  if (stored) note(null);
+  else if (expired) note('expired');
   // 다른 탭이 끝냈다: 그 탭이 적어 둔 이유를 따른다. 적힌 것이 없으면 로그아웃으로 본다 (만료 안내를 띄우지 않는다)
-  else if (had) ended = readEnd() ?? 'signed-out';
+  else if (had) note(readEnd() ?? 'signed-out');
 }
 
 export const session = {
@@ -204,7 +211,7 @@ export const session = {
     if (latest) session.end('expired');
     else if (ended !== 'expired' && readEnd() === null) {
       // 저장소에 아무것도 없고 끝난 이유도 적혀 있지 않다(저장소를 못 쓰는 환경 등): 이 탭이 본 대로 만료다
-      ended = 'expired';
+      note('expired');
       notify();
     }
     return null;
@@ -230,7 +237,7 @@ export const session = {
   /** confirmed: 서버 응답으로 받은 사용자다(로그인, GET /users/me, 회원 정보 저장) */
   set(next: Session, { confirmed: fromServer = false }: Write = {}) {
     cache = next;
-    ended = null;
+    note(null);
     if (fromServer) {
       confirmed = { userId: next.user.userId, profileCompleted: next.user.profileCompleted };
     }
@@ -267,7 +274,7 @@ export const session = {
   end(reason: SessionEnd) {
     if (!session.get()) return;
     cache = null;
-    ended = reason;
+    note(reason);
     writeEnd(reason); // 로그인 상태를 지우기 전에 적는다: 다른 탭은 지워진 것을 볼 때 이유를 읽는다
     save(null);
     notify();
@@ -283,7 +290,7 @@ export const session = {
    */
   lastEnd(): SessionEnd | null {
     session.get();
-    return readEnd() ?? ended;
+    return readEnd() ?? last;
   },
   /** 끝난 이유를 화면에 알렸다. 같은 안내를 다시 띄우지 않는다 */
   noticed() {
@@ -294,7 +301,7 @@ export const session = {
   /** 끝난 이유를 남기지 않고 처음 상태로 되돌린다 (테스트 정리) */
   clear() {
     cache = null;
-    ended = null;
+    note(null);
     confirmed = null;
     writeEnd(null);
     save(null);
