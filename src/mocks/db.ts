@@ -165,6 +165,8 @@ export interface MockChallenge {
   expiresAt: number;
   action?: string;
   targetId?: string;
+  /** 등록: 패스키가 하나도 없을 때 받았다 (첫 패스키) */
+  first?: boolean;
 }
 
 /** 재확인 토큰이 묶인 것. 한 번만 쓸 수 있다 */
