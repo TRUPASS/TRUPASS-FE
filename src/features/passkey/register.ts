@@ -17,6 +17,7 @@ export type RegisterFailure =
   | 'limit' // 10개까지만 등록할 수 있다 (PASSKEY409_2)
   | 'failed' // 확인하지 못했다. 처음부터 다시 해야 한다
   | 'unavailable' // 지금은 본인 확인을 쓸 수 없다 (PASSKEY503_1 · PASSKEY503_2)
+  | 'old-cards' // 첫 패스키다. 결제사가 예전 카드를 지우지 못해 등록하지 않았다 (PAYMENT502_1 · PAYMENT504_1). 일부는 지워졌을 수 있다
   | 'no-passkey'; // 그사이 패스키가 모두 지워졌다. 목록을 다시 불러와 첫 등록으로 진행한다
 
 export class PasskeyRegisterError extends Error {
@@ -42,6 +43,8 @@ const BY_CODE: Record<string, RegisterFailure> = {
   PASSKEY403_3: 'failed',
   PASSKEY400_1: 'failed',
   PASSKEY400_2: 'failed',
+  PAYMENT502_1: 'old-cards',
+  PAYMENT504_1: 'old-cards',
 };
 
 /** 등록 중에 난 에러를 이유로 바꾼다. 알 수 없는 에러는 그대로 돌려준다 */
