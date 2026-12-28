@@ -20,6 +20,9 @@ export type SearchOffers = Schemas['SearchOffers'];
 export type OfferFlight = Schemas['OfferFlight'];
 export type OfferStay = Schemas['OfferStay'];
 export type OfferAddon = Schemas['OfferAddon'];
+export type AiPicks = Schemas['AiPicks'];
+export type AiPick = Schemas['AiPick'];
+export type AiPickStay = Schemas['AiPickStay'];
 export type FlightLeg = Schemas['FlightLeg'];
 export type ChangeCombinationBody = Schemas['ChangeCombinationBody'];
 export type SearchVersionSummary = Schemas['SearchVersionSummary'];
@@ -245,6 +248,36 @@ export function withUsableMore(offers: SearchOffers): SearchOffers {
   };
 }
 
+/** 조합 카드의 숙소로 그리고 고를 수 있는가: 고를 id · 이름 · 금액과 숙박 날짜가 있어야 한다 */
+function isUsablePickStay(s: unknown): s is AiPickStay {
+  return (
+    isRecord(s) &&
+    typeof s.stayOfferId === 'number' &&
+    typeof s.hotelName === 'string' &&
+    typeof s.source === 'string' &&
+    typeof s.priceAmount === 'number' &&
+    typeof s.checkIn === 'string' &&
+    typeof s.checkOut === 'string'
+  );
+}
+
+const isUsablePick = (p: unknown): p is AiPick =>
+  isRecord(p) &&
+  typeof p.flightOfferId === 'number' &&
+  typeof p.totalAmount === 'number' &&
+  isUsablePickStay(p.stay);
+
+/** 취향 반영 조합(aiPicks)도 덧붙는 목록이다. 없거나 null 이면 null 로 두고, 그릴 수 없는 조합은 뺀다 */
+export function withUsablePicks(offers: SearchOffers): SearchOffers {
+  const picks = offers.aiPicks;
+  return {
+    ...offers,
+    aiPicks: isRecord(picks)
+      ? { ...picks, combinations: usableItems(picks.combinations, isUsablePick) }
+      : null,
+  };
+}
+
 /** 결과 화면의 항공권 표: 항공권 순위 목록과 항공권마다의 숙소 순위 목록 */
 export function useSearchOffers(
   searchId: number,
@@ -267,7 +300,7 @@ export function useSearchOffers(
           message: '항공권 목록을 아직 이 화면에서 보여 줄 수 없습니다.',
         });
       }
-      return withUsableMore(offers);
+      return withUsablePicks(withUsableMore(offers));
     },
     enabled,
     retry: retryOnce,
