@@ -167,6 +167,37 @@ const stayFound = (p: Phase) => p.step === 'SUMMARY' || p.status === 'COMPLETED'
 export const searchRunning = (s: MockSearch, now: number) =>
   searchPhase(s, now).status === 'IN_PROGRESS';
 
+// 단계마다 남기는 한 일: [시작 뒤 ms, 문장]. 백엔드 SearchRunner · BudgetAlternativeFinder 와 같은 문장이다
+const ACTIVITIES: [ms: number, text: string][] = [
+  [0, '문장에서 여행 조건을 찾는 중입니다.'],
+  [SEARCH_TIMELINE.parsed, '도쿄, 12월 18일부터 12월 21일까지 항공과 숙소를 찾는 중입니다.'],
+  [
+    SEARCH_TIMELINE.flight,
+    `항공편 ${FLIGHT_OFFER_COUNT}개를 찾았습니다. 숙소를 확인하는 중입니다.`,
+  ],
+  [SEARCH_TIMELINE.stay, `숙소 ${STAY_OFFER_COUNT}개를 찾았습니다.`],
+];
+const ALTERNATIVE_ACTIVITIES: [ms: number, text: string][] = [
+  [SEARCH_TIMELINE.stay, '예산 안 조합이 없어 날짜를 바꿔도 되는지 확인하는 중입니다.'],
+  [SEARCH_TIMELINE.stay + 500, '하루 일찍 떠나는 일정과 하루 늦게 떠나는 일정을 찾는 중입니다.'],
+  [SEARCH_TIMELINE.stay + 1000, '1박 줄인 일정을 찾는 중입니다.'],
+  [SEARCH_TIMELINE.stay + 1500, '날짜를 바꿔 예산 안 조합 2개를 찾았습니다.'],
+];
+
+/** now 까지 한 일. 실패 · 취소하거나 멈춘 검색은 그때까지 한 일만 있다 */
+function activitiesOf(s: MockSearch, now: number): Schemas['SearchActivity'][] {
+  const phase = searchPhase(s, now);
+  const until = Math.min(now, phase.endedAt ?? now);
+  const reached = (ms: number) =>
+    ms === 0 ||
+    (ms < SEARCH_TIMELINE.flight && parsed(phase)) ||
+    (ms < SEARCH_TIMELINE.stay && flightFound(phase)) ||
+    stayFound(phase);
+  return [...ACTIVITIES, ...(s.scenario === 'alternatives' ? ALTERNATIVE_ACTIVITIES : [])]
+    .filter(([ms]) => s.startedAt + ms <= until && reached(ms))
+    .map(([ms, text]) => ({ text, at: new Date(s.startedAt + ms).toISOString() }));
+}
+
 export function progressOf(s: MockSearch, now: number): Schemas['SearchProgress'] {
   const phase = searchPhase(s, now);
   return {
@@ -185,6 +216,7 @@ export function progressOf(s: MockSearch, now: number): Schemas['SearchProgress'
     ...(phase.status === 'FAILED' ? FAILURE : { failureCode: null, failureReason: null }),
     startedAt: iso(s.startedAt),
     completedAt: phase.endedAt === undefined ? null : iso(phase.endedAt),
+    activities: activitiesOf(s, now),
   };
 }
 
