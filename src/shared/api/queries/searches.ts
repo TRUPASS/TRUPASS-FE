@@ -267,13 +267,24 @@ const isUsablePick = (p: unknown): p is AiPick =>
   typeof p.totalAmount === 'number' &&
   isUsablePickStay(p.stay);
 
+/** AI 가 쓴 글. 글이 아니면 없는 것으로 본다 (글만 깨졌다고 조합을 버리지 않는다) */
+const textOrNull = (v: unknown) => (typeof v === 'string' ? v : null);
+
 /** 취향 반영 조합(aiPicks)도 덧붙는 목록이다. 없거나 null 이면 null 로 두고, 그릴 수 없는 조합은 뺀다 */
 export function withUsablePicks(offers: SearchOffers): SearchOffers {
   const picks = offers.aiPicks;
   return {
     ...offers,
     aiPicks: isRecord(picks)
-      ? { ...picks, combinations: usableItems(picks.combinations, isUsablePick) }
+      ? {
+          ...picks,
+          summary: textOrNull(picks.summary),
+          combinations: usableItems(picks.combinations, isUsablePick).map((p) => ({
+            ...p,
+            title: textOrNull(p.title),
+            reason: textOrNull(p.reason),
+          })),
+        }
       : null,
   };
 }
