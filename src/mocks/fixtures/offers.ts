@@ -727,7 +727,7 @@ export function comboRowOf(s: Pick<MockSearch, 'versionNo' | 'scenario'>, pick: 
 const PICK_STAYS: Partial<Record<number, StayRow[]>> = { 101: [[301, 'H13', 356000, null]] };
 
 /** 그 항공권의 숙소: 추천 숙소나 더 본 숙소(moreStays), 취향 반영 조합의 숙소 가운데 하나 */
-function stayIn(flight: OfferFlight, stayOfferId: number): OfferStay | undefined {
+export function stayIn(flight: OfferFlight, stayOfferId: number): OfferStay | undefined {
   const listed = [...flight.stays, ...(flight.moreStays ?? [])].find(
     (h) => h.stayOfferId === stayOfferId,
   );
