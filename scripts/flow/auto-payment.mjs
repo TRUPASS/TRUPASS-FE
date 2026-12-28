@@ -471,8 +471,10 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, 
     })
     .catch(() => {});
   const skipped = await text(RESULT);
-  await go(page, '**/pay/auto?searchId=7&versionNo=1', () => page.click(`${RESULT} a`), 'h1');
-  const buttons = await page.locator('section[aria-label="자동 결제 결과"] a').allTextContents();
+  // 주소가 먼저 바뀌고 잠깐은 앞 화면이 남아 있으므로, 앞 화면에 없는 것을 기다린다
+  const steps = 'section[aria-label="자동 결제 결과"] a';
+  await go(page, '**/pay/auto?searchId=7&versionNo=1', () => page.click(`${RESULT} a`), steps);
+  const buttons = await page.locator(steps).allTextContents();
   ok(
     '자동 결제 결과: 결제하지 않은 까닭과 돈이 빠지지 않았다는 것을 결과 화면에서 알리고, 이어서 할 일을 보여 준다',
     ['이미 확정된 여행', '돈이 빠지지 않았습니다'].every((t) => skipped.includes(t)) &&

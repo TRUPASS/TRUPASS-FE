@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser';
 import { AppFooter } from '@/app/layout/AppFooter';
 import { AppHeader } from '@/app/layout/AppHeader';
@@ -6,6 +6,8 @@ import { routes } from '@/app/routes';
 import { forgetGoogleSelection } from '@/features/auth/gis';
 import { signOutToLogin } from '@/features/auth/relogin';
 import {
+  FIRST_PASSKEY_MESSAGE,
+  LAST_PASSKEY_MESSAGE,
   RELOGIN_MESSAGE,
   UNSUPPORTED_MESSAGE,
   passkeyFailureMessage,
@@ -19,7 +21,7 @@ import {
 import { logout } from '@/shared/api/auth';
 import { ApiError } from '@/shared/api/client';
 import { deletePasskey, type Passkey } from '@/shared/api/passkey';
-import { usePasskeys, useRefreshPasskeys } from '@/shared/api/queries/passkeys';
+import { useOldCardsRemoval, usePasskeys, useRefreshPasskeys } from '@/shared/api/queries/passkeys';
 import { useSignedInUser } from '@/shared/auth/member';
 import { authMode } from '@/shared/auth/mode';
 import { StepUpError, withStepUp } from '@/shared/auth/stepUp';
@@ -56,19 +58,12 @@ function kindOf(transports: string[]): string {
   return '패스키';
 }
 
-/**
- * 헤더 없이 보낸 첫 등록을 서버가 "본인 확인이 필요합니다"(PASSKEY403_2)로 거절했는가.
- * 화면의 목록은 비어 있지만 서버에는 이미 패스키가 있다는 뜻이다 (다른 탭 · 기기에서 등록했다).
- */
-const firstNeedsStepUp = (error: unknown) =>
-  error instanceof PasskeyRegisterError &&
-  error.cause instanceof ApiError &&
-  error.cause.code === 'PASSKEY403_2';
-
 interface PasskeyRowProps {
   passkey: Passkey;
   /** 목록의 첫 줄: 위쪽 선을 긋지 않는다 */
   first: boolean;
+  /** 하나 남은 패스키다. 지우기 전에 카드가 어떻게 되는지 알린다 */
+  only: boolean;
   /** [삭제]를 눌러 한 번 더 묻는 중 */
   confirming: boolean;
   /** 이 패스키를 지우는 중 */
@@ -84,6 +79,7 @@ interface PasskeyRowProps {
 function PasskeyRow({
   passkey,
   first,
+  only,
   confirming,
   deleting,
   disabled,
@@ -92,31 +88,48 @@ function PasskeyRow({
   onDelete,
 }: PasskeyRowProps) {
   const used = passkey.lastUsedAt ? `마지막 사용 ${stamp(passkey.lastUsedAt)}` : '사용 전';
+  const warning = useId();
+  const warn = confirming && only;
   return (
-    <div className={cx('doc', first && 'first')}>
-      <Icon name="fingerprint-recognition" size={20} className="c2" />
-      <div className="g2 grow">
-        <div className="row g8 wrap">
-          <span className="t-md w5">{kindOf(passkey.transports)}</span>
-          {passkey.backedUp && <Tag tone="b">동기화됨</Tag>}
+    <>
+      <div className={cx('doc', first && 'first')}>
+        <Icon name="fingerprint-recognition" size={20} className="c2" />
+        <div className="g2 grow">
+          <div className="row g8 wrap">
+            <span className="t-md w5">{kindOf(passkey.transports)}</span>
+            {passkey.backedUp && <Tag tone="b">동기화됨</Tag>}
+          </div>
+          <span className="t-md num">{`등록 ${stamp(passkey.createdAt)} · ${used}`}</span>
         </div>
-        <span className="t-md num">{`등록 ${stamp(passkey.createdAt)} · ${used}`}</span>
+        {confirming ? (
+          <div className="acts">
+            <Button
+              kind="pri"
+              size="sm"
+              disabled={disabled}
+              aria-describedby={warn ? warning : undefined}
+              onClick={onDelete}
+            >
+              {deleting ? '삭제하는 중' : '삭제 확인'}
+            </Button>
+            <Button kind="txt n" size="sm" disabled={disabled} onClick={onCancel}>
+              취소
+            </Button>
+          </div>
+        ) : (
+          <Button kind="txt n" size="sm" icon="trash-can" disabled={disabled} onClick={onAsk}>
+            삭제
+          </Button>
+        )}
       </div>
-      {confirming ? (
-        <div className="acts">
-          <Button kind="pri" size="sm" disabled={disabled} onClick={onDelete}>
-            {deleting ? '삭제하는 중' : '삭제 확인'}
-          </Button>
-          <Button kind="txt n" size="sm" disabled={disabled} onClick={onCancel}>
-            취소
-          </Button>
+      {warn && (
+        <div className="pnl-b">
+          <Note tone="y" icon="warning--alt">
+            <span id={warning}>{LAST_PASSKEY_MESSAGE}</span>
+          </Note>
         </div>
-      ) : (
-        <Button kind="txt n" size="sm" icon="trash-can" disabled={disabled} onClick={onAsk}>
-          삭제
-        </Button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -124,9 +137,11 @@ function PasskeyRow({
  * 패스키 관리. 계정 메뉴의 [패스키 관리]를 누르면 온다.
  * 등록한 패스키를 보여 주고, 새로 등록하거나 삭제한다. 패스키는 결제수단 변경 · 회원 탈퇴 같은 민감한 동작 전에 본인 확인에 쓴다.
  * - 첫 패스키: [패스키 등록] 한 번에 만든다 (방금 로그인한 상태여야 한다. 아니면 다시 로그인하도록 안내한다).
+ *   예전 카드가 남아 있으면 서버가 카드를 지우고 결제 권한을 폐기한 뒤 등록한다. 누르기 전에 이것을 알리고, 카드 화면에 지워진 카드가
+ *   남지 않게 함께 다시 읽는다.
  * - 추가: [패스키 추가]로 기존 패스키로 본인을 확인한 뒤, [새 패스키 만들기]로 만든다.
  *   한 번의 클릭에는 패스키 창을 하나만 띄운다 (Safari 는 두 번째 창을 막는다).
- * - 삭제: 한 번 더 묻고, 패스키로 본인을 확인한 뒤 지운다.
+ * - 삭제: 한 번 더 묻고, 패스키로 본인을 확인한 뒤 지운다. 하나 남은 패스키면 지우기 전에 카드가 어떻게 되는지 알린다.
  * - 초기화: 등록한 패스키를 모두 잃었을 때 쓴다 (PasskeyReset). 끝내면 첫 패스키 등록으로 잇는다.
  */
 export function PasskeysPage() {
@@ -135,6 +150,7 @@ export function PasskeysPage() {
   const signedIn = authMode !== 'off';
   const query = usePasskeys({ enabled: signedIn });
   const refresh = useRefreshPasskeys();
+  const oldCards = useOldCardsRemoval();
   const owner = useSignedInUser()?.userId;
 
   const [busy, setBusy] = useState<'register' | 'delete' | 'reset' | 'relogin' | null>(null);
@@ -145,9 +161,10 @@ export function PasskeysPage() {
   /** [삭제]를 눌러 한 번 더 묻는 패스키 */
   const [asking, setAsking] = useState<number | null>(null);
 
-  /** 초기화를 막 끝냈다. 이어서 할 [패스키 등록]으로 초점을 옮긴다 */
+  /** 초기화를 막 끝냈다. 이어서 할 [패스키 등록]으로 초점을 옮긴다. 카드도 이미 지워졌으므로 등록하면 지워진다고 알리지 않는다 */
   const [resetDone, setResetDone] = useState(false);
   const registerButton = useRef<HTMLButtonElement>(null);
+  const oldCardsNote = useId();
 
   const passkeys = signedIn ? (query.data ?? []) : [];
   const loading = signedIn && query.isPending;
@@ -155,6 +172,9 @@ export function PasskeysPage() {
   const loadFailed = signedIn && query.isError && query.data === undefined;
   const full = passkeys.length >= PASSKEY_LIMIT;
   const blocked = !supported || !signedIn || busy !== null;
+
+  // 초기화한 뒤에 등록한 패스키가 보이면(다른 탭 · 기기에서 한 것도) 그 뒤로는 카드도 다시 있을 수 있다. 막 끝낸 상태를 마친다
+  if (resetDone && passkeys.length > 0) setResetDone(false);
 
   const empty = !loading && !loadFailed && passkeys.length === 0;
   useEffect(() => {
@@ -192,12 +212,12 @@ export function PasskeysPage() {
     start('register');
     try {
       await completeRegistration(await prepareRegistration(false));
-      await refresh();
+      await oldCards.forgetAll();
       setNotice({ tone: 'ok', text: '패스키를 등록했습니다.' });
     } catch (error) {
-      report(error);
-      // 낡은 빈 목록이었다. 다시 불러오면 화면이 [패스키 추가](본인 확인 → 만들기) 흐름으로 바뀐다
-      if (firstNeedsStepUp(error)) await refresh();
+      // 패스키 창만 닫았으면 서버에서 바뀐 것이 없다. 그 밖에는 등록하지 못했어도 예전 카드가 이미 지워졌을 수 있어 모두 다시 읽는다.
+      // 낡은 빈 목록이었으면(다른 탭 · 기기에서 등록했다) 이때 [패스키 추가] 흐름으로 바뀐다
+      if (report(error) !== 'cancelled') await oldCards.reloadAll();
     } finally {
       setBusy(null);
     }
@@ -348,12 +368,18 @@ export function PasskeysPage() {
             {empty && (
               <div className="pnl-b">
                 <p className="t-md">등록된 패스키가 없습니다</p>
+                {!resetDone && (
+                  <Note>
+                    <span id={oldCardsNote}>{FIRST_PASSKEY_MESSAGE}</span>
+                  </Note>
+                )}
                 <div className="row">
                   <Button
                     ref={registerButton}
                     kind="pri"
                     icon="add"
                     disabled={blocked}
+                    aria-describedby={resetDone ? undefined : oldCardsNote}
                     onClick={() => void registerFirst()}
                   >
                     {busy === 'register' ? '등록하는 중' : '패스키 등록'}
@@ -367,6 +393,7 @@ export function PasskeysPage() {
                 key={passkey.passkeyId}
                 passkey={passkey}
                 first={i === 0}
+                only={passkeys.length === 1}
                 confirming={asking === passkey.passkeyId}
                 deleting={busy === 'delete' && asking === passkey.passkeyId}
                 disabled={blocked}

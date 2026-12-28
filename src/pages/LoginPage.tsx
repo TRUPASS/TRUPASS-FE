@@ -8,6 +8,7 @@ import { Recap } from '@/features/search/Recap';
 import { authMode } from '@/shared/auth/mode';
 import { session } from '@/shared/auth/session';
 import { useBodyClass } from '@/shared/hooks/useBodyClass';
+import { usePrompts } from '@/shared/lib/prompts';
 import { Logo } from '@/shared/ui/Logo';
 import { Note } from '@/shared/ui/Status';
 
@@ -23,6 +24,8 @@ import { Note } from '@/shared/ui/Status';
 export function LoginPage() {
   useBodyClass('veil-in'); // 구름 장막이 걷히며 열린다
   const { search } = useLocation();
+  // 다른 사람이 로그인하면 앞 사람의 문장이 지워진다. 다음 화면으로 넘어가는 동안에도 조건 자리에 예시 문장이 보이지 않게 다시 본다
+  usePrompts();
   const searching = isSearchLogin(search);
   // 처음 열 때의 상태만 본다. 그 뒤에 로그인 상태가 되면 로그인 처리(useGoogleLogin)가 갈 곳을 정한다:
   // 이 화면에서 로그인했으면 회원 정보 입력 등으로, 다른 탭에서 로그인했으면 여기와 같은 곳으로 보낸다

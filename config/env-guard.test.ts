@@ -30,6 +30,19 @@ describe('checkEnv', () => {
     expect(checkEnv({ VITE_TOSS_CLIENT_KEY: 'test_ck_abc' })).toEqual([]);
   });
 
+  it('토스 라이브 키는 어느 환경에서든 막는다 (지금은 테스트 결제만 한다)', () => {
+    for (const vercelEnv of [undefined, 'preview', 'production']) {
+      const issues = checkEnv({ VITE_TOSS_CLIENT_KEY: ' live_ck_abc\n' }, vercelEnv);
+      expect(levels(issues)).toEqual(['error']);
+      expect(issues[0]!.message).toContain('라이브 키');
+      // 키 값은 빌드 로그에 남기지 않는다
+      expect(issues[0]!.message).not.toContain('live_ck_abc');
+    }
+    // 시크릿 키면 더 급한 쪽만 알린다
+    expect(checkEnv({ VITE_TOSS_CLIENT_KEY: 'live_sk_abc' })[0]!.message).toContain('시크릿 키');
+    expect(checkEnv({ VITE_TOSS_CLIENT_KEY: 'test_ck_abc' }, 'production')).toEqual([]);
+  });
+
   it('클라이언트 ID 모양이 아니면 빌드를 멈춘다', () => {
     expect(levels(checkEnv({ VITE_GOOGLE_CLIENT_ID: '123456789012' }))).toEqual(['error']);
     expect(levels(checkEnv({ VITE_GOOGLE_CLIENT_ID: 'my-app.example.com' }))).toEqual(['error']);
@@ -72,6 +85,15 @@ describe('checkEnv', () => {
           ),
         ),
       ).toEqual(['error']);
+    });
+
+    it('운영: Mock 모드면 빌드를 멈춘다. 미리보기 · 로컬은 괜찮다', () => {
+      const issues = checkEnv({ VITE_USE_MOCK: 'true' }, 'production');
+      expect(levels(issues)).toEqual(['error']);
+      expect(issues[0]!.message).toContain('VITE_USE_MOCK');
+      expect(checkEnv({ VITE_USE_MOCK: 'false' }, 'production')).toEqual([]);
+      expect(checkEnv({ VITE_USE_MOCK: 'true' }, 'preview')).toEqual([]);
+      expect(checkEnv({ VITE_USE_MOCK: 'true' })).toEqual([]);
     });
 
     it('Mock 모드면 백엔드 주소를 보지 않는다', () => {

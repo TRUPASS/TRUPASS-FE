@@ -1,11 +1,7 @@
 /**
- * 토스페이먼츠 SDK 래퍼. 카드 등록창(빌링 인증)은 구현했고, 결제 요청은 아직 스텁이다.
+ * 토스페이먼츠 SDK 래퍼. 카드 등록창(빌링 인증)만 연다. 결제는 등록한 카드로 백엔드가 하므로 결제창은 쓰지 않는다.
  *
- * FE 에는 **클라이언트 키(공개 키)** 만 둔다. 시크릿 키와 빌링키 발급 · 결제 승인(confirm) 호출은 백엔드 몫이다.
- *
- * TODO: 결제 요청 흐름이 정해지면 구현한다.
- *  - `payment.requestPayment({ ..., successUrl: `${origin}/payments/success`, failUrl: `${origin}/payments/fail` })`
- *  - 금액·주문번호는 백엔드가 내려준 값을 그대로 쓴다 (FE 계산 금지).
+ * FE 에는 **클라이언트 키(공개 키)** 만 둔다. 시크릿 키와 빌링키 발급 · 결제 승인 호출은 백엔드 몫이다.
  */
 import { loadTossPayments, type TossPaymentsSDK } from '@tosspayments/tosspayments-sdk';
 import { env } from './env';
@@ -48,11 +44,4 @@ export async function openCardWindow(
   };
   signal.addEventListener('abort', () => void close(), { once: true });
   await payment.requestBillingAuth({ method: 'CARD', successUrl, failUrl });
-}
-
-export function getPaymentRedirectUrls(origin: string = window.location.origin) {
-  return {
-    successUrl: `${origin}/payments/success`,
-    failUrl: `${origin}/payments/fail`,
-  };
 }

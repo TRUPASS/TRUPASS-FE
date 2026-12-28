@@ -13,9 +13,7 @@ import { NotFoundPage } from '@/pages/NotFoundPage';
 import { NotificationsPage } from '@/pages/NotificationsPage';
 import { PasskeysPage } from '@/pages/PasskeysPage';
 import { PayingPage } from '@/pages/PayingPage';
-import { PaymentFailPage } from '@/pages/PaymentFailPage';
 import { PaymentMethodsPage } from '@/pages/PaymentMethodsPage';
-import { PaymentSuccessPage } from '@/pages/PaymentSuccessPage';
 import { PaymentsPage } from '@/pages/PaymentsPage';
 import { PlacesPage } from '@/pages/PlacesPage';
 import { ResultsPage } from '@/pages/ResultsPage';
@@ -165,13 +163,9 @@ export const router = createBrowserRouter([
       { path: routes.styleguide, element: <StyleGuidePage /> },
     ]),
   },
-  // 디자인 틀 밖의 화면: 토스 결제창이 돌아오는 주소와 없는 주소
+  // 디자인 틀 밖의 화면: 없는 주소
   {
     element: <RootLayout />,
-    children: gated([
-      { path: routes.paymentSuccess, element: <PaymentSuccessPage /> },
-      { path: routes.paymentFail, element: <PaymentFailPage /> },
-      { path: '*', element: <NotFoundPage /> },
-    ]),
+    children: gated([{ path: '*', element: <NotFoundPage /> }]),
   },
 ]);

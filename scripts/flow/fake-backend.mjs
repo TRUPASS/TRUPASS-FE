@@ -10,10 +10,12 @@
 //   결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록 (FE 가 배포본 결과 화면에 맞춰 적은 계약)
 //                     — GET …/offers · PUT …/combination · POST /searches/{id}/versions · GET /searches/{id}/versions
 //                       금액은 아래에 미리 적어 둔 값이다 (추가 선택은 두지 않는다)
-//   결제 권한 등록 — GET /payment-methods · GET /passkeys (카드와 패스키가 하나씩 있다) · POST /mandates/signing-options · POST /mandates · GET /mandates/me · GET · DELETE /mandates/{id}
+//   결제 권한 등록 — GET /payment-methods (카드가 한 장 있다) · POST /mandates/signing-options · POST /mandates · GET /mandates/me · GET · DELETE /mandates/{id}
 //   자동 결제    — GET /auto-payments/me · GET …/versions/{n}/auto-payment · POST /auto-payments/{id}/cancel. POST /searches 의 autoPayment 로 켠다
 //                       실제 서버처럼 처음에는 닫혀 있고, openAutoPayment() 로 연다. 메일을 보낸 뒤 3분을 기다리며, skip(ms) 로 서버의 시각을 앞당긴다
 //                       상태를 정하는 규칙은 MSW 와 같은 파일(src/mocks/autoPaymentEngine.ts)이다
+//   패스키       — GET /passkeys (처음부터 하나 있다) · POST /passkeys/registration/options · verify · DELETE /passkeys/{id}. 패스키가 하나도 없는
+//                       사람이 새로 등록하면 남아 있던 카드를 지우고 결제 권한을 폐기한다 (PasskeyService · OldCardRemover)
 //   재확인       — POST /step-up/options · POST /step-up/verify. 받은 토큰은 그 동작 · 대상에 한 번만 쓴다 (StepUpService)
 //   주문(결제)   — POST /checkouts · POST /checkouts/{id}/approve · GET /checkouts/{id} (CheckoutDraftService · CheckoutService)
 //                       진행 상태는 승인한 뒤 흐른 시간으로 정한다 (단계마다 0.6초)
@@ -41,6 +43,8 @@ import {
 // 가짜 ID 토큰 'fake:<이름>' 이 가리키는 Google 계정
 const ACCOUNTS = {
   traveler: { email: 'traveler@example.com', name: '여행자', emailVerified: true },
+  // 같은 브라우저를 이어서 쓰는 다른 사람
+  other: { email: 'other@example.com', name: '다음 사람', emailVerified: true },
   unverified: { email: 'unverified@example.com', name: '미인증', emailVerified: false },
 };
 
@@ -749,7 +753,17 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
   const readUpTo = new Map(); // userId → 읽은 알림 가운데 가장 큰 번호
   const resets = new Map(); // userId → 패스키 초기화 요청 { requestedAt, availableAt }. 취소하거나 끝내면 지운다
   const resetAsks = []; // 초기화를 요청한 기록 { userId, at }. 취소해도 하루 한도에 남는다
-  const wiped = new Set(); // 초기화를 끝내 패스키와 카드가 없는 사람
+  const passkeys = new Map(); // userId → 등록한 패스키들. 적지 않은 사람은 처음부터 하나 있다
+  const registering = new Map(); // userId → 등록을 시작한 때에 첫 패스키였는가
+  const cardless = new Set(); // 카드가 지워진 사람
+
+  const passkeysOf = (userId) => passkeys.get(userId) ?? [PASSKEY];
+  /** 결제 권한을 폐기하고 카드를 지운다. 초기화를 끝낼 때와 새 첫 패스키를 등록할 때 한다 */
+  const removeOldCards = (userId, at) => {
+    const saved = mandates.get(userId);
+    if (saved?.status === 'ACTIVE') Object.assign(saved, { status: 'REVOKED', revokedAt: iso(at) });
+    cardless.add(userId);
+  };
 
   const addNotice = (userId, item) =>
     notices.push({
@@ -979,7 +993,7 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
     if (!mandate.allowFlight || !mandate.allowStay) {
       return block('MANDATE422_1', '결제 권한에서 허용하지 않은 항목이 있습니다.');
     }
-    if (wiped.has(userId)) return block('PAYMENT404_2', '결제수단을 찾을 수 없습니다.');
+    if (cardless.has(userId)) return block('PAYMENT404_2', '결제수단을 찾을 수 없습니다.');
     return null;
   };
 
@@ -1051,18 +1065,15 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
         return send(200, { isSuccess: true, code: 'COMMON200', message: '성공했습니다.' });
       }
       case 'GET /payment-methods':
-      case 'GET /passkeys':
       case 'POST /mandates/signing-options':
       case 'POST /mandates':
       case 'GET /mandates/me': {
         const userId = access.get(bearer);
         if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
-        const gone = wiped.has(userId);
-        if (path === '/passkeys') return ok({ passkeys: gone ? [] : [PASSKEY] });
         if (path === '/payment-methods') {
           return ok({
             customerKey: `tp_cus_flow_${userId}`,
-            paymentMethods: gone ? [] : [CARD],
+            paymentMethods: cardless.has(userId) ? [] : [CARD],
           });
         }
         const { email, name } = [...users.values()].find((u) => u.userId === userId);
@@ -1203,6 +1214,7 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
         if (path === '/searches' || path.startsWith('/searches/')) return searchRoute();
         if (path.startsWith('/step-up/')) return stepUpRoute();
         if (path.startsWith('/passkeys/reset')) return resetRoute();
+        if (path === '/passkeys' || path.startsWith('/passkeys/')) return passkeyRoute();
         if (path === '/checkouts' || path.startsWith('/checkouts/')) return checkoutRoute();
         if (path === '/trips' || path.startsWith('/trips/')) return tripRoute();
         if (path.startsWith('/shared-trips/')) return sharedTripRoute();
@@ -1232,16 +1244,87 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
         return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
     }
 
+    /** 재확인 토큰을 쓴다. 이 사람이 이 동작 · 대상에 받은 것이 아니면 false */
+    function confirmed(userId, action, targetId) {
+      const token = headers['x-step-up-token'];
+      const grant = stepUps.get(token);
+      stepUps.delete(token);
+      return grant?.userId === userId && grant.action === action && grant.targetId === targetId;
+    }
+    function notConfirmed() {
+      return fail(403, 'PASSKEY403_3', '본인 확인이 만료됐습니다. 다시 확인해 주세요.');
+    }
+    function noPasskey() {
+      return fail(403, 'PASSKEY403_1', '등록된 패스키가 없습니다. 패스키를 먼저 등록해 주세요.');
+    }
+
+    // 패스키: 목록 · 등록 · 삭제. 방금 로그인한 세션인지(PASSKEY403_4)는 보지 않는다
+    function passkeyRoute() {
+      const userId = access.get(bearer);
+      if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
+      const mine = passkeysOf(userId);
+      const first = mine.length === 0;
+      if (req.method() === 'GET' && path === '/passkeys') return ok({ passkeys: mine });
+      if (path === '/passkeys/registration/options') {
+        if (!first && !confirmed(userId, 'PASSKEY_REGISTER')) return notConfirmed();
+        registering.set(userId, first);
+        return ok({
+          publicKey: {
+            rp: { id: '127.0.0.1', name: 'Trupass' },
+            user: { id: 'Zmxvdw', name: 'flow', displayName: 'flow' },
+            challenge: 'Zmxvdw',
+            pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+            excludeCredentials: [],
+          },
+          expiresIn: 300,
+        });
+      }
+      if (path === '/passkeys/registration/verify') {
+        const started = registering.get(userId);
+        registering.delete(userId);
+        // 시작한 뒤 패스키가 생겼거나 모두 없어졌으면 처음부터 다시 해야 한다
+        if (started !== first) {
+          return fail(400, 'PASSKEY400_1', '확인 시간이 지났습니다. 다시 시도해 주세요.');
+        }
+        if (body.credential?.id !== 'flow') {
+          return fail(400, 'PASSKEY400_2', '패스키를 확인하지 못했습니다.');
+        }
+        if (first) removeOldCards(userId, now());
+        seq += 1;
+        const added = { ...PASSKEY, passkeyId: seq + 1, createdAt: iso(now()) };
+        passkeys.set(userId, [...mine, added]);
+        return send(201, {
+          isSuccess: true,
+          code: 'COMMON201',
+          message: '생성했습니다.',
+          result: added,
+        });
+      }
+      const id = path.split('/')[2];
+      if (req.method() !== 'DELETE' || !/^\d+$/.test(id)) {
+        return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
+      }
+      if (!confirmed(userId, 'PASSKEY_DELETE', id)) return notConfirmed();
+      passkeys.set(
+        userId,
+        mine.filter((p) => String(p.passkeyId) !== id),
+      );
+      registering.delete(userId);
+      return send(200, { isSuccess: true, code: 'COMMON200', message: '성공했습니다.' });
+    }
+
     // 패스키 재확인: 옵션을 받은 동작 · 대상에만 쓰는 토큰을 준다
     function stepUpRoute() {
       const userId = access.get(bearer);
       if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
       if (path === '/step-up/options') {
-        const actions = ['CHECKOUT_APPROVE', 'BOOKING_CANCEL'];
-        if (!actions.includes(body.action) || !/^[1-9]\d*$/.test(body.targetId ?? '')) {
-          return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
-        }
-        asking.set(userId, { action: body.action, targetId: body.targetId });
+        const targeted = ['CHECKOUT_APPROVE', 'BOOKING_CANCEL', 'PASSKEY_DELETE'];
+        const known = targeted.includes(body.action)
+          ? /^[1-9]\d*$/.test(body.targetId ?? '')
+          : body.action === 'PASSKEY_REGISTER' && body.targetId == null;
+        if (!known) return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+        if (passkeysOf(userId).length === 0) return noPasskey();
+        asking.set(userId, { action: body.action, targetId: body.targetId ?? undefined });
         return ok({
           publicKey: { challenge: 'Zmxvdw', rpId: '127.0.0.1', allowCredentials: [] },
           expiresIn: 300,
@@ -1289,13 +1372,7 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
         case 'GET /passkeys/reset':
           return view();
         case 'POST /passkeys/reset':
-          if (wiped.has(userId)) {
-            return fail(
-              403,
-              'PASSKEY403_1',
-              '등록된 패스키가 없습니다. 패스키를 먼저 등록해 주세요.',
-            );
-          }
+          if (passkeysOf(userId).length === 0) return noPasskey();
           if (!open()) {
             const today = resetAsks.filter((a) => a.userId === userId && a.at > at - DAY_MS);
             if (today.length >= 3) {
@@ -1329,11 +1406,8 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
               '아직 패스키를 초기화할 수 없습니다. 안내한 시각 뒤에 다시 시도해 주세요.',
             );
           }
-          const saved = mandates.get(userId);
-          if (saved?.status === 'ACTIVE') {
-            Object.assign(saved, { status: 'REVOKED', revokedAt: iso(at) });
-          }
-          wiped.add(userId);
+          removeOldCards(userId, at);
+          passkeys.set(userId, []);
           resets.delete(userId);
           note('PASSKEY_RESET_COMPLETED');
           return send(200, { isSuccess: true, code: 'COMMON200', message: '성공했습니다.' });
@@ -1389,19 +1463,7 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
       if (req.method() === 'GET' && !m[2]) return ok(checkoutProgress(order, at));
       const wrongStatus = () =>
         fail(409, 'CHECKOUT409_1', '현재 주문 상태에서 할 수 없는 요청입니다.');
-      /** 재확인 토큰을 쓴다. 이 동작 · 이 주문에 받은 것이 아니면 false */
-      const confirmed = (action) => {
-        const token = headers['x-step-up-token'];
-        const grant = stepUps.get(token);
-        stepUps.delete(token);
-        return (
-          grant?.userId === userId &&
-          grant.action === action &&
-          grant.targetId === String(order.checkoutId)
-        );
-      };
-      const notConfirmed = () =>
-        fail(403, 'PASSKEY403_3', '본인 확인이 만료됐습니다. 다시 확인해 주세요.');
+      const target = String(order.checkoutId);
       if (m[2] === '/cancellation') {
         if (checkoutProgress(order, at).status !== 'COMPLETED') return wrongStatus();
         const quote = cancellationQuote(order);
@@ -1412,7 +1474,7 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
         if (quote.refundAmount < body.refundAmount) {
           return fail(409, 'CHECKOUT409_8', '환불 금액이 바뀌었습니다. 새 금액을 확인해 주세요.');
         }
-        if (!confirmed('BOOKING_CANCEL')) return notConfirmed();
+        if (!confirmed(userId, 'BOOKING_CANCEL', target)) return notConfirmed();
         order.cancellation = { at, agreed: body.refundAmount, refund: quote.refundAmount };
         return ok(checkoutProgress(order, at));
       }
@@ -1431,7 +1493,7 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
           return fail(409, 'CHECKOUT409_5', '결제 권한이 바뀌었습니다. 주문을 다시 만들어 주세요.');
         }
         const askPasskey = mandate.approvalMode !== 'AUTO_WITHIN_LIMIT';
-        if (askPasskey && !confirmed('CHECKOUT_APPROVE')) return notConfirmed();
+        if (askPasskey && !confirmed(userId, 'CHECKOUT_APPROVE', target)) return notConfirmed();
         order.approvedAt = at;
         return ok(checkoutProgress(order, at));
       }

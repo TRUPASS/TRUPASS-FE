@@ -126,6 +126,29 @@ const go = async (page, pattern, action, ready) => {
   if (ready) await page.waitForSelector(ready, { timeout: 4000 }).catch(() => {});
 };
 
+// 패스키 창을 대신한다 (page.evaluate 로 단다. 새로고침하면 사라지므로 다시 단다).
+// 주소가 IP(127.0.0.1)라 진짜 패스키 창은 뜨지 않는다. 처음 closes 번은 취소하고, 그 뒤로는 서명하거나 새로 만든 것처럼 답한다
+const fakePasskey = (closes) => {
+  let opened = 0;
+  const bytes = new Uint8Array([1, 2, 3]).buffer;
+  const answer = (response) => () => {
+    opened += 1;
+    if (opened <= closes) return Promise.reject(new DOMException('취소', 'NotAllowedError'));
+    return Promise.resolve({
+      id: 'flow',
+      rawId: bytes,
+      type: 'public-key',
+      response: { clientDataJSON: bytes, ...response },
+      getClientExtensionResults: () => ({}),
+    });
+  };
+  navigator.credentials.get = answer({ authenticatorData: bytes, signature: bytes });
+  navigator.credentials.create = answer({
+    attestationObject: bytes,
+    getTransports: () => ['internal'],
+  });
+};
+
 // 랜딩의 스크롤 구간([data-sec]) 안의 한 자리(0–1)로 간다
 const toStop = (page, k, f) =>
   page.evaluate(
@@ -870,6 +893,20 @@ if (only !== 'auto') {
       legal.every((x) => x.over.length === 0),
     JSON.stringify(legal),
   );
+  // 결제는 등록한 카드로 백엔드가 한다. 토스 결제창이 돌아오던 주소는 이제 없다
+  const dead = [];
+  for (const path of [
+    '/payments/success?paymentKey=x&orderId=y&amount=1',
+    '/payments/fail?code=X',
+  ]) {
+    await page.goto(url(path));
+    dead.push(await page.textContent('main', { timeout: 4000 }).catch(() => ''));
+  }
+  ok(
+    '쓰지 않는 결제 주소를 열면 없는 주소라고 알린다 (개발용 문구가 보이지 않는다)',
+    dead.every((text) => text.includes('페이지를 찾을 수 없습니다') && !text.includes('TODO')),
+    dead.join(' | '),
+  );
   await page.goto(url('/results'));
   await page.waitForTimeout(900);
   await page.tap('.dock-h');
@@ -960,23 +997,6 @@ if (only !== 'auto') {
       (await page.locator('button:has-text("패스키로 서명하고 등록")').count()) === 0,
   );
   await page.click('button:has-text("서명할 내용 확인")');
-  // 주소가 IP(127.0.0.1)라 진짜 패스키 창은 뜨지 않는다. 처음 closes 번은 취소하고, 그 뒤로는 서명한 것처럼 답한다.
-  // 새로고침하면 사라지므로 다시 단다
-  const fakePasskey = (closes) => {
-    let opened = 0;
-    const bytes = new Uint8Array([1, 2, 3]).buffer;
-    navigator.credentials.get = () => {
-      opened += 1;
-      if (opened <= closes) return Promise.reject(new DOMException('취소', 'NotAllowedError'));
-      return Promise.resolve({
-        id: 'flow',
-        rawId: bytes,
-        type: 'public-key',
-        response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes },
-        getClientExtensionResults: () => ({}),
-      });
-    };
-  };
   await page.evaluate(fakePasskey, 1);
   await page.click('button:has-text("패스키로 서명하고 등록")');
   await page.waitForSelector('.two-r [role="alert"]', { timeout: 4000 }).catch(() => {});
@@ -1558,10 +1578,17 @@ if (only !== 'auto') {
     .then((el) => el.textContent())
     .catch(() => '');
   const focused = await page.evaluate(() => document.activeElement?.textContent);
+  // 카드는 초기화하면서 이미 지워졌다. 새로 등록하면 지워진다고 또 알리지 않는다
+  const oldCards = await page.locator('text=예전에 등록한 카드가 있으면').count();
   ok(
     '패스키 초기화: 취소하고 다시 요청한 뒤, 때가 되면 끝내고 첫 패스키 등록으로 잇는다',
-    undone && canEnd && wiped !== '' && focused === '패스키 등록' && (await panel.count()) === 0,
-    JSON.stringify({ undone, canEnd, wiped, focused }),
+    undone &&
+      canEnd &&
+      wiped !== '' &&
+      focused === '패스키 등록' &&
+      oldCards === 0 &&
+      (await panel.count()) === 0,
+    JSON.stringify({ undone, canEnd, wiped, focused, oldCards }),
   );
   await page.goto(url('/account/payment-methods'));
   const noPermit = await permitIs('미등록');
@@ -1685,6 +1712,204 @@ if (only !== 'auto') {
     'refresh token 까지 쓸 수 없으면 로그인이 풀리고 상단 바에 [로그인]이 보인다',
     (await stored()) === null &&
       (await page.evaluate(() => !!document.querySelector('.hdr a[href="/login"]'))),
+  );
+  await ctx.close();
+}
+
+/* 6-1) 같은 탭을 다음 사람이 이어서 쓴다: 앞 사람이 적은 검색 문장이 보이거나 검색에 쓰이지 않는다 */
+if (only !== 'auto') {
+  const { ctx, page } = await open(D);
+  backend.addMember('other');
+  const written = ['부산에서 오사카, 성인 2명', '난바역 근처 호텔 2박', '먹거리 위주'];
+  const asks = () => page.$$eval('.ask input', (list) => list.map((input) => input.value));
+  const empty = (values) => values.length === 3 && values.every((v) => v === '');
+  const write = async () => {
+    for (const [i, text] of written.entries()) await page.locator('.ask input').nth(i).fill(text);
+  };
+  const signIn = async (account) => {
+    await page.waitForSelector('.auth-gsi .fake-gsi', { timeout: 4000 }).catch(() => {});
+    await page.evaluate((name) => (window.__googleAccount = name), account);
+    await go(page, '**/search', () => page.click('.auth-gsi .fake-gsi'), '.ask');
+  };
+
+  await page.goto(url('/login'));
+  await signIn('traveler');
+  await write();
+  const mine = await asks();
+  await page.click('.hdr .me');
+  await go(
+    page,
+    (u) => u.pathname === '/',
+    () => page.click('.me-menu .me-it:has-text("로그아웃")'),
+    '.ask',
+  );
+  await page.waitForSelector('.lp-top a[href="/login"]', { timeout: 4000 }).catch(() => {});
+  const afterOut = await asks();
+  await page.goto(url('/login'));
+  await signIn('other');
+  await page.waitForSelector('.hdr .me', { timeout: 4000 }).catch(() => {});
+  const next = await asks();
+  const who = await page.evaluate(() => document.querySelector('.hdr .me')?.textContent ?? '');
+  ok(
+    'A 로그아웃 → B 로그인: 랜딩과 새 검색의 입력 칸이 비어 있다',
+    mine.join() === written.join() && empty(afterOut) && who.includes('다음 사람') && empty(next),
+    [...afterOut, ...next].join(' | '),
+  );
+
+  // 로그인이 만료되면 적은 문장을 남긴다. 다른 사람이 로그인하면 그 문장으로 검색을 시작하지 않는다
+  await write();
+  backend.expireAccessTokens();
+  backend.revokeAll();
+  await go(
+    page,
+    '**/login?from=search',
+    () => page.locator('.ask input').nth(2).press('Enter'),
+    '.rc',
+  );
+  const kept = await page.evaluate(() => document.querySelector('.rc')?.textContent ?? '');
+  const mark = backend.calls.length;
+  await signIn('traveler');
+  await page.waitForSelector('.hdr .me', { timeout: 4000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  ok(
+    '만료 뒤 다른 사람이 로그인: 남아 있던 문장을 지우고, 그 문장으로 검색을 시작하지 않는다',
+    kept.includes(written[0]) &&
+      at(page, '/search') &&
+      empty(await asks()) &&
+      !backend.calls.slice(mark).some((c) => c.startsWith('POST /searches')),
+    backend.calls.slice(mark).join(' → '),
+  );
+  await ctx.close();
+}
+
+/* 6-2) 마지막 패스키를 지우고 새로 등록하면 예전 카드가 없어진다. 새로고침하지 않고 카드 화면으로 돌아와도 남아 보이지 않는다 */
+if (only !== 'auto') {
+  const { ctx, page } = await open(D);
+  // 계정 메뉴로만 화면을 옮긴다: 새로고침하면 받아 둔 카드 목록이 사라져 결함이 드러나지 않는다.
+  // 주소가 먼저 바뀌고 잠깐은 앞 화면이 남아 있으므로, 가려는 화면에만 있는 제목의 패널을 기다린다
+  const menuTo = (name, path, title) => async () => {
+    await page.click('.hdr .me');
+    await go(
+      page,
+      (u) => u.pathname === path,
+      () => page.click(`.me-menu .me-it:has-text("${name}")`),
+      `.pnl:has-text("${title}"):has(.doc), .pnl:has-text("${title}가 없습니다")`,
+    );
+  };
+  const toCards = menuTo('결제수단', '/account/payment-methods', '등록된 카드');
+  const toPasskeys = menuTo('패스키', '/account/passkeys', '등록된 패스키');
+  const textOf = (selector) =>
+    page
+      .waitForSelector(selector, { timeout: 4000 })
+      .then((el) => el.textContent())
+      .catch(() => '');
+  const rows = () => page.locator('.pnl:has-text("등록된 패스키") .doc').count();
+  // 안내는 버튼의 설명으로 이어 두어 화면을 읽어 주는 프로그램도 함께 읽는다
+  const described = (label) =>
+    page.evaluate((text) => {
+      const button = [...document.querySelectorAll('.pnl button')].find((b) =>
+        b.textContent.includes(text),
+      );
+      return document.getElementById(button?.getAttribute('aria-describedby') ?? '')?.textContent;
+    }, label);
+  const LAST = '마지막 패스키입니다. 지운 뒤 패스키를 새로 등록하면';
+  const OLD = '예전에 등록한 카드가 있으면, 패스키를 새로 등록할 때 카드가 삭제되고';
+  const CARD = '목업카드 ···· 4821';
+
+  await page.goto(url('/login'));
+  await page.waitForSelector('.auth-gsi .fake-gsi', { timeout: 4000 }).catch(() => {});
+  await page.evaluate(() => (window.__googleAccount = 'other'));
+  await go(page, '**/search', () => page.click('.auth-gsi .fake-gsi'), '.ask');
+  await page.goto(url('/pay/mandate'));
+  await page.waitForSelector('.su-form', { timeout: 4000 }).catch(() => {});
+  await page.evaluate(fakePasskey, 0);
+  await page.click('button:has-text("서명할 내용 확인")');
+  await go(
+    page,
+    (u) => u.pathname !== '/pay/mandate',
+    () => page.click('button:has-text("패스키로 서명하고 등록")'),
+  );
+  await toCards();
+  const cardsBefore = await textOf('.pnl:has-text("등록된 카드"):has(.doc)');
+  const mandateBefore = await textOf('[aria-label="결제 권한"]:has-text("등록됨")');
+
+  await toPasskeys();
+  await page.click('button:has-text("패스키 추가")');
+  await page.click('button:has-text("새 패스키 만들기")', { timeout: 4000 });
+  await page.waitForSelector('text=2 / 10개', { timeout: 4000 }).catch(() => {});
+  const added = await rows();
+  await page.locator('.doc button:has-text("삭제")').first().click();
+  const twoLeft = await page.locator(`text=${LAST}`).count();
+  await page.click('button:has-text("삭제 확인")');
+  await page.waitForSelector('text=1 / 10개', { timeout: 4000 }).catch(() => {});
+  await toCards();
+  const cardsKept = await textOf('.pnl:has-text("등록된 카드"):has(.doc)');
+  ok(
+    '패스키가 이미 있을 때 더하고 하나를 지우면 카드는 그대로이고, 마지막 패스키 안내는 나오지 않는다',
+    cardsBefore.includes(CARD) &&
+      mandateBefore.includes('등록됨') &&
+      added === 2 &&
+      twoLeft === 0 &&
+      cardsKept.includes(CARD),
+    `${added}개 · 안내 ${twoLeft}`,
+  );
+
+  // 하나 남았다. 키보드로 지운다
+  await toPasskeys();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.focus('.doc button:has-text("삭제")');
+  await page.keyboard.press('Enter');
+  const warned = await textOf('.pnl:has(button:has-text("삭제 확인")) .note');
+  const tightRow = await spills(page);
+  ok(
+    '마지막 패스키를 지우기 전에 카드와 결제 권한이 어떻게 되는지 알린다 (360px 폭에서 넘치지 않는다)',
+    (await rows()) === 1 &&
+      warned.includes(LAST) &&
+      (await described('삭제 확인'))?.startsWith(LAST) &&
+      tightRow.length === 0,
+    `${warned} ${tightRow.join(' | ')}`,
+  );
+  await page.focus('button:has-text("삭제 확인")');
+  await page.keyboard.press('Enter');
+  // 지울 때의 안내를 보지 못한 회원도 있으므로, 새로 등록하기 전에도 알린다
+  const noticed = await textOf('.pnl:has(button:has-text("패스키 등록")) .note');
+  const tightEmpty = await spills(page);
+  ok(
+    '패스키가 없으면 새로 등록하기 전에 예전 카드와 결제 권한이 어떻게 되는지 알린다 (360px 폭에서 넘치지 않는다)',
+    noticed.includes(OLD) &&
+      (await described('패스키 등록'))?.startsWith(OLD) &&
+      tightEmpty.length === 0,
+    `${noticed} ${tightEmpty.join(' | ')}`,
+  );
+  await page.setViewportSize(D.viewport);
+  await toCards();
+  const cardsLeft = await textOf('.pnl:has-text("등록된 카드"):has(.doc)');
+  await toPasskeys();
+  await page.focus('button:has-text("패스키 등록")');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('text=1 / 10개', { timeout: 4000 }).catch(() => {});
+  const registered = await textOf('[role="status"]:has-text("패스키를 등록했습니다")');
+  // 카드 화면에 그려지는 것을 모두 적어 둔다: 잠깐이라도 지워진 카드가 보이면 잡는다
+  await page.evaluate((card) => {
+    window.__sawCard = false;
+    new MutationObserver(() => {
+      if (document.querySelector('main')?.textContent.includes(card)) window.__sawCard = true;
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }, CARD);
+  await toCards();
+  const cardsAfter = await textOf(
+    '.pnl:has-text("등록된 카드"):has-text("등록된 카드가 없습니다")',
+  );
+  const mandateAfter = await textOf('[aria-label="결제 권한"]:has-text("미등록")');
+  const saw = await page.evaluate(() => window.__sawCard);
+  ok(
+    '새 첫 패스키를 등록하고 새로고침 없이 카드 화면으로 돌아오면, 지워진 카드와 폐기된 결제 권한이 보이지 않는다',
+    cardsLeft.includes(CARD) &&
+      registered.includes('패스키를 등록했습니다') &&
+      cardsAfter.includes('0장') &&
+      mandateAfter.includes('미등록') &&
+      !saw,
+    `지운 뒤 "${cardsLeft.slice(0, 60)}" · 등록 뒤 "${cardsAfter.slice(0, 60)}" · 잠깐 보임 ${saw}`,
   );
   await ctx.close();
 }

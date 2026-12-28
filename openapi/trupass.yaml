@@ -346,6 +346,7 @@ paths:
   #  · PASSKEY403_6(패스키가 없는 사용자의 탈퇴에는 10분 이내의 검증된 로그인이 필요. DELETE /users/me 에서만 나온다)
   #  · PASSKEY404_1(패스키 없음) · PASSKEY409_1(이미 등록된 credential) · PASSKEY409_2(한도 10개)
   #  · PASSKEY503_1(본인 확인 저장소를 쓸 수 없음) · PASSKEY503_2(서버에 패스키 설정이 없음)
+  # 첫 패스키를 등록할 때는 결제 에러도 나온다: PAYMENT502_1 · PAYMENT504_1(예전 카드를 지우지 못해 등록하지 않음)
   /passkeys:
     get:
       tags: [passkeys]
@@ -400,6 +401,9 @@ paths:
       description: >-
         startRegistration() 이 돌려준 값을 가공하지 않고 credential 에 담아 보낸다. 재확인 헤더는 필요 없다(관문은 options 에서 통과했다).
         verify 를 한 번 부르면 성공하든 실패하든 그 challenge 는 끝이다. 실패하면 options 부터 다시 한다.
+        패스키가 하나도 없는 회원이 등록하면, 남아 있던 카드를 결제사에서 지우고 결제 권한을 폐기한 뒤 등록한다. 지운 카드가 있으면 메일로 알린다(응답에는 없다).
+        카드를 지우지 못하면 PAYMENT502_1 · PAYMENT504_1 이고 패스키도 등록되지 않는다. 그때도 결제 권한은 이미 폐기됐고 카드는 일부만 지워졌을 수 있다.
+        패스키가 이미 있을 때 추가하면 카드와 결제 권한은 그대로다.
       requestBody:
         required: true
         content:
@@ -414,7 +418,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiResponsePasskey'
         default:
-          description: 'PASSKEY400_1(challenge 없음 · 만료 · 이미 씀) · PASSKEY400_2(패스키 검증 실패 · 필드 누락) · PASSKEY409_1(이미 등록된 패스키) · PASSKEY409_2(한도 10개) · PASSKEY503_1 · PASSKEY503_2 · COMMON400_1(credential 없음) · 401'
+          description: 'PASSKEY400_1(challenge 없음 · 만료 · 이미 씀) · PASSKEY400_2(패스키 검증 실패 · 필드 누락) · PASSKEY409_1(이미 등록된 패스키) · PASSKEY409_2(한도 10개) · PASSKEY503_1 · PASSKEY503_2 · PAYMENT502_1(첫 패스키인데 결제사가 예전 카드를 지우지 못함) · PAYMENT504_1(첫 패스키인데 결제사 응답 시간 초과) · COMMON400_1(credential 없음) · 401'
           content:
             application/json:
               schema:
@@ -506,6 +510,7 @@ paths:
       summary: 패스키 삭제
       description: >-
         재확인 토큰 헤더가 필요하다(action PASSKEY_DELETE, targetId 는 passkeyId 의 십진 표기). 마지막 패스키도 지울 수 있다.
+        그때 카드와 결제 권한은 그대로 남고, 새 패스키를 등록할 때 없어진다(POST /passkeys/registration/verify).
         삭제된 패스키로 받아 둔 재확인 토큰은 그 순간부터 쓸 수 없다(PASSKEY403_3).
       parameters:
         - $ref: '#/components/parameters/PasskeyId'
@@ -1642,8 +1647,8 @@ paths:
       summary: 조합 바꾸기 — 결과 화면에서 항공권 · 숙소 · 추가 선택을 고를 때마다 보낸다
       description: >-
         offers 의 flightOfferId · stayOfferId · addonId 만 보낸다. 금액은 보내지 않는다(서버가 후보 금액으로 다시 계산해 돌려준다).
-        더 본 항공권 · 숙소(moreFlights · moreStays)의 id 도 같은 방법으로 보낸다.
-        flightOfferId 는 flights 나 moreFlights 에, stayOfferId 는 그 항공권의 stays 나 moreStays 에 있어야 하고,
+        더 본 항공권 · 숙소(moreFlights · moreStays)와 취향 반영 조합(aiPicks)의 id 도 같은 방법으로 보낸다.
+        flightOfferId 는 flights 나 moreFlights 에, stayOfferId 는 그 항공권의 stays · moreStays 나 aiPicks 에 있어야 하고,
         addonIds 는 그 항공권 · 숙소의 addons 에 있어야 한다.
       parameters:
         - $ref: '#/components/parameters/SearchId'
@@ -5099,6 +5104,146 @@ components:
             새 응답에는 늘 있고(빈 목록일 수 있다), 없으면 빈 목록으로 본다
           items:
             $ref: '#/components/schemas/OfferFlight'
+        aiPicks:
+          allOf:
+            - $ref: '#/components/schemas/AiPicks'
+          nullable: true
+          description: '"취향 반영" 탭의 AI 추천 조합. 검색이 끝나기 전이거나 실패 · 취소했으면 null'
+    AiPicks:
+      type: object
+      description: AI 가 취향을 반영해 고른 조합. 기본 선택 조합과 자동 결제 대상은 바꾸지 않는다
+      required: [status, combinations]
+      properties:
+        status:
+          type: string
+          description: >-
+            READY(조합 있음) · FAILED(만들지 못함) · NO_TASTE(숙소 조건 · 여행 목적 · 관심사가 모두 없어 만들지 않음).
+            검색할 때 정한 값이라 나중에 관심사를 등록해도 바뀌지 않는다
+          enum: [READY, FAILED, NO_TASTE]
+        summary:
+          type: string
+          nullable: true
+          description: AI 가 쓴 한 줄 요약
+          example: 예산 안에서 맛집 탐방과 휴식을 즐길 수 있는 추천 조합입니다.
+        combinations:
+          type: array
+          description: 1순위부터 최대 3개. READY 가 아니면 비어 있다
+          items:
+            $ref: '#/components/schemas/AiPick'
+    AiPick:
+      type: object
+      description: AI 추천 조합 하나. 금액은 전체 인원 · 전체 숙박 기간(원)이다
+      required: [rank, flightOfferId, stay, totalAmount]
+      properties:
+        rank:
+          type: integer
+          format: int32
+          example: 1
+        title:
+          type: string
+          nullable: true
+          description: AI 가 붙인 짧은 제목
+          example: 온천과 편리한 이동
+        reason:
+          type: string
+          nullable: true
+          description: AI 가 쓴 추천 이유. 금액 · 시각은 이 글이 아니라 값으로 보여 준다
+        flightOfferId:
+          type: integer
+          format: int64
+          description: 항공권. 자세한 정보는 flights 나 moreFlights 에서 같은 id 로 찾는다
+          example: 101
+        stay:
+          $ref: '#/components/schemas/AiPickStay'
+        totalAmount:
+          type: integer
+          format: int64
+          example: 1237946
+        budgetGap:
+          type: integer
+          format: int64
+          nullable: true
+          description: 예산 − 합계. 음수면 예산을 넘는다. 예산을 말하지 않았으면 null
+          example: 1762054
+    AiPickStay:
+      type: object
+      description: >-
+        AI 추천 조합의 숙소. 칸의 뜻은 OfferStay 와 같고 순위 · 표식 · 추가 선택만 없다.
+        항공권의 stays · moreStays 에 없는 곳일 수 있어 정보를 모두 담는다
+      required:
+        [
+          stayOfferId,
+          source,
+          hotelId,
+          hotelName,
+          breakfastIncluded,
+          checkIn,
+          checkOut,
+          nights,
+          priceAmount,
+        ]
+      properties:
+        stayOfferId:
+          type: integer
+          format: int64
+          example: 40
+        source:
+          type: string
+          example: LiteAPI
+        hotelId:
+          type: string
+          description: 출처의 호텔 id
+        hotelName:
+          type: string
+        stars:
+          type: integer
+          format: int32
+          nullable: true
+        reviewScore:
+          type: number
+          nullable: true
+          description: 10점 만점
+        reviewCount:
+          type: integer
+          format: int32
+          nullable: true
+        address:
+          type: string
+          nullable: true
+        latitude:
+          type: number
+          format: double
+          nullable: true
+        longitude:
+          type: number
+          format: double
+          nullable: true
+        roomType:
+          type: string
+          nullable: true
+        breakfastIncluded:
+          type: boolean
+        refundable:
+          type: boolean
+          nullable: true
+        cancelPolicy:
+          type: string
+          nullable: true
+        checkIn:
+          type: string
+          format: date
+        checkOut:
+          type: string
+          format: date
+        nights:
+          type: integer
+          format: int32
+        priceAmount:
+          type: integer
+          format: int64
+        imageUrl:
+          type: string
+          nullable: true
     ChangeCombinationBody:
       type: object
       required: [flightOfferId, stayOfferId]
@@ -5110,7 +5255,7 @@ components:
         stayOfferId:
           type: integer
           format: int64
-          description: 고른 숙소. 고른 항공권의 stays 나 moreStays 에 있는 숙소
+          description: 고른 숙소. 고른 항공권의 stays · moreStays 나 aiPicks 의 숙소
         addonIds:
           type: array
           description: 고른 추가 선택. 없으면 비우거나 빼고 보낸다

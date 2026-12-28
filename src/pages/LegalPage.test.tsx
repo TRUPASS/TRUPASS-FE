@@ -75,12 +75,33 @@ describe('약관 화면', () => {
     );
   });
 
-  it('개인정보 처리방침은 탈퇴 뒤에 남는 기록과 백업 기간을 적는다', async () => {
+  it('개인정보 처리방침은 탈퇴하면 지우는 정보와 남는 기록, 백업 기간을 적는다', async () => {
     open(routes.privacy);
     const article = await screen.findByRole('article');
+    const section = (title: string) =>
+      within(article).getByRole('heading', { level: 2, name: title }).parentElement!;
     expect(article).toHaveTextContent('카드번호 전체는 받지 않습니다');
-    expect(article).toHaveTextContent('등록한 카드의 끝 네 자리와 암호화된 결제용 토큰');
+
+    // 카드는 결제사에 맡긴 토큰까지 지운다. 다만 진행 중인 주문이 쓰는 것은 주문이 끝난 뒤다
+    const erased = section('6. 탈퇴하면 지우는 정보');
+    expect(erased).toHaveTextContent(
+      '등록한 카드의 카드사 · 끝 네 자리 · 유효기간 · 결제용 토큰. 결제사에 맡긴 토큰도 지웁니다.',
+    );
+    expect(erased).toHaveTextContent(
+      '결제가 진행 중인 주문의 여권 정보와 카드는 그 주문이 끝난 뒤 지웁니다.',
+    );
+
+    // 주문과 결제 권한에 적힌 것은 남는다. 등록한 카드의 결제용 토큰은 남지 않는다
+    const kept = section('7. 탈퇴해도 남는 기록');
+    expect(kept).toHaveTextContent('여행자의 이름 · 생년월일 · 성별 · 국적');
+    expect(kept).toHaveTextContent('결제한 카드의 카드사와 끝 네 자리');
+    expect(kept).toHaveTextContent(
+      '결제 권한 기록 (서명 원본 · 이름 · 이메일 · 한도와 기간 · 카드사와 카드 끝 네 자리)',
+    );
+    expect(kept).not.toHaveTextContent('토큰');
+
     expect(article).toHaveTextContent('배포 7번 동안 남습니다');
+    expect(article).toHaveTextContent('로그아웃하면 로그인 토큰과 검색 문장을 모두 지웁니다');
   });
 
   it('회원 정보 입력 전이거나 필수 약관이 지난 판이어도 막지 않고 글을 보여 준다', async () => {

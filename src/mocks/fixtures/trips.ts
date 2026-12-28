@@ -3,7 +3,7 @@
 import type { Schemas } from '@/shared/api/client';
 import { seoulDate } from '@/shared/lib/seoulDate';
 import { checkoutProgressOf, type MockCheckout } from './checkout';
-import { choosableFlightsOf } from './offers';
+import { choosableFlightsOf, stayIn } from './offers';
 import type { MockSearch } from './search';
 
 type Leg = Schemas['TripFlightLeg'];
@@ -50,9 +50,7 @@ export function tripOf(
   const flight = choosableFlightsOf(search).find(
     (f) => f.flightOfferId === c.flight.flightOfferId,
   )!;
-  const stay = [...flight.stays, ...(flight.moreStays ?? [])].find(
-    (s) => s.stayOfferId === c.stay.stayOfferId,
-  )!;
+  const stay = stayIn(flight, c.stay.stayOfferId)!;
   const late = daysBetween(flight.outbound.departingAt.slice(0, 10), seoulDate(now));
   const shift = late < 0 ? 0 : (Math.floor(late / 28) + 1) * 28;
   const moved = (leg: Leg): Leg => ({
