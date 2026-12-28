@@ -3490,7 +3490,7 @@ export interface components {
         ChangeCombinationBody: {
             /**
              * Format: int64
-             * @description 고른 항공권. offers 의 flights 나 moreFlights 에 있는 항공권
+             * @description 고른 항공권. offers 의 flights · moreFlights 나 alternatives 의 항공권
              */
             flightOfferId: number;
             /**
