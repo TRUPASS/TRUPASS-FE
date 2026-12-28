@@ -23,6 +23,8 @@ export type OfferAddon = Schemas['OfferAddon'];
 export type AiPicks = Schemas['AiPicks'];
 export type AiPick = Schemas['AiPick'];
 export type AiPickStay = Schemas['AiPickStay'];
+export type Alternative = Schemas['Alternative'];
+export type AlternativeFlight = Schemas['AlternativeFlight'];
 export type FlightLeg = Schemas['FlightLeg'];
 export type ChangeCombinationBody = Schemas['ChangeCombinationBody'];
 export type SearchVersionSummary = Schemas['SearchVersionSummary'];
@@ -278,6 +280,25 @@ export function withUsablePicks(offers: SearchOffers): SearchOffers {
   };
 }
 
+/** 대안을 카드로 그리고 고를 수 있는가: 항공권과 숙소 정보가 모두 대안 안에 있어야 한다 */
+const isUsableAlternative = (a: unknown): a is Alternative =>
+  isRecord(a) &&
+  typeof a.title === 'string' &&
+  typeof a.totalAmount === 'number' &&
+  isUsablePickStay(a.stay) &&
+  isRecord(a.flight) &&
+  typeof a.flight.flightOfferId === 'number' &&
+  typeof a.flight.priceAmount === 'number' &&
+  typeof a.flight.cabinClass === 'string' &&
+  typeof a.flight.source === 'string' &&
+  isUsableLeg(a.flight.outbound) &&
+  (a.flight.inbound == null || isUsableLeg(a.flight.inbound));
+
+/** 날짜를 바꾼 대안(alternatives)도 덧붙는 목록이다. 없거나 null 이면 빈 목록으로 두고, 그릴 수 없는 대안은 뺀다 */
+export function withUsableAlternatives(offers: SearchOffers): SearchOffers {
+  return { ...offers, alternatives: usableItems(offers.alternatives, isUsableAlternative) };
+}
+
 /** 결과 화면의 항공권 표: 항공권 순위 목록과 항공권마다의 숙소 순위 목록 */
 export function useSearchOffers(
   searchId: number,
@@ -300,7 +321,7 @@ export function useSearchOffers(
           message: '항공권 목록을 아직 이 화면에서 보여 줄 수 없습니다.',
         });
       }
-      return withUsablePicks(withUsableMore(offers));
+      return withUsableAlternatives(withUsablePicks(withUsableMore(offers)));
     },
     enabled,
     retry: retryOnce,

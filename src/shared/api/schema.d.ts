@@ -1044,7 +1044,7 @@ export interface paths {
         get: operations["getCombination"];
         /**
          * 조합 바꾸기 — 결과 화면에서 항공권 · 숙소 · 추가 선택을 고를 때마다 보낸다
-         * @description offers 의 flightOfferId · stayOfferId · addonId 만 보낸다. 금액은 보내지 않는다(서버가 후보 금액으로 다시 계산해 돌려준다). 더 본 항공권 · 숙소(moreFlights · moreStays)와 취향 반영 조합(aiPicks)의 id 도 같은 방법으로 보낸다. flightOfferId 는 flights 나 moreFlights 에, stayOfferId 는 그 항공권의 stays · moreStays 나 aiPicks 에 있어야 하고, addonIds 는 그 항공권 · 숙소의 addons 에 있어야 한다.
+         * @description offers 의 flightOfferId · stayOfferId · addonId 만 보낸다. 금액은 보내지 않는다(서버가 후보 금액으로 다시 계산해 돌려준다). 더 본 항공권 · 숙소(moreFlights · moreStays), 취향 반영 조합(aiPicks), 날짜를 바꾼 대안(alternatives)의 id 도 같은 방법으로 보낸다. flightOfferId 는 flights · moreFlights 나 alternatives 에, stayOfferId 는 그 항공권의 stays · moreStays 나 aiPicks · 그 alternatives 에 있어야 하고, addonIds 는 그 항공권 · 숙소의 addons 에 있어야 한다.
          */
         put: operations["changeCombination"];
         post?: never;
@@ -3319,6 +3319,79 @@ export interface components {
             moreFlights?: components["schemas"]["OfferFlight"][];
             /** @description "취향 반영" 탭의 AI 추천 조합. 검색이 끝나기 전이거나 실패 · 취소했으면 null */
             aiPicks?: components["schemas"]["AiPicks"] | null;
+            /** @description 예산 안 조합이 없을 때 날짜를 바꿔 찾은 대안. 싼 순서로 최대 2개. 찾을 필요가 없었거나 못 찾았으면 비어 있다. 예전 응답에는 없을 수 있고, 없으면 빈 목록으로 본다 */
+            alternatives?: components["schemas"]["Alternative"][];
+            /**
+             * @description 요청한 날짜의 조합과 대안 사이에 그대로 보여 줄 안내. 대안이 없으면 null
+             * @example 요청한 날짜에는 예산 안 조합이 없습니다. 날짜를 조정하면 예산에 맞출 수 있습니다.
+             */
+            alternativesNotice?: string | null;
+        };
+        /** @description 예산에 맞추려고 날짜를 바꿔 찾은 조합. 항상 예산 안이다. 기본 선택 조합은 바꾸지 않는다. 고르려면 flight.flightOfferId 와 stay.stayOfferId 로 조합 바꾸기를 부른다 */
+        Alternative: {
+            /**
+             * Format: int32
+             * @example 1
+             */
+            rank: number;
+            /**
+             * @description DEPART_EARLIER(하루 일찍 출발) · DEPART_LATER(하루 늦게 출발) · ONE_NIGHT_LESS(1박 줄임)
+             * @enum {string}
+             */
+            kind: "DEPART_EARLIER" | "DEPART_LATER" | "ONE_NIGHT_LESS";
+            /**
+             * @description 화면에 그대로 보여 줄 문구
+             * @example 1박 줄이면 예산 안입니다.
+             */
+            title: string;
+            flight: components["schemas"]["AlternativeFlight"];
+            stay: components["schemas"]["AiPickStay"];
+            /**
+             * Format: int64
+             * @description 항공 + 숙소 합계(원). 전체 인원 · 전체 숙박 기간 기준
+             * @example 760343
+             */
+            totalAmount: number;
+            /**
+             * Format: int64
+             * @description 예산 − 합계. 0 이상이다
+             * @example 9657
+             */
+            budgetGap: number;
+        };
+        /** @description 대안의 항공권. 칸의 뜻은 OfferFlight 와 같고 순위 · 표식 · 숙소 목록만 없다. flights 와 moreFlights 에는 없다 */
+        AlternativeFlight: {
+            /**
+             * Format: int64
+             * @example 53
+             */
+            flightOfferId: number;
+            /** @example Duffel */
+            source: string;
+            /**
+             * @description IATA 항공사 코드. 알 수 없으면 null
+             * @example 7C
+             */
+            airlineCode?: string | null;
+            /** @example 제주항공 */
+            airlineName: string;
+            /** @example ECONOMY */
+            cabinClass: string;
+            /**
+             * Format: int32
+             * @example 2
+             */
+            passengerCount: number;
+            /**
+             * Format: int64
+             * @example 644560
+             */
+            priceAmount: number;
+            /** @example 위탁 수하물 1개 포함 */
+            baggage?: string | null;
+            outbound: components["schemas"]["FlightLeg"];
+            /** @description 오는 편. 편도면 null */
+            inbound?: components["schemas"]["FlightLeg"] | null;
         };
         /** @description AI 가 취향을 반영해 고른 조합. 기본 선택 조합과 자동 결제 대상은 바꾸지 않는다 */
         AiPicks: {
@@ -3368,7 +3441,7 @@ export interface components {
              */
             budgetGap?: number | null;
         };
-        /** @description AI 추천 조합의 숙소. 칸의 뜻은 OfferStay 와 같고 순위 · 표식 · 추가 선택만 없다. 항공권의 stays · moreStays 에 없는 곳일 수 있어 정보를 모두 담는다 */
+        /** @description AI 추천 조합과 날짜를 바꾼 대안의 숙소. 칸의 뜻은 OfferStay 와 같고 순위 · 표식 · 추가 선택만 없다. 항공권의 stays · moreStays 에 없는 곳일 수 있어 정보를 모두 담는다 */
         AiPickStay: {
             /**
              * Format: int64
@@ -3413,7 +3486,7 @@ export interface components {
             flightOfferId: number;
             /**
              * Format: int64
-             * @description 고른 숙소. 고른 항공권의 stays · moreStays 나 aiPicks 의 숙소
+             * @description 고른 숙소. 고른 항공권의 stays · moreStays 나 aiPicks · alternatives 의 숙소
              */
             stayOfferId: number;
             /** @description 고른 추가 선택. 없으면 비우거나 빼고 보낸다 */
