@@ -537,6 +537,7 @@ export const mockDb = {
       staySentence: latest.staySentence,
       experienceSentence: latest.experienceSentence,
       scenario: latest.scenario,
+      hasInterests: latest.hasInterests,
       ...change,
     };
     list.push(created);

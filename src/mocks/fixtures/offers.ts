@@ -737,18 +737,33 @@ export function stayIn(flight: OfferFlight, stayOfferId: number): OfferStay | un
   return row && dates && { ...stayOf(row, 0, dates, 1, false), tags: [] };
 }
 
+/** 취향을 알 수 있는 것: 숙소 · 체험 문장과 회원 정보의 관심사 */
+type Taste = Partial<
+  Pick<MockSearch, 'scenario' | 'staySentence' | 'experienceSentence' | 'hasInterests'>
+>;
+
+/** 취향 반영 추천의 상태. 문장과 관심사가 모두 없으면 NO_TASTE, aiFailed 시나리오면 FAILED */
+function pickStatusOf(s: Taste): Schemas['AiPicks']['status'] {
+  const known = !!s.staySentence?.trim() || !!s.experienceSentence?.trim() || !!s.hasInterests;
+  if (!known) return 'NO_TASTE';
+  return s.scenario === 'aiFailed' ? 'FAILED' : 'READY';
+}
+
 /**
  * 바꾸려는 조합을 검사한다. 없는 항공권 · 그 항공권의 숙소가 아님 · 고를 수 없는 추가 선택이면 그 오류 코드.
  * moreOffers 시나리오면 더 본 항공권 · 숙소도 고를 수 있다
  */
 export function selectionError(
-  s: Pick<MockSearch, 'versionNo' | 'scenario'>,
+  s: Pick<MockSearch, 'versionNo' | 'scenario'> & Taste,
   pick: MockSelection,
 ): 'COMBINATION400_1' | 'COMBINATION400_2' | 'COMBINATION400_3' | null {
   const flight = choosableFlightsOf(s).find((f) => f.flightOfferId === pick.flightOfferId);
   if (!flight) return 'COMBINATION400_1';
   const stay = stayIn(flight, pick.stayOfferId);
   if (!stay) return 'COMBINATION400_2';
+  // 취향 반영에만 있는 숙소는 그 추천을 준 검색에서만 고를 수 있다
+  const listed = [...flight.stays, ...(flight.moreStays ?? [])].includes(stay);
+  if (!listed && pickStatusOf(s) !== 'READY') return 'COMBINATION400_2';
   const allowed = [...flight.addons, ...stay.addons].map((a) => a.addonId);
   if (!pick.addonIds.every((id) => allowed.includes(id))) return 'COMBINATION400_3';
   return comboRowOf(s, pick) ? null : 'COMBINATION400_3';
@@ -821,15 +836,13 @@ function pickStayOf(h: OfferStay): AiPickStay {
 const gapOf = ([, , , , , , , , normal, over]: ComboRow, kind: BudgetKind) =>
   kind === 'normal' ? normal : kind === 'over' ? over : null;
 
-/** 취향 반영 조합 (aiPicks). 숙소 · 체험 문장을 모두 비웠으면 NO_TASTE, aiFailed 시나리오면 FAILED */
+/** 취향 반영 조합 (aiPicks). READY 일 때만 조합이 있다 */
 export function aiPicksOf(s: MockSearch, kind: BudgetKind): Schemas['AiPicks'] {
-  const none = { summary: null, combinations: [] };
-  if (!s.staySentence.trim() && !s.experienceSentence.trim())
-    return { status: 'NO_TASTE', ...none };
-  if (s.scenario === 'aiFailed') return { status: 'FAILED', ...none };
+  const status = pickStatusOf(s);
+  if (status !== 'READY') return { status, summary: null, combinations: [] };
   const flights = offerFlightsOf(s);
   return {
-    status: 'READY',
+    status,
     summary: PICK_SUMMARY,
     combinations: PICKS[dataVersionOf(s)].map(
       ([flightOfferId, stayOfferId, title, reason], i): AiPick => {
