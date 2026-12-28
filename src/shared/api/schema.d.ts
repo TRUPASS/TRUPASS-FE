@@ -990,6 +990,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/searches/{searchId}/versions/{versionNo}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 질문에 답하기 — 답을 기다리는(NEEDS_INPUT) 검색을 이어 간다
+         * @description 같은 버전이 IN_PROGRESS 로 돌아가므로 진행 상태를 다시 폴링한다. 하루 검색 횟수에는 세지 않는다. 답이 모자라거나 틀리면 SEARCH422_1 – 6 이고 검색은 계속 답을 기다린다.
+         */
+        post: operations["answerSearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/searches/{searchId}/versions/{versionNo}/cancel": {
         parameters: {
             query?: never;
@@ -1001,7 +1021,7 @@ export interface paths {
         put?: never;
         /**
          * 검색 취소
-         * @description 본문은 없다. 이미 끝난 검색이면 409(SEARCH409_2)다.
+         * @description 본문은 없다. 진행 중이거나 답을 기다리는(NEEDS_INPUT) 검색을 멈춘다. 이미 끝난 검색이면 409(SEARCH409_2)다.
          */
         post: operations["cancelSearch"];
         delete?: never;
@@ -2694,6 +2714,34 @@ export interface components {
             experienceSentence: string;
             /** @description 자동 결제를 켤 때만 보낸다. 켤 수 없으면 검색도 시작하지 않는다 */
             autoPayment?: components["schemas"]["AutoPaymentRequest"] | null;
+            /** @description true 면 목적지나 여행 날짜를 알 수 없을 때 실패로 끝내지 않고 질문을 준다(NEEDS_INPUT). 보내지 않으면 false 다. 자동 결제를 켠 검색에는 적용하지 않는다 */
+            askBack?: boolean;
+        };
+        /** @description 질문의 답. 선택지의 값을 그대로 보내거나 직접 고른 값을 보낸다. 묻지 않은 것은 비운다(문장에서 찾은 값을 쓴다) */
+        AnswerSearchBody: {
+            /**
+             * @description 지원 도시 코드. 목적지를 물었으면 꼭 답해야 한다
+             * @example TYO
+             */
+            destinationCityCode?: string;
+            /**
+             * Format: date
+             * @description 출발일. 오늘 이후여야 한다. 날짜를 물었으면 꼭 답해야 한다
+             * @example 2027-02-05
+             */
+            departureDate?: string;
+            /**
+             * Format: date
+             * @description 돌아오는 날. departureDate 만 보내고 비우면 2박 3일로 검색한다
+             * @example 2027-02-07
+             */
+            returnDate?: string;
+            /**
+             * Format: int32
+             * @description 인원. 비우면 문장에서 찾은 인원, 그것도 없으면 1명으로 검색한다. 9명까지다
+             * @example 1
+             */
+            travelers?: number;
         };
         /** @description 자동 결제. 검색이 끝나면 1순위 조합을 메일로 알리고 3분 뒤 등록한 카드로 결제한다 */
         AutoPaymentRequest: {
@@ -2702,8 +2750,11 @@ export interface components {
             /** @description 항공사 · 숙소에 여행자 정보를 제공하는 데 동의. true 여야 한다 */
             personalInfoAgreed: boolean;
         };
-        /** @enum {string} */
-        SearchStatus: "IN_PROGRESS" | "COMPLETED" | "FAILED" | "CANCELED";
+        /**
+         * @description NEEDS_INPUT 은 부족한 조건을 물어보고 답을 기다리는 상태다(askBack 을 보낸 검색에만 있다)
+         * @enum {string}
+         */
+        SearchStatus: "IN_PROGRESS" | "NEEDS_INPUT" | "COMPLETED" | "FAILED" | "CANCELED";
         /**
          * @description PARSING(문장 해석) · FLIGHT(항공편 검색) · STAY(숙소 검색) · SUMMARY(결과 정리)
          * @enum {string}
@@ -2830,8 +2881,31 @@ export interface components {
             startedAt: string;
             /** Format: date-time */
             completedAt?: string | null;
+            /** @description NEEDS_INPUT 일 때 답해야 할 질문. 목적지 · 날짜 · 인원 가운데 부족한 것만 최대 3개. 다른 상태면 빈 배열 */
+            questions?: components["schemas"]["SearchQuestion"][];
             /** @description 지금까지 기록한 일. 오래된 것부터이고 마지막은 마지막으로 기록한 일이라 이미 끝났을 수 있다. text 를 그대로 보여 준다. 문장은 바뀔 수 있으므로 단계와 상태는 progressStep 과 status 로 정한다. 예전 응답에는 없을 수 있고, 없으면 빈 목록으로 본다 */
             activities?: components["schemas"]["SearchActivity"][];
+        };
+        /** @description 검색을 이어 가려고 묻는 질문. text 와 선택지의 label 은 화면에 그대로 보여 준다 */
+        SearchQuestion: {
+            /** @enum {string} */
+            kind: "DESTINATION" | "DATES" | "TRAVELERS";
+            /** @example 어느 도시로 여행하세요? */
+            text: string;
+            choices: components["schemas"]["SearchQuestionChoice"][];
+        };
+        /** @description 질문의 선택지. 질문 종류에 맞는 값만 있고 나머지는 null 이다 */
+        SearchQuestionChoice: {
+            /** @example 이번 주말 */
+            label: string;
+            /** @example OSA */
+            destinationCityCode?: string | null;
+            /** Format: date */
+            departureDate?: string | null;
+            /** Format: date */
+            returnDate?: string | null;
+            /** Format: int32 */
+            travelers?: number | null;
         };
         /** @description 검색하는 동안 한 일 하나 */
         SearchActivity: {
@@ -5706,6 +5780,42 @@ export interface operations {
                 };
             };
             /** @description SEARCH404_1 · SEARCH404_2(없는 검색 · 버전이거나 내 검색이 아님) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    answerSearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                searchId: components["parameters"]["SearchId"];
+                versionNo: components["parameters"]["VersionNo"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerSearchBody"];
+            };
+        };
+        responses: {
+            /** @description 답을 받아 검색을 이어 간다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseSearchStarted"];
+                };
+            };
+            /** @description SEARCH422_1 – SEARCH422_6(답이 모자라거나 틀림) · SEARCH409_1(다른 검색이 진행 중) · SEARCH409_3(답을 기다리는 검색이 아님) · SEARCH410_1(질문한 지 30분이 지남) · SEARCH404_1 · SEARCH404_2 · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;
