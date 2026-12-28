@@ -2830,6 +2830,15 @@ export interface components {
             startedAt: string;
             /** Format: date-time */
             completedAt?: string | null;
+            /** @description 지금까지 기록한 일. 오래된 것부터이고 마지막은 마지막으로 기록한 일이라 이미 끝났을 수 있다. text 를 그대로 보여 준다. 문장은 바뀔 수 있으므로 단계와 상태는 progressStep 과 status 로 정한다. 예전 응답에는 없을 수 있고, 없으면 빈 목록으로 본다 */
+            activities?: components["schemas"]["SearchActivity"][];
+        };
+        /** @description 검색하는 동안 한 일 하나 */
+        SearchActivity: {
+            /** @example 하루 일찍 떠나는 일정과 하루 늦게 떠나는 일정을 찾는 중입니다. */
+            text: string;
+            /** Format: date-time */
+            at: string;
         };
         SearchCanceled: {
             /** Format: int64 */
