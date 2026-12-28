@@ -11,6 +11,7 @@ type OfferStay = Schemas['OfferStay'];
 type OfferAddon = Schemas['OfferAddon'];
 type AiPick = Schemas['AiPick'];
 type AiPickStay = Schemas['AiPickStay'];
+type Alternative = Schemas['Alternative'];
 type Combination = Schemas['Combination'];
 
 /** 목 데이터의 판: 첫 검색(1)과 수정 요청 뒤(2). 세 번째 이후 수정 요청도 2 의 결과를 돌려준다 */
@@ -190,6 +191,8 @@ interface FlightRow {
   bagId: number | null;
   checkIn: string;
   checkOut: string;
+  /** 숙박 일수. 없으면 3박 */
+  nights?: number;
   /** 판마다 숙소 3곳 (순위 순)과 그 가운데 가장 낮은 요금 */
   stays: Record<DataVersion, { rows: StayRow[]; from: number }>;
 }
@@ -455,6 +458,69 @@ const MORE_FLIGHTS: FlightRow[] = [
   },
 ];
 
+/**
+ * alternatives 시나리오: 날짜를 바꾼 대안 (싼 순서). 항공권과 숙소가 결과 목록에는 없고 여기에만 있다. 판과 상관없이 같다
+ */
+const ALTERNATIVES: { kind: Alternative['kind']; title: string; row: FlightRow }[] = [
+  {
+    kind: 'ONE_NIGHT_LESS',
+    title: '1박 줄이면 예산 안입니다.',
+    row: {
+      flight: {
+        flightOfferId: 151,
+        source: 'Duffel',
+        airlineCode: '7C',
+        airlineName: '제주항공',
+        cabinClass: 'ECONOMY',
+        passengerCount: 2,
+        priceAmount: 451200,
+        baggage: '위탁 수하물 별도',
+        fit: null,
+        tags: [],
+        outbound: leg('7C 1102', 'ICN', 'NRT', '2026-12-18T07:25:00', '2026-12-18T09:55:00', 150),
+        inbound: leg('7C 1105', 'NRT', 'ICN', '2026-12-20T20:15:00', '2026-12-20T23:05:00', 170),
+      },
+      bagId: null,
+      checkIn: '2026-12-18',
+      checkOut: '2026-12-20',
+      nights: 2,
+      stays: {
+        1: { rows: [[401, 'H10', 184000, null]], from: 184000 },
+        2: { rows: [[401, 'H10', 184000, null]], from: 184000 },
+      },
+    },
+  },
+  {
+    kind: 'DEPART_EARLIER',
+    title: '하루 일찍 떠나면 예산 안입니다.',
+    row: {
+      flight: {
+        flightOfferId: 152,
+        source: 'Duffel',
+        airlineCode: '7C',
+        airlineName: '제주항공',
+        cabinClass: 'ECONOMY',
+        passengerCount: 2,
+        priceAmount: 438200,
+        baggage: '위탁 수하물 별도',
+        fit: null,
+        tags: [],
+        outbound: leg('7C 1102', 'ICN', 'NRT', '2026-12-17T07:25:00', '2026-12-17T09:55:00', 150),
+        inbound: leg('7C 1105', 'NRT', 'ICN', '2026-12-20T20:15:00', '2026-12-20T23:05:00', 170),
+      },
+      bagId: null,
+      checkIn: '2026-12-17',
+      checkOut: '2026-12-20',
+      stays: {
+        1: { rows: [[411, 'H4', 298200, null]], from: 298200 },
+        2: { rows: [[411, 'H4', 298200, null]], from: 298200 },
+      },
+    },
+  },
+];
+const ALTERNATIVES_NOTICE =
+  '요청한 날짜에는 예산 안 조합이 없습니다. 날짜를 조정하면 예산에 맞출 수 있습니다.';
+
 /** v2 에서 새로 들어온 숙소 */
 const NEW_IN_V2: HotelKey[] = ['H7', 'H8'];
 
@@ -479,7 +545,7 @@ function stayOf(
     reviewCount: null,
     checkIn: f.checkIn,
     checkOut: f.checkOut,
-    nights: 3,
+    nights: f.nights ?? 3,
     priceAmount,
     imageUrl: null,
     tags: rank === 1 ? ['추천'] : [],
@@ -507,9 +573,17 @@ function flightOf(f: FlightRow, rank: number, v: DataVersion, more: boolean): Of
 /** 더 본 항공권 · 숙소가 있는 시나리오인가 */
 const moreOn = (s: Pick<MockSearch, 'scenario'>) => s.scenario === 'moreOffers';
 
-/** 결과 목록의 항공권들 (순위 순). moreOffers 시나리오면 항공권마다 더 본 숙소(moreStays)가 붙는다 */
+/** 날짜를 바꾼 대안이 있는 시나리오인가 */
+const altOn = (s: Pick<MockSearch, 'scenario'>) => s.scenario === 'alternatives';
+
+/**
+ * 결과 목록의 항공권들 (순위 순). moreOffers 시나리오면 항공권마다 더 본 숙소(moreStays)가 붙는다.
+ * alternatives 시나리오에서는 예산 안 조합이 있는 최저가 항공권(102)을 뺀다
+ */
 export const offerFlightsOf = (s: Pick<MockSearch, 'versionNo' | 'scenario'>): OfferFlight[] =>
-  FLIGHTS.map((f, i) => flightOf(f, i + 1, dataVersionOf(s), moreOn(s)));
+  FLIGHTS.filter((f) => !altOn(s) || f.flight.flightOfferId !== 102).map((f, i) =>
+    flightOf(f, i + 1, dataVersionOf(s), moreOn(s)),
+  );
 
 /** 결과 목록의 더 본 항공권들 (4순위부터). moreOffers 시나리오가 아니면 빈 목록 */
 export const moreFlightsOf = (s: Pick<MockSearch, 'versionNo' | 'scenario'>): OfferFlight[] =>
@@ -517,10 +591,15 @@ export const moreFlightsOf = (s: Pick<MockSearch, 'versionNo' | 'scenario'>): Of
     ? MORE_FLIGHTS.map((f, i) => flightOf(f, FLIGHTS.length + i + 1, dataVersionOf(s), true))
     : [];
 
-/** 고를 수 있는 항공권 전부: 결과 목록의 항공권과 더 본 항공권 */
+/** 날짜를 바꾼 대안의 항공권들 (숙소는 대안마다 한 곳). alternatives 시나리오가 아니면 빈 목록 */
+const alternativeFlightsOf = (s: Pick<MockSearch, 'versionNo' | 'scenario'>): OfferFlight[] =>
+  altOn(s) ? ALTERNATIVES.map(({ row }, i) => flightOf(row, i + 1, dataVersionOf(s), false)) : [];
+
+/** 고를 수 있는 항공권 전부: 결과 목록의 항공권, 더 본 항공권, 날짜를 바꾼 대안의 항공권 */
 export const choosableFlightsOf = (s: Pick<MockSearch, 'versionNo' | 'scenario'>) => [
   ...offerFlightsOf(s),
   ...moreFlightsOf(s),
+  ...alternativeFlightsOf(s),
 ];
 
 /**
@@ -609,6 +688,12 @@ const COMBOS: ComboRow[] = [
 const PICK_COMBOS: ComboRow[] = ([1, 2] as const).flatMap((v): ComboRow[] => [
   [v, 101, 301, [], 596400, 356000, 0, 952400, 647600, -152400],
   [v, 101, 301, [901], 596400, 356000, 44000, 996400, 603600, -196400],
+]);
+
+/** alternatives 시나리오: 날짜를 바꾼 대안을 고른 조합. 판과 상관없이 같다 */
+const ALTERNATIVE_COMBOS: ComboRow[] = ([1, 2] as const).flatMap((v): ComboRow[] => [
+  [v, 151, 401, [], 451200, 184000, 0, 635200, 964800, 164800],
+  [v, 152, 411, [], 438200, 298200, 0, 736400, 863600, 63600],
 ]);
 
 /** moreOffers 시나리오: 더 본 숙소(moreStays)를 고른 조합. 더 본 숙소는 판과 상관없이 같으므로 두 판에 똑같이 쓴다 */
@@ -714,7 +799,12 @@ const sameIds = (a: readonly number[], b: readonly number[]) =>
 /** 고른 조합의 금액 줄. moreOffers 시나리오면 더 본 항공권 · 숙소의 조합에서도 찾는다 */
 export function comboRowOf(s: Pick<MockSearch, 'versionNo' | 'scenario'>, pick: MockSelection) {
   const v = dataVersionOf(s);
-  return [...COMBOS, ...PICK_COMBOS, ...(moreOn(s) ? MORE_COMBOS : [])].find(
+  return [
+    ...COMBOS,
+    ...PICK_COMBOS,
+    ...(moreOn(s) ? MORE_COMBOS : []),
+    ...(altOn(s) ? ALTERNATIVE_COMBOS : []),
+  ].find(
     ([cv, f, st, ids]) =>
       cv === v &&
       f === pick.flightOfferId &&
@@ -790,7 +880,7 @@ const PICKS: Record<DataVersion, PickRow[]> = {
     [103, 225, '여유로운 일정', '늦은 귀국편으로 마지막 날까지 건축물을 둘러볼 수 있습니다.'],
   ],
 };
-const PICK_SUMMARY = '예산 안에서 미술관과 조용한 휴식을 즐길 수 있는 추천 조합입니다.';
+const PICK_SUMMARY = '미술관과 조용한 휴식을 즐길 수 있는 추천 조합입니다.';
 
 /** 조합 카드의 숙소: 순위 · 표식 · 추가 선택 없이 숙소 정보만 담는다 */
 function pickStayOf(h: OfferStay): AiPickStay {
@@ -831,8 +921,9 @@ export function aiPicksOf(s: MockSearch, kind: BudgetKind): Schemas['AiPicks'] {
   return {
     status: 'READY',
     summary: PICK_SUMMARY,
-    combinations: PICKS[dataVersionOf(s)].map(
-      ([flightOfferId, stayOfferId, title, reason], i): AiPick => {
+    combinations: PICKS[dataVersionOf(s)]
+      .filter(([id]) => flights.some((f) => f.flightOfferId === id))
+      .map(([flightOfferId, stayOfferId, title, reason], i): AiPick => {
         const flight = flights.find((f) => f.flightOfferId === flightOfferId)!;
         const row = comboRowOf(s, { flightOfferId, stayOfferId, addonIds: [] })!;
         return {
@@ -844,8 +935,42 @@ export function aiPicksOf(s: MockSearch, kind: BudgetKind): Schemas['AiPicks'] {
           totalAmount: row[7],
           budgetGap: gapOf(row, kind),
         };
-      },
-    ),
+      }),
+  };
+}
+
+/** 날짜를 바꾼 대안과 그 안내 (alternatives · alternativesNotice). alternatives 시나리오가 아니면 비어 있다 */
+export function alternativesOf(
+  s: MockSearch,
+): Pick<Schemas['SearchOffers'], 'alternatives' | 'alternativesNotice'> {
+  const flights = alternativeFlightsOf(s);
+  return {
+    alternatives: flights.map((f, i): Alternative => {
+      const stay = f.stays[0]!;
+      const pick = { flightOfferId: f.flightOfferId, stayOfferId: stay.stayOfferId, addonIds: [] };
+      const row = comboRowOf(s, pick)!;
+      return {
+        rank: i + 1,
+        kind: ALTERNATIVES[i]!.kind,
+        title: ALTERNATIVES[i]!.title,
+        flight: {
+          flightOfferId: f.flightOfferId,
+          source: f.source,
+          airlineCode: f.airlineCode,
+          airlineName: f.airlineName,
+          cabinClass: f.cabinClass,
+          passengerCount: f.passengerCount,
+          priceAmount: f.priceAmount,
+          baggage: f.baggage,
+          outbound: f.outbound,
+          inbound: f.inbound,
+        },
+        stay: pickStayOf(stay),
+        totalAmount: row[7],
+        budgetGap: gapOf(row, 'over')!,
+      };
+    }),
+    alternativesNotice: flights.length ? ALTERNATIVES_NOTICE : null,
   };
 }
 

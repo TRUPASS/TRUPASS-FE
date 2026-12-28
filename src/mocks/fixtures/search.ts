@@ -4,6 +4,7 @@
 import type { Schemas } from '@/shared/api/client';
 import {
   aiPicksOf,
+  alternativesOf,
   combinationFor,
   DEFAULT_SELECTION,
   moreFlightsOf,
@@ -23,6 +24,7 @@ type DestinationInfo = Schemas['DestinationInfo'];
  * - skipStay: FLIGHT 다음 STAY 를 건너뛰고 바로 SUMMARY
  * - noBudget: 예산을 말하지 않음 (budgetAmount · budgetGap 이 null)
  * - overBudget: 예산을 넘음 (budgetGap 이 음수)
+ * - alternatives: 예산 안 조합이 없어 날짜를 바꾼 대안이 있다 (항공권 2건, 대안 2개)
  * - rateLimited: 검색을 시작하면 429
  * - moreOffers: 결과 목록에 더 본 항공권 · 숙소(moreFlights · moreStays)가 있다
  * - aiFailed: AI 추천 조합을 만들지 못함 (aiPicks.status 가 FAILED)
@@ -38,6 +40,7 @@ export const SEARCH_SCENARIOS = [
   'skipStay',
   'noBudget',
   'overBudget',
+  'alternatives',
   'rateLimited',
   'moreOffers',
   'aiFailed',
@@ -193,8 +196,14 @@ const BUDGETS: Record<BudgetKind, Budget> = {
   over: { kind: 'over', budgetAmount: 800000, text: '800,000원' },
   none: { kind: 'none', budgetAmount: null, text: '제한 없음' },
 };
-const budgetOf = (s: MockSearch) =>
-  BUDGETS[s.scenario === 'overBudget' ? 'over' : s.scenario === 'noBudget' ? 'none' : 'normal'];
+const budgetOf = ({ scenario }: MockSearch) =>
+  BUDGETS[
+    scenario === 'overBudget' || scenario === 'alternatives'
+      ? 'over'
+      : scenario === 'noBudget'
+        ? 'none'
+        : 'normal'
+  ];
 
 // 수정 요청 뒤(v2 부터)에 바뀌는 숙소 조건과 바뀐 점 요약 (목은 문장을 해석하지 않고 늘 같은 결과를 준다)
 const REVISED_STAY = '우에노역 도보 5분 이내';
@@ -311,6 +320,7 @@ export function offersOf(s: MockSearch, now: number): Schemas['SearchOffers'] {
     flights: done ? offerFlightsOf(s) : [],
     moreFlights: done ? moreFlightsOf(s) : [],
     aiPicks: done ? aiPicksOf(s, budgetOf(s).kind) : null,
+    ...(done ? alternativesOf(s) : { alternatives: [], alternativesNotice: null }),
   };
 }
 
