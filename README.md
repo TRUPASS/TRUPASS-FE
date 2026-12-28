@@ -1,12 +1,107 @@
 # TRUPASS-FE
 
-Trupass — "말 한 번으로 떠나고, 결제는 서명 한 번" AI 여행 패키지 서비스의 프론트엔드입니다.
+[![Trupass. 항공권 · 숙소 · 여행 장소를 문장 세 개로 한 번에](docs/images/banner.webp)](https://www.trupass.online)
 
-> **화면**은 디자인까지 입혀져 있고, 로그인 없이 화면만 볼 때는 예시 데이터로 채워집니다
+Trupass — "말 한 번으로 떠나고, 결제는 서명 한 번" AI 여행 패키지 서비스의 프론트엔드입니다.
+운영 주소는 https://www.trupass.online 입니다. 지금은 테스트 요금과 테스트 결제만 쓰고, 실제로 예약되지 않습니다.
+
+**바로 가기** · [화면 둘러보기](#화면-둘러보기) · [구조](#구조) · [5분 온보딩](#5분-온보딩) · [화면 주소](#화면) · [디자인 시스템](#디자인-시스템) · [로그인](#로그인-google) · [결제](#결제-주문-api) · [내 여행](#내-여행-api) · [검색](#검색-api) · [테스트](#테스트) · [배포](#배포-vercel)
+
+> **화면**은 로그인 없이 볼 때 예시 데이터로 채워집니다
 > (랜딩 → 로그인 → 회원 정보 → 검색 → 결과 → 장소 → 결제 → 내 여행).
 > **Google 로그인**은 백엔드와 연동되어 있습니다 (아래 [로그인 (Google)](#로그인-google)).
-> 회원 정보 입력 · 약관 재동의 · 검색 · 장소 · 결제 권한 · 탑승객 · 투숙객 · 결제(주문) · 내 여행 · 설정은 백엔드 API 에 붙어 있습니다.
+> 회원 정보 · 약관 재동의 · 검색 · 장소 · 결제 권한 · 탑승객 · 투숙객 · 결제 · 자동 결제 · 내 여행 · 예약 취소 · 결제 내역 · 알림 · 설정은 백엔드 API 에 붙어 있습니다.
 > API 타입은 OpenAPI 스펙에서 생성하고, 백엔드 없이 개발할 때는 MSW Mock 으로 같은 계약을 흉내 냅니다.
+
+## 화면 둘러보기
+
+그림은 Mock 데이터로 띄운 화면을 찍어 묶은 것입니다. 사람 · 카드 · 예약번호는 가짜이고 항공편 · 요금 · 평점도 예시 값입니다.
+사진과 지도의 출처는 [`public/CREDITS.md`](public/CREDITS.md) 에 있습니다.
+
+![문장 세 개를 적고, 여러 곳을 한 번에 찾고, 조합을 고르고, 숙소 주변을 보고, 패스키로 결제하고, 일정과 문서를 챙기는 여섯 단계](docs/images/flow.webp)
+
+### 문장으로 검색
+
+![문장 세 개를 적고 엔터를 누르면 지구본이 돌고 항공권과 숙소가 나오는 움직이는 그림](docs/images/search.gif)
+
+항공 · 숙소 · 체험 문장을 적고 엔터를 누르면 검색이 시작됩니다. 검색하는 동안 지구본이 출발지와 도착지를 잇고, 단계는 서버의 진행 상태를 따라갑니다.
+
+### 랜딩
+
+![랜딩의 첫 화면, 숫자, 이용 방법, 항공 · 숙소 · 체험 문장 입력](docs/images/landing.webp)
+
+스크롤로 서비스를 소개하고, 마지막 세 화면에서 바로 문장을 적습니다. 적은 문장은 로그인한 뒤의 검색으로 이어집니다.
+
+### 검색 결과
+
+![검색 결과 화면. 요청 표, 항공권, 숙소 세 곳, 추가 선택, 선택한 조합, 요금 안내에 번호를 붙였다](docs/images/results.webp)
+
+1. **요청 표** — 적은 문장을 어떤 조건으로 읽었는지 보여 줍니다.
+2. **항공권** — 요청에 가까운 순으로 세 건입니다.
+3. **숙소** — 고른 항공권의 일정에 맞는 세 곳입니다.
+4. **추가 선택** — 위탁 수하물과 조식입니다.
+5. **선택한 조합** — 고를 때마다 서버가 다시 계산한 금액을 보여 줍니다.
+6. **요금 안내** — 지금은 테스트 요금이라는 것을 알립니다.
+
+### 취향 반영 추천
+
+![결과 화면의 취향 반영 탭. 탭, AI 가 쓴 제목과 추천 이유, 합계와 예산 대비에 번호를 붙였다](docs/images/ai-picks.webp)
+
+1. **[취향 반영] 탭** — AI 가 고른 항공권과 숙소 조합이 최대 세 개 나옵니다. 숙소 조건 · 여행 목적 · 회원 정보의 관심사를 보고 고릅니다.
+2. **제목과 추천 이유** — AI 가 썼다고 화면에 적어 둡니다.
+3. **합계와 예산 대비** — 서버가 준 금액입니다. 카드를 고르면 [선택한 조합]이 바뀝니다.
+
+### 수정 요청
+
+![수정 요청을 적는 칸, 다시 찾은 결과, 검색 기록](docs/images/revise.webp)
+
+바꾸고 싶은 점을 문장으로 적으면 다음 버전(v2)을 찾습니다. 맨 위에 무엇이 바뀌었는지(1), 요청 표에 어떤 조건이 달라졌는지(2) 표시합니다.
+
+### 추천 장소
+
+![추천 장소 화면. 지도, 추천 장소, 후기, 선택한 조합에 글자를 붙였다](docs/images/places.webp)
+
+- **A** — 숙소와 추천 장소를 번호로 이은 지도입니다.
+- **B** — 요청에 맞는 곳, 많이 찾는 명소, 주변 음식점을 세 곳씩 보여 줍니다.
+- **C** — 웹 검색으로 찾은 후기입니다.
+- **D** — 고른 조합입니다. 여기서 결제로 갑니다.
+
+이 그림은 로그인 없이 보는 예시 화면입니다. 로그인해서 찾은 검색(`/places?searchId=…&versionNo=…`)에서는 이 자리에 Google 지도가 들어가고, 지도 키(`VITE_GOOGLE_MAPS_API_KEY`)가 없으면 숙소 이름과 지도 링크만 보입니다.
+
+### 결제 권한
+
+![결제 권한 등록 화면과 서명할 내용](docs/images/mandate.webp)
+
+첫 결제 전에 한 번 등록합니다. 여기서 정한 범위를 넘는 결제는 실행되지 않습니다.
+
+1. 한 번에, 한 달에 결제할 수 있는 한도
+2. 결제를 허용할 항목
+3. 승인 방식 — 매번 패스키로 확인하거나, 한도 안에서는 확인 없이 진행하거나, 메일로 알리고 3분 뒤 자동으로 결제합니다(검색할 때 켠 경우).
+4. 서버가 만든 권한 증명서
+5. 패스키 서명
+
+### 두 가지 결제 방식
+
+![직접 결제와 AI 자동 결제의 다섯 단계](docs/images/payment.webp)
+
+- **직접 결제** — 고른 조합을 내가 승인합니다. 자세한 규칙은 [결제 (주문 API)](#결제-주문-api)에 있습니다.
+- **AI 자동 결제** — 검색할 때 켜면 1순위 조합을 메일로 알리고 3분 뒤 결제합니다. 자세한 규칙은 [자동 결제](#자동-결제)에 있습니다.
+
+### 휴대폰
+
+![휴대폰에서 본 랜딩, 새 검색, 결과, 추천 장소, 결제 확인, 내 여행](docs/images/mobile.webp)
+
+### 나머지 화면
+
+그림은 설명과 함께 각 절에 있습니다: [로그인과 회원 정보](#로그인-google) · [설정](#설정-account) · [결제 확인과 완료](#결제-주문-api) · [내 여행](#내-여행-api) · [일정 공유](#일정-공유-링크) · [예약 취소](#예약-취소와-환불) · [결제 내역과 알림](#결제-내역-payments) · [자동 결제](#자동-결제) · [디자인 시스템](#디자인-시스템)
+
+## 구조
+
+![브라우저의 pages, features, shared 와 백엔드 core API, 그 뒤의 서비스, 브라우저가 직접 여는 것](docs/images/architecture.webp)
+
+- `pages` 가 `features` 를 조립하고 `features` 가 `shared` 를 가져다 씁니다. `shared` 는 위쪽을 가져다 쓰지 않습니다. 폴더별 설명은 [디렉터리](#디렉터리)에 있습니다.
+- 돈과 예약에 관한 일은 모두 백엔드가 합니다. FE 는 서버가 준 금액과 상태를 보여 줍니다([원칙](#원칙)).
+- 쓰는 것: React 19 · React Router 8 · TanStack Query 5 · TypeScript 5.9 · Vite 8 · Tailwind CSS 4 · MSW 3 · Vitest 5 · Playwright
 
 ## 5분 온보딩
 
@@ -34,6 +129,7 @@ cp .env.example .env.local
 | `VITE_GOOGLE_CLIENT_ID`    | Google 로그인 버튼의 OAuth 클라이언트 ID(공개 값). 백엔드 `GOOGLE_OAUTH_CLIENT_IDS` 와 같은 값. 비우면 로그인 없이 화면만 이어 봅니다                                                    |
 | `VITE_TOSS_CLIENT_KEY`     | 토스페이먼츠 **API 개별 연동 클라이언트 키**(공개 키, `test_ck_…`). 카드 등록창을 엽니다. Mock 모드에서 비우면 등록창 없이 마친 것으로 봅니다. **시크릿 키는 절대 FE 에 넣지 않습니다.** |
 | `VITE_GOOGLE_MAPS_API_KEY` | Google 지도의 브라우저 키(공개 값, HTTP 리퍼러로 제한한 키만). 비우면 추천 장소 화면이 지도 대신 숙소 이름과 링크를 보여 주고, 평점 · 실제 도보 시간도 부르지 않습니다                   |
+| `VITE_GOOGLE_MAPS_MAP_ID`  | Google 지도의 지도 ID(고급 마커에 필요). 비우면 Google 의 시험용 ID(`DEMO_MAP_ID`)를 씁니다                                                                                              |
 
 `VITE_` 로 시작하는 값은 빌드 결과물(브라우저)에 그대로 노출됩니다. 비밀 값은 넣지 마세요.
 `pnpm build` 는 환경 변수를 먼저 검사해서, 시크릿(Google client secret `GOCSPX-…`, 토스 시크릿 키 `…_sk_…`)이 들어 있거나
@@ -49,7 +145,7 @@ pnpm dev
 http://localhost:5173 을 열면 랜딩부터 결제 완료 · 내 여행까지 디자인된 화면을 눌러 볼 수 있습니다.
 이 화면들은 예시 데이터로 그리므로 백엔드와 Mock 설정 없이도 동작합니다.
 
-**Mock 모드** (백엔드 없이 개발) — `.env.local` 에 `VITE_USE_MOCK=true`. Mock 로그인으로 들어가 회원 정보 입력부터 검색 · 결과 · 장소 · 설정까지 이어 볼 수 있습니다. 검색 Mock 시나리오는 아래 [검색 (API)](#검색-api)의 `?mockScenario=` 입니다.
+**Mock 모드** (백엔드 없이 개발) — `.env.local` 에 `VITE_USE_MOCK=true`. Mock 로그인으로 들어가 회원 정보 입력부터 검색 · 결과 · 장소 · 결제 · 내 여행 · 설정까지 이어 볼 수 있습니다. 검색 Mock 시나리오는 아래 [검색 (API)](#검색-api)의 `?mockScenario=` 입니다.
 
 **실서버 모드** — 백엔드를 `http://localhost:8080` 에 띄우고 `.env.local` 에 `VITE_USE_MOCK=false`
 
@@ -57,44 +153,47 @@ http://localhost:5173 을 열면 랜딩부터 결제 완료 · 내 여행까지 
 
 ## 스크립트
 
-| 명령                    | 설명                                                                                                            |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`              | 개발 서버                                                                                                       |
-| `pnpm build`            | 타입 체크 + 프로덕션 빌드                                                                                       |
-| `pnpm lint`             | ESLint                                                                                                          |
-| `pnpm typecheck`        | TypeScript 타입 체크                                                                                            |
-| `pnpm test`             | Vitest (watch). CI 에서는 `pnpm test --run`                                                                     |
-| `pnpm test:flow`        | 빌드한 앱을 실제 브라우저로 눌러 보는 흐름 검사 (아래 참고). `--only=main` · `--only=auto` 로 나눠 돌릴 수 있다 |
-| `pnpm format`           | Prettier                                                                                                        |
-| `pnpm gen:api`          | `openapi/trupass.yaml` → `src/shared/api/schema.d.ts` 생성                                                      |
-| `pnpm gen:api --remote` | `${VITE_API_BASE_URL}/v3/api-docs` (백엔드) → 타입 생성                                                         |
+| 명령                                | 설명                                                                                                                |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                          | 개발 서버                                                                                                           |
+| `pnpm build`                        | 타입 체크 + 프로덕션 빌드                                                                                           |
+| `pnpm preview`                      | 빌드한 결과를 띄워 보기                                                                                             |
+| `pnpm lint`                         | ESLint                                                                                                              |
+| `pnpm typecheck`                    | TypeScript 타입 체크                                                                                                |
+| `pnpm test`                         | Vitest (watch). CI 에서는 `pnpm test --run`                                                                         |
+| `pnpm test:flow`                    | 빌드한 앱을 실제 브라우저로 눌러 보는 흐름 검사 (아래 참고). `--only=main` · `--only=auto` 로 나눠 돌릴 수 있습니다 |
+| `pnpm format` · `pnpm format:check` | Prettier 로 고치기 · 확인만 하기                                                                                    |
+| `pnpm gen:api`                      | `openapi/trupass.yaml` → `src/shared/api/schema.d.ts` 생성                                                          |
+| `pnpm gen:api --remote`             | `${VITE_API_BASE_URL}/v3/api-docs` (백엔드) → 타입 생성                                                             |
 
 ## 화면
 
-| 경로                  | 화면                                                                               |
-| --------------------- | ---------------------------------------------------------------------------------- |
-| `/`                   | 랜딩 — 스크롤 소개와 항공 · 숙소 · 체험 문장 입력                                  |
-| `/login`              | 로그인 — Google 계정으로 계속하기                                                  |
-| `/signup`             | 회원 정보 입력 (최초 1회)                                                          |
-| `/terms` · `/privacy` | 이용약관 · 개인정보 처리방침 (`/terms/payment` · `/terms/marketing` 포함)          |
-| `/search`             | 새 검색 (로그인 후)                                                                |
-| `/search/progress`    | 검색 중 — 지구본 위 비행기와 호텔                                                  |
-| `/results`            | 검색 결과 — 항공권과 숙소 조합. `?rev=2` 는 수정 요청 뒤의 결과                    |
-| `/places`             | 숙소 주변 추천 장소                                                                |
-| `/pay/mandate`        | 결제 권한 등록 (첫 결제 때 한 번)                                                  |
-| `/pay/checkout`       | 결제 확인                                                                          |
-| `/pay/auto`           | 자동 결제의 남은 시간과 결과                                                       |
-| `/auto-payment/stop`  | 메일에서 자동 결제 멈추기 — 로그인 없이 연다. 주소는 메일에 들어 있어 바꿀 수 없다 |
-| `/pay/processing`     | 결제 진행                                                                          |
-| `/pay/complete`       | 결제 완료                                                                          |
-| `/trips`              | 내 여행 — 다가오는 여행의 일정과 지난 여행                                         |
-| `/trips/:tripId`      | 여행 한 건의 일정과 결제 요약 (`tripId` = `checkoutId`)                            |
-| `/shared/:token`      | 공유받은 일정 — 링크를 아는 사람이 로그인 없이 본다                                |
-| `/payments`           | 결제 내역 — 결제한 주문과 환불, 영수증                                             |
-| `/notifications`      | 알림 — 예약 · 취소의 결과, 출발 전 안내, 패스키 초기화 소식                        |
-| `/account/travelers`  | 탑승객 · 투숙객(여행자) 관리 — 결제 전에 미리 등록해 둔다                          |
-| `/account`            | 설정 — 회원 정보 수정 · 여행 혜택 · 알림 수신 · 회원 탈퇴                          |
-| `/styleguide`         | 디자인 기준 — 색 · 글꼴 · 컴포넌트 · 움직임을 한 장에 모은 문서                    |
+| 경로                       | 화면                                                                               |
+| -------------------------- | ---------------------------------------------------------------------------------- |
+| `/`                        | 랜딩 — 스크롤 소개와 항공 · 숙소 · 체험 문장 입력                                  |
+| `/login`                   | 로그인 — Google 계정으로 계속하기                                                  |
+| `/signup`                  | 회원 정보 입력 (최초 1회)                                                          |
+| `/terms` · `/privacy`      | 이용약관 · 개인정보 처리방침 (`/terms/payment` · `/terms/marketing` 포함)          |
+| `/search`                  | 새 검색 (로그인 후)                                                                |
+| `/search/progress`         | 검색 중 — 지구본 위 비행기와 호텔                                                  |
+| `/results`                 | 검색 결과 — 항공권과 숙소 조합. `?rev=2` 는 수정 요청 뒤의 결과                    |
+| `/places`                  | 숙소 주변 추천 장소                                                                |
+| `/pay/mandate`             | 결제 권한 등록 (첫 결제 때 한 번)                                                  |
+| `/pay/checkout`            | 결제 확인                                                                          |
+| `/pay/auto`                | 자동 결제의 남은 시간과 결과                                                       |
+| `/auto-payment/stop`       | 메일에서 자동 결제 멈추기 — 로그인 없이 연다. 주소는 메일에 들어 있어 바꿀 수 없다 |
+| `/pay/processing`          | 결제 진행                                                                          |
+| `/pay/complete`            | 결제 완료                                                                          |
+| `/trips`                   | 내 여행 — 다가오는 여행의 일정과 지난 여행                                         |
+| `/trips/:tripId`           | 여행 한 건의 일정과 결제 요약 (`tripId` = `checkoutId`)                            |
+| `/shared/:token`           | 공유받은 일정 — 링크를 아는 사람이 로그인 없이 본다                                |
+| `/payments`                | 결제 내역 — 결제한 주문과 환불, 영수증                                             |
+| `/notifications`           | 알림 — 예약 · 취소의 결과, 출발 전 안내, 패스키 초기화 소식                        |
+| `/account/travelers`       | 탑승객 · 투숙객(여행자) 관리 — 결제 전에 미리 등록해 둔다                          |
+| `/account/payment-methods` | 결제수단 — 카드 등록 · 삭제와 결제 권한 확인 · 폐기                                |
+| `/account/passkeys`        | 패스키 — 등록 · 삭제와 초기화                                                      |
+| `/account`                 | 설정 — 회원 정보 수정 · 여행 혜택 · 알림 수신 · 회원 탈퇴                          |
+| `/styleguide`              | 디자인 기준 — 색 · 글꼴 · 컴포넌트 · 움직임을 한 장에 모은 문서                    |
 
 검색 중 · 검색 결과는 주소에 `?searchId=12&versionNo=1` 이 붙으면 백엔드 검색 API 로 그리고, 없으면 예시 화면입니다. 아래 [검색 (API)](#검색-api).
 결제 확인 · 진행 · 완료는 로그인했으면 늘 백엔드 주문 API 로 그립니다. 주소에 번호가 없으면 예시 대신 안내를 보여 줍니다. 아래 [결제 (주문 API)](#결제-주문-api). 내 여행도 로그인했으면 늘 백엔드 API 로 그립니다. 아래 [내 여행 (API)](#내-여행-api).
@@ -102,6 +201,8 @@ http://localhost:5173 을 열면 랜딩부터 결제 완료 · 내 여행까지 
 디자인 틀 밖의 화면은 없는 주소를 열었을 때의 안내뿐입니다. 예전 API 연동 뼈대(`/chat` · `/packages/:requestId` · `/checkout/:checkoutId` · `/checkout/:checkoutId/approve`)는 지금 흐름(검색 → 장소 → 결제)이 대신해 지웠습니다. 결제는 등록한 카드로 백엔드가 하므로 토스 결제창이 돌아오는 주소도 없습니다. 카드 등록창은 `/account/payment-methods?card=…` 로 돌아옵니다.
 
 ## 디자인 시스템
+
+![스타일 가이드의 색, 글꼴, 로고, 버튼, 아이콘](docs/images/design.webp)
 
 - **스타일** — `src/styles/` 의 `tokens.css`(색 · 글자 · 간격 토큰과 바탕 규칙), `components.css`(버튼 · 입력 · 패널 등),
   `screens.css`(화면별 배치)입니다. `src/index.css` 에서 Tailwind 의 `components` 층으로 불러옵니다.
@@ -117,8 +218,8 @@ http://localhost:5173 을 열면 랜딩부터 결제 완료 · 내 여행까지 
   크기를 못 박아야 하는 그림은 CSS 나 `style` 로 높이를 줍니다(예: `AirlineLogo`).
 - **공용 컴포넌트** — `src/shared/ui/` 의 `Button`, `Field`(Input · Select), `Check`(Checkbox · Radio · OptionTile),
   `Status`(Status · Tag · Kv · Note), `Steps`, `PageHead`, `Ask`(문장 입력), `Dock`(수정 요청), `Icon`, `Logo`, `BrandMark` 입니다.
-- **예시 데이터** — `src/shared/sample/data.ts` 한 곳에 있습니다. API 를 붙이면서 걷어 낼 대상입니다.
-  결과 화면의 합계도 지금은 예시 데이터에서 더해서 보여 줍니다. API 를 붙일 때 백엔드가 준 금액으로 바꿉니다(아래 원칙).
+- **예시 데이터** — `src/shared/sample/data.ts` 한 곳에 있습니다. 로그인 없이 화면만 볼 때와, 검색 번호 없이 연 검색 중 · 결과 · 장소 화면에 씁니다.
+  예시 결과 화면의 합계만 예시 데이터에서 더하고, API 에 붙은 화면의 금액은 모두 백엔드가 준 값입니다(아래 원칙).
 - **움직임** — 랜딩의 스크롤 연출은 `src/features/landing/scroll.ts`, 검색 중 화면의 지구본은 `src/features/search/globe.ts`,
   로그인으로 넘어갈 때의 구름 장막은 `src/app/layout/useLeave.ts` 에 있습니다. 움직임 줄이기를 켠 기기에서는 최종 상태만 보여 줍니다.
 - **정지 화면** — 주소 끝에 `#still` 을 붙이면 자동 이동과 움직임을 멈춘 화면이 나옵니다. 화면을 찍어 비교할 때 씁니다.
@@ -183,6 +284,8 @@ http://localhost:5173 을 열면 랜딩부터 결제 완료 · 내 여행까지 
 ## 로그인 (Google)
 
 백엔드(TRUPASS-BE `core`)의 Google 로그인에 맞춰 연동되어 있습니다. 비밀번호는 없고, 처음 로그인하면 그 자리에서 가입됩니다.
+
+![로그인 화면과 회원 정보 입력 화면](docs/images/auth.webp)
 
 - 상단 · 푸터의 로그인 버튼은 `/login` 으로 이동합니다. 이전 조건이 남아 있어도 일반 안내를 보여 주고, 로그인 후 새 검색 입력 화면으로 갑니다.
 - 랜딩의 질문 작성을 마치면 `/login?from=search` 로 이동합니다. 입력한 조건을 보여 주고, 로그인 후 바로 검색합니다. 신규 가입은 회원 정보 입력 화면에도 이 경로를 전달합니다.
@@ -310,6 +413,8 @@ TRUPASS 용 OAuth 2.0 클라이언트(웹 애플리케이션)는 발급되어 �
 
 계정 메뉴의 [설정]으로 옵니다. 여행자 · 결제수단 · 패스키 화면으로 가는 줄과 아래 세 패널을 둡니다(`src/features/account/`).
 
+![설정, 탑승객 · 투숙객, 결제수단, 패스키 화면](docs/images/account.webp)
+
 - **회원 정보 수정**: 회원 정보 입력 폼(`ProfileForm`)을 약관 칸 없이 그대로 쓰고 `PUT /users/me/profile` 로 전체를 다시 보냅니다. 약관은 지금 동의를 그대로 보내되, 마케팅 약관이 지난 판이면 수신 동의를 이어 보내지 않습니다(보내면 보지 않은 새 판에 동의한 것으로 기록되므로, 그 경우 미리 알립니다).
 - **저장 순서**: 회원 정보 입력 · 수정 · 마케팅 수신 · 재동의의 `PUT /users/me/profile` 은 한 줄로 차례대로 보내고(mutation scope), 본문은 저장 직전에 `GET /users/me` 로 받은 최신 값으로 만듭니다. 어느 쪽이든 저장 중이면 설정의 두 패널을 잠그고, 폼은 저장 중에 칸을 잠급니다.
 - **여행 혜택 · 알림 수신**: 같은 API 에 `agreements.marketing` 만 바꿔 보냅니다. 켜 있으면 `agreements.marketingAgreedAt`(지금 유지 중인 동의 시각)을 보입니다. 마케팅 약관이 지난 판이면 "새 약관 동의 필요"와 [새 약관에 동의]를 둡니다. 약관의 글은 [보기]로 읽습니다. 체크 상태는 서버 응답으로만 바뀝니다.
@@ -347,6 +452,16 @@ DELETE /travelers/{id}                 여행자 삭제
 | 2    | 결제 확인 — [패스키로 승인하고 결제]   | `POST /checkouts/{id}/approve`      |
 | 3    | 결제 진행 (1.5초마다 다시 읽음) · 완료 | `GET /checkouts/{id}`               |
 
+![결제 확인 화면. 확정 금액, 탑승객, 결제 권한 검증, 승인 마감, 승인 버튼에 번호를 붙였다](docs/images/checkout.webp)
+
+1. 판매자가 확정한 금액입니다. 검색할 때의 금액과 다르면 알려 줍니다.
+2. 예약에 들어갈 탑승객과 투숙객입니다.
+3. 이번 결제가 결제 권한의 한도 · 허용 항목 · 유효기간에 맞는지 대조한 결과입니다.
+4. 이 금액으로 승인할 수 있는 남은 시간입니다.
+5. 패스키로 한 번 승인하면 판매자마다 차례로 결제합니다.
+
+![판매자별 진행 상황과 결제 완료 화면](docs/images/complete.webp)
+
 - **주소**: `/pay/checkout?searchId=…&versionNo=…`(금액을 확인하면 `&checkoutId=…` 를 더합니다) → `/pay/processing?checkoutId=…&searchId=…&versionNo=…` → `/pay/complete?checkoutId=…`. 번호만 싣고, 여행자 · 여권 · 재확인 토큰은 주소 · 저장소 · 로그에 남기지 않습니다.
 - **금액**: 주문에는 항공권과 숙소만 들어갑니다. 초안 전에는 검색할 때의 금액을 "검색할 때 금액"이라고 적고, 합계를 결제 금액이라고 보여 주지 않습니다. 초안이 오면 서버가 확정한 항목별 금액 · 합계 · 카드 · 승인 마감을 보여 주고, 그 뒤에만 승인할 수 있습니다. 판매자 금액이 달라졌으면(`priceChanged`) 바뀐 항목을 알립니다.
 - **초안**: 여행자 정보가 들어 있어 쿼리 캐시(메모리)에만 둡니다. 패스키 창을 닫았거나 실패하면 그대로 두고 다시 승인하게 하고, 여행자 · 조합이 바뀌었거나 견적이 만료되면 버립니다. 초안을 받은 뒤 고른 조합을 다시 읽어, 다른 탭에서 바뀌었거나 다시 읽지 못했으면 승인하게 두지 않습니다. 저절로 다시 만들지 않습니다(`useCheckoutFlow`).
@@ -360,6 +475,15 @@ DELETE /travelers/{id}                 여행자 삭제
 ## 내 여행 (API)
 
 로그인한 사람의 내 여행과 결제 완료의 예약 내역은 백엔드 여행 API(`src/shared/api/trips.ts`)로 그립니다. 예약이 끝난 주문만 나오고, 여행 번호는 주문 번호(`checkoutId`)와 같습니다. 로그인 없이 화면만 볼 때(off)는 예시 여행 한 건입니다.
+
+![내 여행 화면. 일정, 캘린더에 담기, 일정 공유, 문서함, 메일 다시 보내기, 예약 취소에 번호를 붙였다](docs/images/trips.webp)
+
+1. 날짜순 일정
+2. 캘린더 파일(`.ics`) 받기
+3. [일정 공유](#일정-공유-링크)
+4. [문서함](#문서함과-예약-확정-메일)
+5. 확정 메일 다시 보내기
+6. [예약 취소](#예약-취소와-환불)
 
 - **`GET /trips`** — 다가오는 여행(여행 중 포함, 출발이 빠른 순)과 지난 여행(최근 순), 취소한 여행(나중에 취소한 순). `/trips` 는 첫 번째 다가오는 여행을 일정까지 펼치고 나머지는 한 줄로 요약합니다. 줄을 누르면 `/trips/:tripId` 에서 같은 모양으로 봅니다.
 - **`GET /trips/{tripId}`** — 일정(`schedule`)은 날짜와 종류만 오고, 자세한 값은 `flight` · `stay` · `places` 에서 읽습니다. 없는 여행 · 남의 여행 · 예약이 끝나지 않은 주문은 `TRIP404_1` 입니다.
@@ -376,6 +500,8 @@ DELETE /travelers/{id}                 여행자 삭제
 ### 일정 공유 링크
 
 확정된 여행(`CONFIRMED`)에 [일정 공유]를 둡니다(`ShareTrip`). 링크를 아는 사람은 로그인하지 않고 `/shared/{token}` 에서 항공편 · 숙소 · 날짜를 봅니다. 여행자 이름 · 인원 · 예약번호 · 금액은 서버가 주지 않습니다.
+
+![일정 공유 창과 공유받은 사람이 보는 화면](docs/images/share.webp)
 
 | 하는 일            | API                            |
 | ------------------ | ------------------------------ |
@@ -402,6 +528,8 @@ DELETE /travelers/{id}                 여행자 삭제
 | 2    | 패스키로 확인하고 취소 (`BOOKING_CANCEL`)         | `POST /checkouts/{id}/cancellation`       |
 | 3    | 여행 화면의 취소 상태                             | `GET /checkouts/{id}` · `GET /trips/{id}` |
 
+![돌려받을 금액을 확인하는 취소 창, 취소를 시작하는 곳, 취소한 여행](docs/images/cancel.webp)
+
 - **견적**: 창을 열 때마다 새로 받고 저장하지 않습니다. 저절로 다시 받지도 않습니다. 취소에는 화면에서 확인한 `refundAmount` 를 그대로 보냅니다. 그사이 돌려받을 금액이 줄었으면(`CHECKOUT409_8`) 새 견적을 보여 주고 처음부터 다시 확인받습니다. 패스키도 다시 확인합니다. 재확인 토큰을 화면에 들고 있지 않기 때문입니다.
 - **취소 요청의 결과를 받지 못하면** 다시 보내지 않습니다. 주문과 내 여행을 다시 읽어 지금 상태를 보여 줍니다(`cancelRequest.ts`).
 - **취소 상태**(`cancelStage.ts`): 취소하는 중(`CANCELLING`)이면 주문을 1.5초마다, 20번을 넘기면 10초마다 다시 읽습니다. 끝나면 환불 금액 · 수수료 · 시각을 보여 줍니다. `COMPLETED` 인데 `cancellation.errorCode` 가 있으면 판매자가 거절해 예약이 그대로라는 뜻이고, `NEEDS_MANUAL_REVIEW` 면 운영자가 확인하는 중입니다. 취소나 환불이 끝났다는 말은 서버가 `CANCELLED` 라고 답했을 때만 합니다.
@@ -412,13 +540,17 @@ DELETE /travelers/{id}                 여행자 삭제
 
 `GET /payments?before=&size=` 로 결제한 주문을 최근 순으로 읽습니다(`src/shared/api/payments.ts`). 예약에 실패해 돌려준 결제와 취소한 예약도 나옵니다. 다음 쪽은 [더 보기]로 `nextBefore` 를 `before` 에 넣어 이어 받습니다.
 
+![결제 내역 화면과 알림 화면](docs/images/history.webp)
+
 - **금액**: 결제한 금액과 돌려준 금액은 서버가 준 값만 적습니다. 수수료를 빼서 계산하지 않습니다. `PARTIALLY_REFUNDED` 인데 `refundedAmount` 가 0이면 환불 금액이 없다고 적습니다.
-- **`tripId` 가 null 이면** 예약이 끝난 적 없는 주문입니다. 여행과 영수증 대신 [주문 상태 보기](`/pay/processing?checkoutId=`)만 둡니다. 있으면 여행 상세와 영수증 PDF(`…/documents/pdf?type=RECEIPT`)로 잇고, 환불하는 중 · 확인 중에는 서버가 문서를 주지 않으므로 영수증을 두지 않습니다.
+- **`tripId` 가 null 이면** 예약이 끝난 적 없는 주문입니다. 여행과 영수증 대신 [주문 상태 보기] (`/pay/processing?checkoutId=`)만 둡니다. 있으면 여행 상세와 영수증 PDF(`…/documents/pdf?type=RECEIPT`)로 잇고, 환불하는 중 · 확인 중에는 서버가 문서를 주지 않으므로 영수증을 두지 않습니다.
 - **모르는 상태**가 오면 "상태 확인 필요"라고 적고 나머지 줄은 그대로 보여 줍니다.
 
 ### 자동 결제
 
 검색할 때 자동 결제를 켜면 서버가 1순위 조합을 메일로 알리고 3분 뒤 등록한 카드로 결제합니다. 계약은 백엔드의 `docs/auto-payment-api.md` 이고, 화면은 결제를 요청하지 않고 상태만 읽습니다(`src/shared/api/autoPayment.ts`).
+
+![승인 방식 고르기, 검색할 때 켜기, 3분 기다리기, 메일에서 멈추기, 결제와 확정 메일](docs/images/auto-payment.webp)
 
 - **보여 주는 때**: `GET /auto-payments/me` 의 `available` 이 true 일 때만 보여 줍니다(`useAutoPaymentOpen`). 묻는 중이거나 실패했으면 숨기고, 오류를 알리지 않습니다.
 - **테스트 결제 안내**: 지금은 서버가 토스 테스트 키만 받으므로 새 검색의 스위치를 켰을 때, 남은 시간 화면, 결제 권한 등록에서 자동 결제 방식을 골랐을 때 테스트 결제라고 알립니다. 서버가 알려 주는 값이 아니라 `TestPaymentNote.tsx` 에 고정해 둔 문장입니다. 실제 결제로 바꿀 때 이 파일과 쓰는 세 곳, 이 문장을 확인하는 테스트(`SearchAutoPay` · `AutoPayPage` · `MandatePage`)와 흐름 검사의 `TEST_PAYMENT`, 라이브 키(`live_…`)를 막는 빌드 검사(`config/env-guard.ts` 의 `TOSS_LIVE_KEY` 와 그 테스트)를 함께 지웁니다.
@@ -452,6 +584,7 @@ DELETE /travelers/{id}                 여행자 삭제
 패스키가 하나도 없는 회원이 새 패스키를 등록하면 서버가 **남아 있던 카드를 결제사에서 지우고 결제 권한을 폐기한 뒤** 등록합니다. Google 계정을 빼앗은 사람이 새 패스키를 만들어 주인의 카드로 결제하지 못하게 하는 규칙입니다. 마지막 패스키를 지우는 것은 그대로 되고, 카드는 그때가 아니라 새로 등록할 때 없어집니다. 패스키가 있을 때 더하면 카드는 그대로입니다.
 
 - **지우기 전에 알리기**: 패스키가 하나 남았을 때만 [삭제 확인]과 함께 알립니다(`LAST_PASSKEY_MESSAGE`). 카드가 있는지 알려고 따로 조회하지 않으므로 카드가 없어도 같은 말입니다.
+- **등록하기 전에 알리기**: 패스키가 하나도 없으면 [패스키 등록]과 함께 한 번 더 알립니다(`FIRST_PASSKEY_MESSAGE`). 마지막 패스키를 예전에 지운 회원은 그때의 안내를 보지 못했거나 잊었을 수 있습니다. 여기서도 카드를 조회하지 않아 처음 등록하는 회원에게도 보이므로, "예전에 등록한 카드가 있으면"이라고 적고 경고색을 쓰지 않습니다. 방금 초기화했으면 카드가 이미 지워졌으므로 보여 주지 않고, 그 뒤 패스키가 하나라도 보이면(다른 기기에서 등록한 것도) 다시 보여 줍니다.
 - **등록한 뒤**: 받아 둔 패스키 · 카드 · 결제 권한과 증명서 · 자동 결제 · 알림을 버리고 다시 읽습니다(`useOldCardsRemoval`, 초기화와 함께 씁니다). 패스키 목록만 다시 읽으면, 카드 화면이 받아 둔 목록을 30초 동안 그대로 써서 지워진 카드가 보입니다.
 - **카드를 지우지 못했을 때**(`PAYMENT502_1` · `PAYMENT504_1`): 패스키도 등록되지 않습니다. 다시 누르면 등록 시작부터 새로 합니다. 카드 일부와 결제 권한은 이미 없어졌을 수 있어, 첫 등록에 실패하면 모두 다시 읽습니다. 그때 처음 불러오는 중이던 조회는 멈추고 새로 묻습니다. 그대로 두면 카드를 지우기 전에 읽은 목록이 늦게 와서 남습니다. 패스키 창만 닫았으면 바뀐 것이 없으므로 읽지 않습니다.
 - 이 두 코드의 문구는 첫 패스키 등록에만 씁니다(`RegisterFailure` 의 `old-cards`). 카드를 등록하거나 지울 때 같은 코드는 그 카드의 실패를 뜻하므로 공용 문구(`BY_CODE`)에 넣지 않습니다.
@@ -490,8 +623,8 @@ DELETE /travelers/{id}                 여행자 삭제
 새 검색 → 검색 중 → 검색 결과를 백엔드 검색 API 에 연결했습니다. **화면은 배포본(trupass.online) · 피그마 디자인이 기준**이고,
 API 는 그 화면을 그대로 채우도록 맞춥니다(FE 가 와이어프레임, 백엔드가 그에 맞춘 API). 시작 · 진행 상태 · 취소 · 요청 표 · 선택한 조합(B1 · B2)은
 백엔드 develop 의 공개 API(`SearchController` · `SearchResDTO`)와 맞췄고, 결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록은
-FE 가 배포본 결과 화면에 맞춰 먼저 적은 계약입니다(아래 [백엔드에 요청할 것](#백엔드에-요청할-것-결과-화면-api)). 백엔드가 올리기 전까지는
-**Mock API(MSW)로 동작**하고, 올라오면 Mock 을 끄고 확인합니다. FE 는 백엔드의 `/internal/*` 주소를 부르지 않습니다.
+FE 가 배포본 결과 화면에 맞춰 먼저 적고 백엔드가 그에 맞춰 만든 계약입니다(아래 [결과 화면 API 의 모양](#결과-화면-api-의-모양)). 운영은 이 API 로 동작하고,
+백엔드 없이 개발할 때는 **Mock API(MSW)** 가 같은 모양으로 답합니다. FE 는 백엔드의 `/internal/*` 주소를 부르지 않습니다.
 
 ```
 새 검색(/search) ── 마지막 칸에서 엔터 ── POST /searches {flightSentence, staySentence, experienceSentence}
@@ -522,7 +655,7 @@ FE 가 배포본 결과 화면에 맞춰 먼저 적은 계약입니다(아래 [�
 - **고르기**: 항공권 · 숙소 · 추가 선택을 누르면 화면의 라디오 · 체크는 바로 바뀌고 `PUT …/combination` 을 보냅니다. [선택한 조합] · 아래 합계 바는 서버가 돌려준 금액으로만 바뀝니다. 다른 항공권을 고르면 같은 숙소가 그 일정에 있으면 그대로, 없으면 1순위 숙소를 고르고, 고른 수하물은 이어서 고릅니다(조식은 풀립니다 — 예시 화면과 같은 규칙). 빠르게 여러 번 고르면 마지막에 고른 것만 이어서 보내고, 서버가 거절하면 마지막으로 저장된 조합으로 되돌리고 이유를 보여 줍니다.
 - **금액**: 서버의 `priceAmount` · `stayFromAmount` · `flightAmount` · `stayAmount` · `addonAmount` · `totalAmount` · `budgetGap` 을 그대로 보여 줍니다(FE 는 더하거나 빼지 않습니다. Mock 도 미리 적어 둔 표에서 찾기만 합니다). 오는 편이 없으면 편도로 보입니다. 요금은 테스트 데이터라 [선택한 조합] 아래에 백엔드의 `dataNotice`(없으면 같은 고정 문구)를 둡니다.
 - **목적지 여행 정보(외교부 여행경보·무비자) 표식**: 검색 조건의 `destinationInfo` 로 결과 제목 아래에 둡니다(`src/features/results/TravelBadges.tsx`). 값이 없으면 숨김. 출처 줄("출처: 외교부 해외안전여행 · 조회 시각 기준") 필수.
-- **수정 요청 독**: 적은 문장으로 `POST /searches/{id}/versions` 를 보내 새 버전의 검색 중 화면으로 갑니다. 다시 찾은 결과(v2~)는 배포본의 수정 결과 화면처럼 맨 위에 바뀐 점(`changeSummary`), 요청 표에 [변경] 표식(`changed`), 새로 들어온 숙소에 [새로 찾음](`isNew`), 오른쪽에 [검색 기록]을 둡니다.
+- **수정 요청 독**: 적은 문장으로 `POST /searches/{id}/versions` 를 보내 새 버전의 검색 중 화면으로 갑니다. 다시 찾은 결과(v2~)는 배포본의 수정 결과 화면처럼 맨 위에 바뀐 점(`changeSummary`), 요청 표에 [변경] 표식(`changed`), 새로 들어온 숙소에 [새로 찾음] 표식(`isNew`), 오른쪽에 [검색 기록]을 둡니다.
 - 조합이 아직 없으면(`COMBINATION404_1`) 진행 상태를 보고 검색 중 · 새 검색으로 보냅니다. 끝났는데 항공권이 없으면 새 검색으로 이끄는 안내를 둡니다.
 - **요청 표**는 배포본처럼 머리글 줄("적은 문장 / 이렇게 찾았습니다")과 알약 표식을 둡니다. 백엔드가 조건을 채운 이유(`note`)가 문장이면 알약 대신 값 아래 작은 글로 둡니다. 조건 이름 칸은 가장 긴 이름에 맞춰 넓어집니다(최소 36px, "출발 시간대"처럼 다섯 글자 라벨이 있습니다).
 - 주소에 `searchId` · `versionNo` 가 없거나 `?rev=2` 면 예시 화면을 그대로 보여 줍니다. 로그인 없이 화면만 보는 설정(off)도 늘 예시 화면입니다.
@@ -573,11 +706,10 @@ FE 가 배포본 결과 화면에 맞춰 먼저 적은 계약입니다(아래 [�
 
 ### 실제 백엔드로 확인하기
 
-검색 공개 API(시작 · 진행 상태 · 취소 · 요청 표 · 선택한 조합)는 백엔드 develop 에 들어와 있습니다(TRUPASS-BE PR #22). `openapi/trupass.yaml` 의 그 정의는 백엔드 코드(`SearchResDTO`)와 맞췄습니다. 결과 목록 · 조합 바꾸기 · 수정 요청 · 검색 기록은 백엔드가 아래 계약대로 올린 뒤에 실제로 붙습니다(그 전에는 결과 화면이 항공권 목록을 불러오지 못했다고 안내합니다).
+검색 공개 API 는 모두 백엔드에 있습니다(`SearchController` · `SearchResDTO`). `openapi/trupass.yaml` 의 정의도 그 코드에 맞춰 두었습니다.
 
-1. 백엔드를 로컬(`http://localhost:8080`)에서 띄우고 `pnpm gen:api --remote` 로 `/v3/api-docs` 의 스키마를 뽑아 손으로 쓴 정의와 한 번 더 비교합니다. 다르면 백엔드에 알립니다(Swagger: `http://localhost:8080/swagger-ui`).
+1. 백엔드를 로컬(`http://localhost:8080`)에서 띄우고 `pnpm gen:api --remote` 로 `/v3/api-docs` 의 스키마를 뽑아 손으로 쓴 정의와 비교합니다. 다르면 백엔드에 알립니다(Swagger: `http://localhost:8080/swagger-ui`).
 2. `.env.local` 을 `VITE_USE_MOCK=false` · `VITE_API_BASE_URL=http://localhost:8080` · `VITE_GOOGLE_CLIENT_ID=<클라이언트 ID>` 로 두고 검색 한 번이 끝까지(결과의 요청 표 · 선택한 조합) 되는지 봅니다.
-3. 운영 확인은 백엔드가 검색 API 를 배포한 뒤에 합니다. **그 전에 이 화면이 운영에 나가면 Google 로그인을 켠 배포에서는 검색 시작이 실패합니다**(운영 백엔드에 `POST /searches` 가 없음).
 
 ### 백엔드와 정리한 것
 
@@ -585,30 +717,29 @@ FE 가 배포본 결과 화면에 맞춰 먼저 적은 계약입니다(아래 [�
 - **실패 이유**: `FAILED` 일 때 `failureReason` 에 한국어 문장이 들어옵니다(`failureCode` 도 함께 옵니다). FE 는 그 문장을 보여 줍니다.
 - **요금 안내(`dataNotice`)**: 결과 목록(`/offers`)의 `dataNotice` 를 [선택한 조합] 아래에 그대로 보여 줍니다(없으면 같은 고정 문구). 요금 조회처 문장과 외화 환산 문장("외화 요금은 환율을 적용해 원화로 바꾼 참고 금액입니다.")은 백엔드가 붙이므로, FE 는 문장을 만들거나 잇지 않습니다. 환율 출처(ExchangeRate-API)는 푸터의 "Rates By Exchange Rate API" 링크로 적습니다.
 - **좌표 · 출발 도시**: 좌표는 주지 않습니다. 출발 도시는 `originCity` 로 옵니다.
-- **시각 형식**: TRUPASS-BE PR #24 가 머지되면 `departTimeFrom` · `departTimeTo` 가 `"06:00"` 으로 옵니다. FE 는 앞 다섯 글자만 쓰므로 `"06:00:00"` 이어도 괜찮습니다.
+- **시각 형식**: `departTimeFrom` · `departTimeTo` 는 `"06:00"` 으로 옵니다. FE 는 앞 다섯 글자만 쓰므로 `"06:00:00"` 이어도 괜찮습니다.
 - **입력 규칙**: 항공 문장은 비울 수 없고 숙소 · 체험 문장은 빈 문자열이 됩니다(`SearchReqDTO.Start`). 새 검색 화면도 같은 규칙이고, 칸은 배포본처럼 엔터로 다음 칸에 가며 항공 문장이 비었는지는 검색을 시작할 때 확인합니다.
 
-### 백엔드에 요청할 것 (결과 화면 API)
+### 결과 화면 API 의 모양
 
-배포본 결과 화면(항공권 1~3순위 → 줄을 펼치면 그 항공권의 숙소 1~3순위 → 골라서 조합, (1,1)이 기본)을 그대로 채우려면 아래 모양이 필요합니다. 자세한 필드는 `openapi/trupass.yaml` 의 `SearchOffers` · `OfferFlight` · `OfferStay` · `OfferAddon` · `ChangeCombinationBody` · `ReviseSearchBody` · `SearchVersionSummary` 에 적었습니다. 금액은 모두 서버가 계산한 원 단위 정수입니다.
+배포본 결과 화면(항공권 1~3순위 → 줄을 펼치면 그 항공권의 숙소 1~3순위 → 골라서 조합, (1,1)이 기본)을 그대로 채우는 모양입니다. 자세한 필드는 `openapi/trupass.yaml` 의 `SearchOffers` · `OfferFlight` · `OfferStay` · `OfferAddon` · `ChangeCombinationBody` · `ReviseSearchBody` · `SearchVersionSummary` 에 적었습니다. 금액은 모두 서버가 계산한 원 단위 정수입니다.
 
-- **`GET /searches/{id}/versions/{n}/offers`** — `flights[]` 는 요청에 가까운 순(`rank` 1, 2, 3). 항공권마다 그 일정(가는 편 도착일 ~ 오는 편 출발일)에 예약할 수 있는 숙소를 `stays[]` 에 순위 순(`rank` 1, 2, 3)으로 담습니다. 지금의 `options` · 평평한 `flights` · `stays` 대신 이 중첩 모양입니다.
+- **`GET /searches/{id}/versions/{n}/offers`** — `flights[]` 는 요청에 가까운 순(`rank` 1, 2, 3). 항공권마다 그 일정(가는 편 도착일 ~ 오는 편 출발일)에 예약할 수 있는 숙소를 `stays[]` 에 순위 순(`rank` 1, 2, 3)으로 담습니다.
   - 항공권: `rank` · `flightOfferId` · `source` · `airlineCode` · `airlineName` · `cabinClass` · `passengerCount` · `priceAmount`(전체 인원 왕복) · `baggage`("위탁 23kg 포함") · `fit`(요청과 맞는 점 한 문장) · `tags`(["추천"], ["최저가"]) · `outbound` · `inbound`(편도면 null) · `stayFromAmount`(그 항공권 숙소의 최저 요금) · `stays` · `addons`(위탁 수하물)
   - 숙소: `rank` · `stayOfferId` · `source` · `hotelName` · `stars` · `area`("우에노역 도보 3분", 없으면 `address`) · `roomType` · `breakfastIncluded` · `refundable` · `cancelPolicy`("체크인 2일 전까지 무료 취소") · `checkIn` · `checkOut` · `nights` · `priceAmount`(숙박 기간 전체) · `imageUrl`(LiteAPI 의 대표 사진) · `tags`(["추천"]) · `isNew`(수정 요청 뒤 새로 들어온 숙소) · `addons`(조식이 빠진 숙소의 조식)
   - 추가 선택: `addonId` · `kind`(`BAGGAGE` · `BREAKFAST` · `OTHER`) · `label`("위탁 수하물 한 개 추가") · `detail`("성인 2명 왕복") · `amount`
   - 위쪽: `adultCount` · `nights` · `budgetAmount` · `priceCheckedAt` · `dataNotice` · `notices`
-- **`GET …/combination`** — 검색이 끝나면 1순위 항공권 + 그 항공권의 1순위 숙소를 기본 조합으로 저장해 둡니다(지금과 같음). `addons[]` 에 `kind` 를 더해 주세요.
+- **`GET …/combination`** — 검색이 끝나면 1순위 항공권 + 그 항공권의 1순위 숙소를 기본 조합으로 저장해 둡니다. `addons[]` 에는 `kind` 가 있습니다.
 - **`PUT …/combination`** `{flightOfferId, stayOfferId, addonIds}` — 항공권은 `flights` · `moreFlights` 나 `alternatives` 에 있어야 하고(아니면 `COMBINATION400_1`), 숙소는 그 항공권의 `stays` · `moreStays` 나 그 항공권과 짝지어진 `aiPicks` · `alternatives` 의 숙소여야 하고(아니면 `COMBINATION400_2`), 추가 선택은 그 항공권 · 숙소의 `addons` 에 있어야 합니다(아니면 `COMBINATION400_3`). 응답은 다시 계산한 조합입니다.
 - **`POST /searches/{id}/versions`** `{revisionRequest}` — 수정 요청 독. 끝난 최신 버전에 다음 버전을 만들고 검색 시작과 같은 응답을 줍니다. 새 버전의 요청 표는 바뀐 조건에 `changed: true`, `changeSummary` 에 바뀐 점 한두 문장을 줍니다.
 - **`GET /searches/{id}/versions`** — 검색 기록: 버전마다 `versionNo` · `status` · `revisionRequest`(v1 은 null) · `startedAt` · `completedAt`, 최신이 맨 앞.
-- 결제(사전 설정한 mandate 로 1순위 조합을 유예 시간 뒤 자동 결제 · 조합을 보고 토스로 직접 결제)와 그 화면(마이페이지 · 설정의 사전 권한, 회원 정보 입력 보완)은 이번 범위가 아니고 다음 작업에서 붙입니다.
 
 ## 테스트
 
 - `pnpm test` — Vitest 로 단위 · 컴포넌트 테스트를 돌립니다. CI 에서도 돕니다.
 - `pnpm test:flow` — 앱을 Google 로그인을 켠 설정으로 빌드(`dist-flow`)해 미리보기 서버로 띄우고, Playwright 로 랜딩부터 Google 로그인 · 회원 정보 입력 · 결제 완료 · 내 여행까지 실제 브라우저에서 눌러 봅니다.
   Google 과 백엔드는 검사 스크립트가 브라우저 안에서 대신 응답합니다(`scripts/flow/`: 백엔드 코드와 같은 규칙. 처음 가입, 이미 가입한 계정, 거절, 토큰 재발급, 로그아웃, 검색 시작 · 진행 상태 · 결과 목록 · 조합 바꾸기 · 수정 요청 · 취소, 결제 권한, 패스키 재확인, 주문 초안 · 승인 · 진행 상태, 내 여행, 캘린더 파일과 문서함 PDF 저장, 일정 공유 링크, 메일 다시 보내기)
-  (마우스 · 키보드 · 터치 · 움직임 줄이기). 1분 반쯤 걸리고 CI 에는 넣지 않았습니다. 화면의 동작을 고쳤다면 올리기 전에 돌려 주세요.
+  (마우스 · 키보드 · 터치 · 움직임 줄이기). 3분쯤 걸리고(`--only=main` 과 `--only=auto` 를 함께 돌리면 2분쯤) CI 에는 넣지 않았습니다. 화면의 동작을 고쳤다면 올리기 전에 돌려 주세요.
   처음 한 번은 브라우저를 받아야 합니다: `pnpm exec playwright install chromium`
   이미 떠 있는 서버를 검사하려면 `node scripts/flow-test.mjs --base=http://localhost:5173` 처럼 주소를 줍니다. 그 서버도 `scripts/flow-test.mjs` 의 `FLOW_ENV` 와 같은 환경 변수로 띄운 것이어야 합니다.
 
@@ -636,9 +767,11 @@ src/
 ├── pages/      # 라우트 단위 페이지 (조립만 합니다)
 ├── features/   # 기능별 컴포넌트·훅
 │               #   화면: landing, auth(Google 로그인 · 계정 메뉴), signup · profile(회원 정보 · 재동의), terms(약관 글), search, results, places,
-│               #         pay, travelers(탑승객 · 투숙객), account(설정 · 탈퇴), mandate · passkey · paymentMethod, trips, styleguide
+│               #         pay, autoPay(자동 결제), payments(결제 내역), notifications(알림), trips(내 여행 · 공유 · 취소 · 문서함),
+│               #         travelers(탑승객 · 투숙객), account(설정 · 탈퇴), mandate · passkey · paymentMethod, styleguide
 ├── shared/
-│   ├── api/    # client.ts, auth.ts(로그인 · 로그아웃), profile.ts(내 정보 · 회원 정보 · 약관 · 탈퇴), travelers.ts, schema.d.ts(생성물), queries/
+│   ├── api/    # client.ts, auth.ts(로그인 · 로그아웃), profile.ts(내 정보 · 회원 정보 · 약관 · 탈퇴), checkout.ts(주문), autoPayment.ts, trips.ts 등 기능마다 한 파일, schema.d.ts(생성물), queries/
+│   ├── hooks/  # 공용 훅
 │   ├── auth/   # 로그인 상태(session), 토큰을 붙이고 바꾸는 fetch(authFetch), 로그인 방식(mode)
 │   ├── lib/    # env, format, cx, prompts(적어 둔 검색 문장), passkey, toss(카드 등록창)
 │   ├── sample/ # 화면을 채우는 예시 데이터
@@ -652,6 +785,8 @@ scripts/
 ├── flow/          # 흐름 검사가 쓰는 가짜 Google 로그인 스크립트와 가짜 백엔드
 ├── gen-api.mjs    # API 타입 생성 (pnpm gen:api)
 └── logo/          # 로고 원본과 로고 · 파비콘 생성 스크립트
+docs/
+└── images/        # 이 README 의 그림 (배포에는 들어가지 않습니다)
 ```
 
 ## 배포 (Vercel)
@@ -663,20 +798,22 @@ Vercel GitHub 연동으로 배포합니다 (CI 워크플로에는 포함하지 �
    프리셋은 `vercel.json` 의 `framework` 로도 고정해 두어, 대시보드 설정이 비어 있어도 `dist` 를 찾습니다.
 3. **Settings → Environment Variables** 에 환경별로 등록합니다. 값을 바꾼 뒤에는 **다시 배포(Redeploy)** 해야 반영됩니다(빌드할 때 들어가는 값).
 
-   | 키                      | Production                                  | Preview                   |
-   | ----------------------- | ------------------------------------------- | ------------------------- |
-   | `VITE_GOOGLE_CLIENT_ID` | 클라이언트 ID — **운영 백엔드가 생긴 뒤에** | 넣지 않음                 |
-   | `VITE_API_BASE_URL`     | 운영 백엔드 주소 (`https://…`)              | 넣지 않음                 |
-   | `VITE_USE_MOCK`         | `false`                                     | `true`                    |
-   | `VITE_TOSS_CLIENT_KEY`  | 토스 테스트 클라이언트 키 (`test_ck_…`)     | 토스 테스트 클라이언트 키 |
+   | 키                         | Production                                                     | Preview                   |
+   | -------------------------- | -------------------------------------------------------------- | ------------------------- |
+   | `VITE_GOOGLE_CLIENT_ID`    | 운영 클라이언트 ID (백엔드 `GOOGLE_OAUTH_CLIENT_IDS` 에 든 값) | 넣지 않음                 |
+   | `VITE_API_BASE_URL`        | 운영 백엔드 주소 (`https://…`)                                 | 넣지 않음                 |
+   | `VITE_USE_MOCK`            | `false`                                                        | `true`                    |
+   | `VITE_TOSS_CLIENT_KEY`     | 토스 테스트 클라이언트 키 (`test_ck_…`)                        | 토스 테스트 클라이언트 키 |
+   | `VITE_GOOGLE_MAPS_API_KEY` | 운영 주소로 제한한 브라우저 키                                 | 비워도 됨                 |
+   | `VITE_GOOGLE_MAPS_MAP_ID`  | 지도 ID                                                        | 비워도 됨                 |
    - Preview 는 Mock 로그인으로 백엔드 없이 확인합니다 (미리보기 주소에서는 Google 버튼이 동작하지 않음).
    - Production 에 `VITE_GOOGLE_CLIENT_ID` 만 넣고 `VITE_API_BASE_URL` 이 없거나 localhost · http 이면 **빌드가 실패**합니다.
-     실패한 빌드는 배포되지 않으니 이전 배포가 그대로 남습니다. 운영 백엔드가 아직 없으면 Production 은 비워 두세요(로그인 없이 화면만 이어 봄).
+     실패한 빌드는 배포되지 않으니 이전 배포가 그대로 남습니다. 둘 다 비우면 로그인 없이 화면만 이어 봅니다.
    - Production 에 `VITE_USE_MOCK=true` 를 넣거나, 어느 환경이든 토스 라이브 키(`live_…`)를 넣어도 **빌드가 실패**합니다.
 
 4. **Settings → General → Node.js Version** 을 26.x 로 설정
-5. 이후 PR 마다 프리뷰 URL 이 생성되고 `main` 머지 시 프로덕션에 배포됩니다.
+5. 이후 PR 마다 프리뷰 URL 이 생성되고 `main` 머지 시 프로덕션에 배포됩니다. 작업은 `develop` 에서 브랜치를 만들어 `develop` 으로 PR 을 올리고, 배포할 때 `develop` 을 `main` 에 머지합니다.
 
 SPA 라우팅은 `vercel.json` 의 rewrite 로 처리합니다.
 
-화면이 아직 예시 데이터라서 `index.html` 에 검색 엔진 수집을 막는 `robots` 메타(`noindex`)를 넣어 두었습니다. 실제 서비스를 열 때 뺍니다.
+지금은 테스트 요금과 테스트 결제만 쓰므로 `index.html` 에 검색 엔진 수집을 막는 `robots` 메타(`noindex`)를 넣어 두었습니다. 실제로 판매를 시작할 때 뺍니다.
