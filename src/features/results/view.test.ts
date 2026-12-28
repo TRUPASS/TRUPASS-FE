@@ -4,6 +4,7 @@ import type { OfferFlight, OfferStay, SearchOffers } from '@/shared/api/queries/
 import { FLIGHTS, STAYS_V1, stays } from '@/shared/sample/data';
 import {
   aiPickViews,
+  alternativeViews,
   durationText,
   findChosen,
   legView,
@@ -276,5 +277,30 @@ describe('취향 반영 조합', () => {
     expect(flight?.airlineCode).toBe('KE');
     expect(stay).toMatchObject({ hotelName: '유시마 온천 호텔', checkIn: '2026-12-18' });
     expect(findChosen(undefined, 101, 301)).toEqual({ flight: undefined, stay: undefined });
+  });
+});
+
+describe('날짜를 바꾼 대안', () => {
+  const o = () => offersOf({ ...finished(), scenario: 'alternatives' }, Date.now());
+
+  it('대안에 든 항공권과 숙소로 그리고, 항공사 코드가 없으면 받은 이름을 쓴다', () => {
+    const offers = o();
+    const [a, b] = offers.alternatives!;
+    const views = alternativeViews({
+      ...offers,
+      alternatives: [b!, { ...a!, flight: { ...a!.flight, airlineCode: null } }],
+    });
+    expect(views.map((v) => [v.id, v.title, v.dates, v.total, v.gap])).toEqual([
+      ['151-401', '1박 줄이면 예산 안입니다.', '12.18 (금) ~ 12.20 (일), 2박', 635200, 164800],
+      ['152-411', '하루 일찍 떠나면 예산 안입니다.', '12.17 (목) ~ 12.20 (일), 3박', 736400, 63600],
+    ]);
+    expect(views.map((v) => v.flight.logo)).toEqual([undefined, 'jejuair']);
+    expect(views[0]!.flight.air).toBe('제주항공');
+  });
+
+  it('고른 대안의 항공권과 숙소를 결제 확인 화면이 찾는다', () => {
+    const { flight, stay } = findChosen(o(), 151, 401);
+    expect(flight?.inbound?.departingAt).toBe('2026-12-20T20:15:00');
+    expect(stay).toMatchObject({ checkIn: '2026-12-18', checkOut: '2026-12-20' });
   });
 });
