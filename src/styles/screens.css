@@ -2754,6 +2754,37 @@ body[data-stage='done'] .dots.live {
   border-top: 0;
 }
 
+/* 넓은 배치이지만 본문이 아직 최대 폭(--page + 좌우 여백 = 1304px)에 닿지 않은 폭. 항공권 한 줄에 두 구간의 시간표가 다 들어가지 않는다.
+   열과 사이를 --sq 만큼씩 줄여 시간표에 자리를 준다. --sq 는 1200px 에서 10px, 1304px 에서 0 이라 넓은 배치까지 끊김 없이 이어진다 */
+@media (min-width: 1200px) and (max-width: 1303px) {
+  .ocs {
+    --sq: calc((1304px - 100vw) * 10 / 104);
+    --pad: calc(24px - var(--sq));
+  }
+  .fo-hd,
+  .fo-r {
+    gap: calc(20px - var(--sq));
+  }
+  .fo-a {
+    width: calc(150px - var(--sq));
+  }
+  /* 일곱 자리 요금(122px)이 두 줄로 꺾이지 않게 124px 까지만 줄인다 */
+  .fo-p {
+    width: calc(132px - 0.8 * var(--sq));
+  }
+  .ocs .fo-l {
+    gap: calc(28px - var(--sq));
+  }
+  /* 줄 아래와 펼친 자리의 왼쪽 끝은 항공사 열에 맞춘다 */
+  .fo-tg,
+  .fo-w {
+    padding-left: calc(56px - var(--sq));
+  }
+  /* 소요 시간이 제 칸보다 길면 넘친 만큼을 양쪽으로 나눈다 (왼쪽부터 채우면 도착 시각 위로만 넘친다) */
+  .lg2-t .m {
+    justify-content: center;
+  }
+}
 @media (max-width: 1199px) {
   .two {
     flex-direction: column;

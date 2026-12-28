@@ -120,6 +120,17 @@ const spills = (page) =>
       .map((el) => `${el.tagName}.${el.className} ${el.textContent.trim().slice(0, 20)}`)
       .slice(0, 5);
   });
+// 항공권 시간표에서 소요 시간과 출발 · 도착 시각 사이의 가장 좁은 틈(px). 겹치면 0 이하이고, 잴 시간표가 없으면 null
+const legGap = (page) =>
+  page.evaluate(() => {
+    const gaps = [...document.querySelectorAll('.lg2-t')].flatMap((row) => {
+      const [dep, dur, arr] = ['.e:first-child', '.m span', '.e:last-child'].map((s) =>
+        row.querySelector(s).getBoundingClientRect(),
+      );
+      return [dur.left - dep.right, arr.left - dur.right];
+    });
+    return gaps.length ? +Math.min(...gaps).toFixed(1) : null;
+  });
 // 화면을 넘긴다. 주소가 바뀐 뒤 새 화면이 그려지기까지 한 박자가 있으므로, 도착한 화면의 요소(ready)를 주면 그것까지 기다린다
 const go = async (page, pattern, action, ready) => {
   await Promise.all([page.waitForURL(pattern, { timeout: 8000 }), action()]).catch(() => {});
@@ -468,6 +479,17 @@ if (only !== 'auto') {
       api.toggle === '고른 숙소 난바 리버사이드 호텔' &&
       api.dock === 1,
     JSON.stringify(api),
+  );
+  // 넓은 배치가 시작되는 1200px 부터 본문이 최대 폭에 닿을 때까지는 항공권 한 줄이 가장 빠듯하다. 마지막에 원래 폭으로 돌아온다
+  const gaps = {};
+  for (const width of [1200, 1240, 1280, D.viewport.width]) {
+    await page.setViewportSize({ ...D.viewport, width });
+    gaps[width] = await legGap(page);
+  }
+  ok(
+    '결과(API): 폭 1200 · 1240 · 1280 · 1440px 에서 소요 시간이 출발 · 도착 시각과 겹치지 않는다',
+    Object.values(gaps).every((gap) => gap > 0),
+    JSON.stringify(gaps),
   );
   // 1순위 항공권의 숙소를 펼쳐 2순위 숙소를 고르면 조합 바꾸기를 보내고 서버 합계로 바뀐다
   await page.click('.fo.on summary.fo-tg');
