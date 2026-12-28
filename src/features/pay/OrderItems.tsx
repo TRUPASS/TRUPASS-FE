@@ -1,6 +1,12 @@
 import type { ReactNode } from 'react';
 import { searchPaths } from '@/features/search/searchRef';
-import { listOf, legView, offerStayView, cabinText, type LegView } from '@/features/results/view';
+import {
+  cabinText,
+  comboStayView,
+  findChosen,
+  legView,
+  type LegView,
+} from '@/features/results/view';
 import { apiErrorText, shortDate } from '@/features/search/progressText';
 import type { CheckoutDraft, CheckoutDraftItem, OfferCategory } from '@/shared/api/checkout';
 import {
@@ -86,13 +92,8 @@ function Lines({
   searchKey: SearchKey;
 }) {
   const offers = useSearchOffers(searchKey.searchId, searchKey.versionNo).data;
-  const flight = [...(offers?.flights ?? []), ...listOf(offers?.moreFlights)].find(
-    (f) => f.flightOfferId === c.flight.flightOfferId,
-  );
-  const offer = [...(flight?.stays ?? []), ...listOf(flight?.moreStays)].find(
-    (s) => s.stayOfferId === c.stay.stayOfferId,
-  );
-  const stay = offer && offerStayView(offer, 0);
+  const { flight, stay: offer } = findChosen(offers, c.flight.flightOfferId, c.stay.stayOfferId);
+  const stay = offer && comboStayView(offer, 0);
   const of = (category: OfferCategory) => draft?.items.find((i) => i.category === category);
   const { airlineName, outboundFlightNo, inboundFlightNo, cabinClass, passengerCount } = c.flight;
   const currency = draft?.currency ?? c.currency;
