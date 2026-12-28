@@ -3,8 +3,10 @@ import { Link, useNavigate } from 'react-router';
 import { routes } from '@/app/routes';
 import { ApiError } from '@/shared/api/client';
 import {
+  useAnswerSearch,
   useCancelSearch,
   useSearchProgress,
+  type AnswerSearchBody,
   type SearchKey,
   type SearchProgress,
   type SearchProgressStep,
@@ -31,6 +33,7 @@ import {
   withRo,
 } from './progressText';
 import { LiveSearchGlobe } from './SearchGlobe';
+import { SearchQuestions } from './SearchQuestions';
 import { searchPaths } from './searchRef';
 
 /** 화면의 단계 (body[data-stage] 와 단계 표시의 data-sp) */
@@ -59,20 +62,27 @@ const SCENE: Record<Stage, LiveScene> = {
 /** 이만큼 지나도 진행 중이면 오래 걸린다고 알리고 취소 버튼을 보인다 */
 export const SLOW_MS = 3 * 60 * 1000;
 
-/** 서버가 검색을 시작한 시각(startedAt)부터 세어 SLOW_MS 가 지났는가. 시각을 읽지 못하면 화면을 연 때부터 센다 */
-function useSlow(startedAt: string | undefined, running: boolean): boolean {
+/**
+ * 서버가 검색을 시작한 시각(startedAt)부터 세어 SLOW_MS 가 지났는가. 시각을 읽지 못하면 화면을 연 때부터 센다.
+ * 질문에 답해도 startedAt 은 그대로라, 답을 고르던 시간을 빼려고 답한 때(answeredAt)부터 센다
+ */
+function useSlow(
+  startedAt: string | undefined,
+  answeredAt: number | null,
+  running: boolean,
+): boolean {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (!running || !startedAt) return;
-    const begun = Date.parse(startedAt);
+    const begun = answeredAt ?? Date.parse(startedAt);
     const wait = Number.isFinite(begun) ? begun + SLOW_MS - Date.now() : SLOW_MS;
     const id = window.setTimeout(() => setSlow(true), Math.max(0, wait));
     return () => window.clearTimeout(id);
-  }, [startedAt, running]);
+  }, [startedAt, answeredAt, running]);
   return running && slow;
 }
 
-/** 끝난 상태면 갈 곳: 완료는 결과(막 끝났다는 표시와 함께), 실패 · 취소는 새 검색(안내와 함께). 진행 중이면 null */
+/** 끝난 상태면 갈 곳: 완료는 결과(막 끝났다는 표시와 함께), 실패 · 취소는 새 검색(안내와 함께). 진행 중이거나 답을 기다리면 null */
 function exitFor(p: SearchProgress, key: SearchKey): { to: string; state?: unknown } | null {
   switch (p.status) {
     case 'COMPLETED':
@@ -126,6 +136,7 @@ function stageTexts(p: SearchProgress | undefined): Record<Stage, [title: string
  * - 단계: 지금 단계보다 앞선 단계는 모두 끝난 것으로 그린다. 폴링 사이에 단계를 건너뛰어도(FLIGHT → SUMMARY) 그대로 맞는다.
  * - 한 일: activities 의 문장을 그대로 쌓아 보인다. 문장은 바뀔 수 있어 단계와 상태를 정하는 데 쓰지 않는다.
  * - 지구본: 나라 코드(alpha-2)를 숫자 코드로 바꿔 칠한다. 문장 해석 전(나라를 모름)에는 기본 상태로 둔다.
+ * - 조건이 부족해 답을 기다리면(NEEDS_INPUT) 폴링을 멈추고 지구본 자리에 질문을 보인다. 답하면 같은 검색을 이어 그린다.
  * - COMPLETED 면 결과로, FAILED · CANCELED 면 새 검색으로 간다. 3분이 넘도록 진행 중이면 안내와 취소 버튼을 보인다.
  */
 export function SearchProgressScreen({ searchKey }: { searchKey: SearchKey }) {
@@ -136,7 +147,11 @@ export function SearchProgressScreen({ searchKey }: { searchKey: SearchKey }) {
   const [cancelError, setCancelError] = useState('');
   const data = progress.data;
   const running = data?.status === 'IN_PROGRESS';
-  const slow = useSlow(data?.startedAt, running);
+  const asking = data?.status === 'NEEDS_INPUT';
+  const answer = useAnswerSearch(searchKey);
+  const [answerError, setAnswerError] = useState('');
+  const [answeredAt, setAnsweredAt] = useState<number | null>(null);
+  const slow = useSlow(data?.startedAt, answeredAt, running);
   const stage = STAGE[data?.progressStep ?? 'PARSING'];
   const calm = reduceMotion() || still;
 
@@ -197,28 +212,95 @@ export function SearchProgressScreen({ searchKey }: { searchKey: SearchKey }) {
     });
   };
 
+  const onAnswer = (body: AnswerSearchBody) => {
+    if (answer.isPending) return;
+    setAnswerError('');
+    answer.mutate(body, {
+      onSuccess: () => setAnsweredAt(Date.now()),
+      onError: (e) => {
+        const message = apiErrorText(e, '답변을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.');
+        // 답할 수 있는 시간이 지났다: 새로 검색하게 한다. 적은 문장은 그 화면에 남아 있다
+        if (e instanceof ApiError && e.code === 'SEARCH410_1') {
+          void navigate(routes.search, {
+            replace: true,
+            state: withNotice({ tone: 'fail', text: message }),
+          });
+          return;
+        }
+        setAnswerError(message);
+        // 답을 기다리는 검색이 아니다(다른 탭에서 답했거나 취소했다): 지금 상태를 읽어 그대로 그린다
+        if (e instanceof ApiError && e.code === 'SEARCH409_3') void progress.refetch();
+      },
+    });
+  };
+
   const text = stageTexts(data);
   const facts = tripFacts(data);
   const label =
     origin && destination
       ? `${origin}에서 ${withRo(destination)} 가는 경로를 표시한 지구본`
       : '검색 경로를 표시할 지구본';
-  const ended = data !== undefined && !running;
+  const ended = data !== undefined && !running && !asking;
+
+  const top = (
+    <header className="srch-top">
+      <Logo to={routes.search} />
+      <button
+        type="button"
+        className="btn txt n sm"
+        onClick={onCancel}
+        disabled={cancel.isPending || ended}
+      >
+        검색 취소
+      </button>
+    </header>
+  );
+  const sentences = data && (
+    <div className="srch-rc">
+      {/* 비워 두고 보낸 문장(숙소 · 체험)은 빼고 보인다 */}
+      {PROMPTS.filter((p) => SENTENCE[p.k](data)).map((p) => (
+        <span key={p.k} className="q">
+          <Icon name={p.icon} size={16} />
+          <span>{SENTENCE[p.k](data)}</span>
+        </span>
+      ))}
+    </div>
+  );
+  const cancelFailed = cancelError && (
+    <p className="t-sm cbad" role="alert">
+      {cancelError}
+    </p>
+  );
+
+  if (asking) {
+    return (
+      <>
+        <title>여행 조건 확인 | Trupass</title>
+        {top}
+        <main className="srch ask-back">
+          <div className="srch-qh">
+            <h1 className="srch-h">조금만 더 알려 주세요</h1>
+            <p className="t-md c2" role="status">
+              적어 주신 문장에서 찾지 못한 조건을 고르면 이어서 검색합니다.
+            </p>
+          </div>
+          {sentences}
+          {cancelFailed}
+          <SearchQuestions
+            questions={data.questions ?? []}
+            busy={answer.isPending}
+            error={answerError}
+            onAnswer={onAnswer}
+          />
+        </main>
+      </>
+    );
+  }
 
   return (
     <>
       <title>검색 중 | Trupass</title>
-      <header className="srch-top">
-        <Logo to={routes.search} />
-        <button
-          type="button"
-          className="btn txt n sm"
-          onClick={onCancel}
-          disabled={cancel.isPending || ended}
-        >
-          검색 취소
-        </button>
-      </header>
+      {top}
       <main className="srch">
         <div className="globe">
           <LiveSearchGlobe target={target} calm={calm} label={label} />
@@ -291,11 +373,7 @@ export function SearchProgressScreen({ searchKey }: { searchKey: SearchKey }) {
             </Note>
           </div>
         )}
-        {cancelError && (
-          <p className="t-sm cbad" role="alert">
-            {cancelError}
-          </p>
-        )}
+        {cancelFailed}
         {progress.isError && !data && (
           <div className="srch-n" role="alert">
             <Note tone="y" icon="warning--alt">
@@ -308,17 +386,7 @@ export function SearchProgressScreen({ searchKey }: { searchKey: SearchKey }) {
             </Note>
           </div>
         )}
-        {data && (
-          <div className="srch-rc">
-            {/* 비워 두고 보낸 문장(숙소 · 체험)은 빼고 보인다 */}
-            {PROMPTS.filter((p) => SENTENCE[p.k](data)).map((p) => (
-              <span key={p.k} className="q">
-                <Icon name={p.icon} size={16} />
-                <span>{SENTENCE[p.k](data)}</span>
-              </span>
-            ))}
-          </div>
-        )}
+        {sentences}
       </main>
     </>
   );

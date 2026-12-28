@@ -55,3 +55,14 @@ export function OptionTile({ children, ...input }: BoxInput & { children: ReactN
     </label>
   );
 }
+
+/** 선택 타일: 여러 개 가운데 하나만 고르는 라디오 */
+export function RadioTile({ children, ...input }: BoxInput & { children: ReactNode }) {
+  return (
+    <label className="opt">
+      <input className="vh" type="radio" {...input} />
+      <span className="rad" />
+      <span className="opt-tx">{children}</span>
+    </label>
+  );
+}

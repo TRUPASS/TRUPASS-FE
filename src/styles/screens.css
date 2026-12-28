@@ -1748,6 +1748,23 @@ body[data-stage='done'] .dots.live {
 .srch-fx {
   text-align: center;
 }
+/* 부족한 조건 질문 (NEEDS_INPUT): 지구본 자리에 질문을 둔다 */
+.srch.ask-back {
+  justify-content: flex-start;
+  padding-top: 24px;
+}
+.srch-qh {
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.srch-q {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 640px;
+}
 /* 지금까지 한 일: 네 줄 남짓만 보이고 넘치면 안에서 넘겨 본다. 마지막 줄만 진하게 */
 .srch-ac {
   width: 100%;

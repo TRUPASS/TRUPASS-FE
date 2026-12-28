@@ -442,6 +442,11 @@ input:disabled:checked + .box {
   background: var(--brand-tint);
   font-weight: 500;
 }
+/* 이름 아래에 작은 글(날짜 등)을 둘 수 있다 */
+.opt-tx {
+  display: flex;
+  flex-direction: column;
+}
 
 /* 문장 검색 상자: 사진 위에 얹는 유리 알약 (랜딩 · 새 검색) */
 .ask {
