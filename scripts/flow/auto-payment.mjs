@@ -18,7 +18,8 @@ const signLikePasskey = () => {
 export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, deployed }) {
   const backend = createFakeBackend();
   backend.addMember('traveler');
-  const { ctx, page } = await open(desktop, backend);
+  // hasTouch: 마우스로도 손가락(page.tap)으로도 눌러 본다
+  const { ctx, page } = await open({ ...desktop, hasTouch: true }, backend);
   // 세 화면이 함께 쓰는 문장이다. 실제 결제로 바꿀 때 화면의 안내와 함께 지운다
   const TEST_PAYMENT =
     '지금은 테스트 결제입니다. 카드에서 돈이 빠지지 않고 실제로 예약되지 않습니다.';
@@ -208,6 +209,42 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, 
     `${arrived} → ${stayed}`,
   );
   await phone('결과 화면의 자동 결제');
+
+  // 누르는 동안 문장이 사라지면 버튼과 그 아래가 올라와 click 이 다른 곳으로 간다. 폭이 좁으면 문장이 네 줄이라 많이 올라온다.
+  // 터치는 손을 뗀 뒤 그 자리에 있는 것을 다시 찾아 click 을 보내므로 마우스와 따로 본다
+  const SOON = `${RESULT}:has-text("초 뒤 남은 시간 화면으로 넘어갑니다")`;
+  /** 문장이 보이는 동안 한 번만 눌러 그 화면에 있는지 본다. 10초 뒤에 저절로 넘어간 것을 세지 않게 짧게 기다린다 */
+  const firstPress = async (viewport, press, selector, path) => {
+    await page.setViewportSize(viewport);
+    // 끝난 검색의 검색 중 화면을 열면 막 끝난 것처럼 결과 화면으로 넘어온다
+    const again = () => page.goto(url('/search/progress?searchId=2&versionNo=1'));
+    await go(page, '**/results?**', again, SOON);
+    const soon = await page.isVisible(SOON);
+    await page[press](selector, { timeout: 4000 }).catch(() => {});
+    await page.waitForURL(url(path), { timeout: 3000 }).catch(() => {});
+    return soon && at(page, path);
+  };
+  const narrow = { width: 390, height: 844 };
+  const COUNTING = '/pay/auto?searchId=2&versionNo=1';
+  const REWRITE = 'a:has-text("문장 다시 적기")';
+  for (const [name, ...pressed] of [
+    ['390px 폭의 버튼, 마우스', narrow, 'click', `${RESULT} a`, COUNTING],
+    ['390px 폭의 버튼, 터치', narrow, 'tap', `${RESULT} a`, COUNTING],
+    ['넓은 폭의 줄 아래 링크, 마우스', desktop.viewport, 'click', REWRITE, '/search'],
+  ])
+    ok(
+      `결과 화면의 자동 결제: 넘어간다는 문장이 보이는 동안 첫 번째로 눌러도 그 화면으로 간다 (${name})`,
+      await firstPress(...pressed),
+      page.url(),
+    );
+  const remains = await firstPress(narrow, 'tap', 'h1', '/results?searchId=2&versionNo=1');
+  const alone = await text(`${RESULT}:not(:has-text("넘어갑니다"))`);
+  ok(
+    '결과 화면의 자동 결제: 화면의 다른 곳을 누르면 넘기지 않고 버튼만 남긴다',
+    remains && alone.includes('남은 시간 보기'),
+    alone,
+  );
+  await page.setViewportSize(desktop.viewport);
   backend.skip(4000);
   await go(page, '**/pay/auto?searchId=2&versionNo=1', () => page.click(`${RESULT} a`), '.ap-left');
   const counting = await text('main');

@@ -21,6 +21,12 @@ const line = async () => within(await screen.findByRole('region', { name: '자�
 const ready = () => screen.findByRole('region', { name: '선택한 조합' });
 const after = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 const moving = () => screen.queryByText(/초 뒤 남은 시간 화면으로 넘어갑니다. 화면을/);
+/** 눌렀다 뗀다. 브라우저가 보내는 순서와 같다 */
+const press = (el: Element) => {
+  fireEvent.pointerDown(el);
+  fireEvent.pointerUp(el);
+  fireEvent.click(el);
+};
 
 afterEach(() => {
   vi.useRealTimers();
@@ -168,7 +174,14 @@ describe('검색 중 화면에서 막 넘어왔을 때', () => {
   });
 
   it.each([
-    ['누르면', () => fireEvent.pointerDown(document.body)],
+    ['누르면', () => press(document.body)],
+    [
+      '누르다가 스크롤로 바뀌면',
+      () => {
+        fireEvent.pointerDown(document.body);
+        fireEvent.pointerCancel(document.body);
+      },
+    ],
     ['키를 누르면', () => fireEvent.keyDown(document.body, { key: 'a' })],
     [
       '스크롤하면',
@@ -189,6 +202,36 @@ describe('검색 중 화면에서 막 넘어왔을 때', () => {
     await after(12_000);
     expect(where(router)).toBe(RESULTS);
     expect((await line()).getByRole('link', { name: '남은 시간 보기' })).toBeInTheDocument();
+  });
+
+  it('버튼을 누르면 click 이 올 때까지 문장을 지우지 않아, 첫 번째 누름에 남은 시간 화면으로 간다', async () => {
+    readyToPay();
+    serveAutoPayment(SCHEDULED);
+    const router = arrive();
+    await waitFor(() => expect(moving()).toBeInTheDocument());
+    const link = (await line()).getByRole('link', { name: '남은 시간 보기' });
+    // 먼저 지우면 좁은 폭에서 버튼이 올라가 click 이 다른 곳으로 간다. 터치의 click 은 손을 뗀 뒤 그 자리에 있는 것에 온다
+    fireEvent.pointerDown(link);
+    expect(moving()).toBeInTheDocument();
+    fireEvent.pointerUp(link);
+    expect(moving()).toBeInTheDocument();
+    fireEvent.click(link);
+    await waitFor(() => expect(where(router)).toBe(AUTO_PAY));
+  });
+
+  it('누르고 있는 동안에도 넘기지 않고, click 없이 손을 떼면 문장을 지운다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    readyToPay();
+    serveAutoPayment(SCHEDULED);
+    const router = arrive();
+    await waitFor(() => expect(moving()).toBeInTheDocument());
+    fireEvent.pointerDown((await line()).getByRole('link', { name: '남은 시간 보기' }));
+    await after(12_000);
+    expect(where(router)).toBe(RESULTS);
+    fireEvent.pointerUp(document.body);
+    await after(1000);
+    expect(moving()).toBeNull();
+    expect(where(router)).toBe(RESULTS);
   });
 
   it('넘어가기 전에 자동 결제가 끝나면 넘기지 않는다', async () => {
