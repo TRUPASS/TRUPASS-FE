@@ -3,7 +3,9 @@ import { offersOf, type MockSearch } from '@/mocks/fixtures/search';
 import type { OfferFlight, OfferStay, SearchOffers } from '@/shared/api/queries/searches';
 import { FLIGHTS, STAYS_V1, stays } from '@/shared/sample/data';
 import {
+  aiPickViews,
   durationText,
+  findChosen,
   legView,
   moreOfferViews,
   offerViews,
@@ -250,5 +252,29 @@ describe('예시 데이터 → 항공권 표', () => {
       from: 254800,
     });
     expect(view.stays.map((h) => h.addOns.length)).toEqual([1, 0, 1]);
+  });
+});
+
+describe('취향 반영 조합', () => {
+  it('순위 순으로 늘어놓고 합계 · 예산 차이는 서버 값 그대로 옮긴다', () => {
+    const o = offersOf({ ...finished(), staySentence: '조용한 호텔' }, Date.now());
+    const picks = o.aiPicks!;
+    const views = aiPickViews({
+      ...o,
+      aiPicks: { ...picks, combinations: [...picks.combinations].reverse() },
+    });
+    expect(views.map((v) => [v.id, v.total, v.gap])).toEqual([
+      ['101-301', 952400, 647600],
+      ['102-212', 843800, 756200],
+      ['103-223', 1010400, 589600],
+    ]);
+  });
+
+  it('항공권의 숙소 목록에 없는 숙소도 결제 확인 화면이 날짜를 적을 수 있게 찾는다', () => {
+    const o = offersOf({ ...finished(), staySentence: '조용한 호텔' }, Date.now());
+    const { flight, stay } = findChosen(o, 101, 301);
+    expect(flight?.airlineCode).toBe('KE');
+    expect(stay).toMatchObject({ hotelName: '유시마 온천 호텔', checkIn: '2026-12-18' });
+    expect(findChosen(undefined, 101, 301)).toEqual({ flight: undefined, stay: undefined });
   });
 });

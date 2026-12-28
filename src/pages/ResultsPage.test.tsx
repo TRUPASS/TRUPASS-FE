@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { TEST_PRICE_NOTICE } from '@/features/search/progressText';
@@ -700,5 +700,130 @@ describe('검색 결과: 더 본 항공권 · 숙소', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: '항공권 3건 더보기' }));
     expect(rowsOf()).toHaveLength(6);
+  });
+});
+
+describe('검색 결과: 취향 반영 탭', () => {
+  const tab = (name: string) => screen.findByRole('tab', { name });
+  const openTaste = async () => userEvent.click(await tab('취향 반영'));
+  const cards = () => screen.getByRole('radiogroup', { name: '취향 반영 조합 고르기' });
+
+  it('기본 추천을 먼저 열고, 탭만 바꾸면 고른 조합은 바뀌지 않는다', async () => {
+    searchStarted(60_000);
+    const sent = spyChanges();
+    renderSearchApp(PATH);
+
+    expect(await tab('기본 추천')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('radiogroup', { name: /취향 반영/ })).not.toBeInTheDocument();
+    await openTaste();
+
+    expect(await tab('취향 반영')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('radiogroup', { name: '항공권 고르기' })).not.toBeInTheDocument();
+    expect(
+      within(cards())
+        .getAllByRole('radio')
+        .map((r) => (r as HTMLInputElement).checked),
+    ).toEqual([false, false, false]);
+    expect(await summary()).toHaveTextContent('909,000원');
+    expect(sent).toEqual([]);
+    // 화살표로도 옮긴다
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(await tab('기본 추천')).toHaveFocus();
+    expect(await tab('기본 추천')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('조합마다 AI 가 쓴 글과 서버의 금액 · 시각을 보인다', async () => {
+    searchStarted(60_000);
+    renderSearchApp(PATH);
+    await openTaste();
+
+    expect(screen.getByText(/미술관과 조용한 휴식을 즐길 수 있는/)).toBeInTheDocument();
+    const first = within(cards())
+      .getByRole('radio', { name: '미술관 산책과 온천' })
+      .closest('article')!;
+    expect(first).toHaveTextContent('온천이 있는 숙소에서 조용히 쉴 수 있습니다.');
+    expect(first).toHaveTextContent('09:10');
+    expect(first).toHaveTextContent('유시마 온천 호텔');
+    expect(first).toHaveTextContent('12.18 (금) ~ 12.21 (월), 3박');
+    expect(first).toHaveTextContent('952,400원');
+    expect(first).toHaveTextContent('예산 대비 647,600원 여유');
+  });
+
+  it('조합을 고르면 항공권과 숙소를 보내고, 항공권 목록에 없는 숙소도 기본 추천 탭의 고른 숙소로 보인다', async () => {
+    searchStarted(60_000);
+    const sent = spyChanges();
+    renderSearchApp(PATH);
+    await openTaste();
+    await userEvent.click(within(cards()).getByRole('radio', { name: '미술관 산책과 온천' }));
+
+    const panel = await summary();
+    await waitFor(() => expect(within(panel).getByText('952,400원')).toBeInTheDocument());
+    expect(sent).toEqual([{ flightOfferId: 101, stayOfferId: 301, addonIds: [] }]);
+    expect(within(cards()).getByRole('radio', { name: '미술관 산책과 온천' })).toBeChecked();
+    await userEvent.click(await tab('기본 추천'));
+    expect(within(rowsOf()[0]!).getByText('고른 숙소 유시마 온천 호텔')).toBeInTheDocument();
+  });
+
+  it('예산을 말하지 않았으면 예산 대비를 적지 않는다', async () => {
+    searchStarted(60_000, 'noBudget');
+    renderSearchApp(PATH);
+    await openTaste();
+    expect(within(cards()).queryByText(/예산 대비/)).not.toBeInTheDocument();
+  });
+
+  it('만들지 못했으면(FAILED) 알리고 기본 추천은 그대로 쓸 수 있다', async () => {
+    searchStarted(60_000, 'aiFailed');
+    renderSearchApp(PATH);
+    await openTaste();
+    expect(screen.getByText(/AI 추천을 만들지 못했습니다/)).toBeInTheDocument();
+    await userEvent.click(await tab('기본 추천'));
+    expect(screen.getByRole('radiogroup', { name: '항공권 고르기' })).toBeInTheDocument();
+  });
+
+  it('취향을 모르면(NO_TASTE) 무엇을 적으면 되는지 알린다', async () => {
+    const user = signInMock();
+    mockDb.createSearch({
+      userId: user.userId,
+      flightSentence: '12월 18일 인천에서 도쿄',
+      staySentence: '',
+      experienceSentence: '',
+      startedAt: Date.now() - 60_000,
+    });
+    renderSearchApp(PATH);
+    await openTaste();
+    expect(screen.getByText(/숙소 문장이나 관심사를 적고 다시 검색하면/)).toBeInTheDocument();
+  });
+
+  it('aiPicks 가 없으면 탭 없이 항공권 표만 두고, 깨진 조합 · 항공권을 찾지 못한 조합은 뺀다', async () => {
+    const search = searchStarted(60_000);
+    const offers = offersOf(search, Date.now());
+    const [a, b] = offers.aiPicks!.combinations;
+    let aiPicks: unknown = undefined;
+    server.use(
+      http.get('*/searches/:searchId/versions/:versionNo/offers', () =>
+        HttpResponse.json(ok({ ...offers, aiPicks })),
+      ),
+    );
+    renderSearchApp(PATH);
+    await rowsReady();
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    cleanup();
+
+    aiPicks = {
+      ...offers.aiPicks,
+      combinations: [
+        null,
+        { ...a!, stay: {} },
+        { ...a!, flightOfferId: 9999 },
+        { ...b!, title: null },
+      ],
+    };
+    renderSearchApp(PATH);
+    await openTaste();
+    // 제목이 없으면 항공사와 숙소 이름을 쓴다
+    expect(within(cards()).getAllByRole('radio')).toHaveLength(1);
+    expect(
+      within(cards()).getByRole('radio', { name: '제주항공 · 호텔 시노바즈 우에노' }),
+    ).toBeInTheDocument();
   });
 });
