@@ -14,8 +14,8 @@ export function AiPicksPanel({ status, summary, combos, ...pick }: AiPicksPanelP
   if (status === 'NO_TASTE') {
     return (
       <Note tone="b">
-        취향을 알 수 없어 추천 조합을 만들지 않았습니다. 숙소 문장이나 관심사를 적고 다시 검색하면
-        취향에 맞는 조합을 추천합니다.
+        취향을 알 수 없어 추천 조합을 만들지 않았습니다. 숙소 문장을 적거나 회원 정보에서 여행
+        관심사를 고르고 다시 검색하면 취향에 맞는 조합을 추천합니다.
       </Note>
     );
   }

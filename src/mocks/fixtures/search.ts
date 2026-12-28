@@ -66,6 +66,8 @@ export interface MockSearch {
   staySentence: string;
   experienceSentence: string;
   scenario?: SearchScenario;
+  /** 검색할 때 회원 정보에 여행 관심사가 있었는가 (취향 반영 추천) */
+  hasInterests?: boolean;
   /** 이 버전을 만든 수정 요청 문장 (v2 부터) */
   revisionRequest?: string | null;
   /** 시작한 시각 (epoch ms) */
