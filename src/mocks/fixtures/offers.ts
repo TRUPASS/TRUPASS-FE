@@ -9,6 +9,8 @@ import type { MockSearch } from './search';
 type OfferFlight = Schemas['OfferFlight'];
 type OfferStay = Schemas['OfferStay'];
 type OfferAddon = Schemas['OfferAddon'];
+type AiPick = Schemas['AiPick'];
+type AiPickStay = Schemas['AiPickStay'];
 type Combination = Schemas['Combination'];
 
 /** 목 데이터의 판: 첫 검색(1)과 수정 요청 뒤(2). 세 번째 이후 수정 요청도 2 의 결과를 돌려준다 */
@@ -16,7 +18,7 @@ type DataVersion = 1 | 2;
 export const dataVersionOf = (s: Pick<MockSearch, 'versionNo'>): DataVersion =>
   s.versionNo >= 2 ? 2 : 1;
 
-type HotelKey = 'H4' | 'H5' | 'H6' | 'H7' | 'H8' | 'H9' | 'H10' | 'H11' | 'H12';
+type HotelKey = 'H4' | 'H5' | 'H6' | 'H7' | 'H8' | 'H9' | 'H10' | 'H11' | 'H12' | 'H13';
 const HOTELS: Record<
   HotelKey,
   Pick<
@@ -141,6 +143,19 @@ const HOTELS: Record<
     latitude: 35.714,
     longitude: 139.78,
     address: '도쿄도 다이토구 히가시우에노 4-7-10',
+  },
+  // 취향 반영 조합에만 있는 숙소
+  H13: {
+    hotelName: '유시마 온천 호텔',
+    stars: 4,
+    area: '유시마역 도보 5분',
+    roomType: '스탠다드 트윈',
+    breakfastIncluded: true,
+    refundable: true,
+    cancelPolicy: '체크인 3일 전까지 무료 취소',
+    latitude: 35.7081,
+    longitude: 139.7689,
+    address: '도쿄도 분쿄구 유시마 3-20-4',
   },
 };
 
@@ -590,6 +605,12 @@ const COMBOS: ComboRow[] = [
   [2, 103, 225, [903, 975], 742000, 334200, 92000, 1168200, 431800, -368200],
 ];
 
+/** 취향 반영 조합에만 있는 숙소를 고른 조합. 판과 상관없이 같다 */
+const PICK_COMBOS: ComboRow[] = ([1, 2] as const).flatMap((v): ComboRow[] => [
+  [v, 101, 301, [], 596400, 356000, 0, 952400, 647600, -152400],
+  [v, 101, 301, [901], 596400, 356000, 44000, 996400, 603600, -196400],
+]);
+
 /** moreOffers 시나리오: 더 본 숙소(moreStays)를 고른 조합. 더 본 숙소는 판과 상관없이 같으므로 두 판에 똑같이 쓴다 */
 const MORE_STAY_COMBOS: Amounts[] = [
   [101, 206, [], 596400, 468600, 0, 1065000, 535000, -265000],
@@ -693,7 +714,7 @@ const sameIds = (a: readonly number[], b: readonly number[]) =>
 /** 고른 조합의 금액 줄. moreOffers 시나리오면 더 본 항공권 · 숙소의 조합에서도 찾는다 */
 export function comboRowOf(s: Pick<MockSearch, 'versionNo' | 'scenario'>, pick: MockSelection) {
   const v = dataVersionOf(s);
-  return (moreOn(s) ? [...COMBOS, ...MORE_COMBOS] : COMBOS).find(
+  return [...COMBOS, ...PICK_COMBOS, ...(moreOn(s) ? MORE_COMBOS : [])].find(
     ([cv, f, st, ids]) =>
       cv === v &&
       f === pick.flightOfferId &&
@@ -702,9 +723,19 @@ export function comboRowOf(s: Pick<MockSearch, 'versionNo' | 'scenario'>, pick: 
   );
 }
 
-/** 그 항공권의 숙소: 추천 숙소나 더 본 숙소(moreStays) 가운데 하나 */
-const stayIn = (flight: OfferFlight, stayOfferId: number) =>
-  [...flight.stays, ...(flight.moreStays ?? [])].find((h) => h.stayOfferId === stayOfferId);
+/** 항공권의 숙소 목록에는 없고 취향 반영 조합에만 있는 숙소 (항공권마다) */
+const PICK_STAYS: Partial<Record<number, StayRow[]>> = { 101: [[301, 'H13', 356000, null]] };
+
+/** 그 항공권의 숙소: 추천 숙소나 더 본 숙소(moreStays), 취향 반영 조합의 숙소 가운데 하나 */
+function stayIn(flight: OfferFlight, stayOfferId: number): OfferStay | undefined {
+  const listed = [...flight.stays, ...(flight.moreStays ?? [])].find(
+    (h) => h.stayOfferId === stayOfferId,
+  );
+  if (listed) return listed;
+  const row = PICK_STAYS[flight.flightOfferId]?.find(([id]) => id === stayOfferId);
+  const dates = FLIGHTS.find((f) => f.flight.flightOfferId === flight.flightOfferId);
+  return row && dates && { ...stayOf(row, 0, dates, 1, false), tags: [] };
+}
 
 /**
  * 바꾸려는 조합을 검사한다. 없는 항공권 · 그 항공권의 숙소가 아님 · 고를 수 없는 추가 선택이면 그 오류 코드.
@@ -725,6 +756,99 @@ export function selectionError(
 
 type BudgetKind = 'normal' | 'over' | 'none';
 
+/** 판마다의 취향 반영 조합 (1순위부터): 항공권 · 숙소와 AI 가 쓴 글 */
+type PickRow = [flightOfferId: number, stayOfferId: number, title: string, reason: string];
+const PICKS: Record<DataVersion, PickRow[]> = {
+  1: [
+    [
+      101,
+      301,
+      '미술관 산책과 온천',
+      '오전에 출발하는 직항편으로 첫날부터 미술관을 둘러볼 수 있고, 온천이 있는 숙소에서 조용히 쉴 수 있습니다.',
+    ],
+    [
+      102,
+      212,
+      '가볍게 떠나는 미술관 여행',
+      '항공 요금을 아끼고, 우에노 공원과 가까운 조식 포함 숙소에서 머뭅니다.',
+    ],
+    [
+      103,
+      223,
+      '여유로운 일정',
+      '늦은 귀국편으로 마지막 날까지 건축물을 둘러볼 수 있고, 숙소 요금이 낮습니다.',
+    ],
+  ],
+  2: [
+    [
+      101,
+      301,
+      '미술관 산책과 온천',
+      '오전에 출발하는 직항편으로 첫날부터 미술관을 둘러볼 수 있고, 온천이 있는 숙소에서 조용히 쉴 수 있습니다.',
+    ],
+    [102, 215, '역 바로 앞 숙소', '역에서 걸어서 1분 거리라 미술관으로 이동하기 편합니다.'],
+    [103, 225, '여유로운 일정', '늦은 귀국편으로 마지막 날까지 건축물을 둘러볼 수 있습니다.'],
+  ],
+};
+const PICK_SUMMARY = '예산 안에서 미술관과 조용한 휴식을 즐길 수 있는 추천 조합입니다.';
+
+/** 조합 카드의 숙소: 순위 · 표식 · 추가 선택 없이 숙소 정보만 담는다 */
+function pickStayOf(h: OfferStay): AiPickStay {
+  return {
+    stayOfferId: h.stayOfferId,
+    source: h.source,
+    hotelId: `mock-${h.hotelName}`,
+    hotelName: h.hotelName,
+    stars: h.stars,
+    reviewScore: h.reviewScore,
+    reviewCount: h.reviewCount,
+    address: h.address,
+    latitude: h.latitude,
+    longitude: h.longitude,
+    roomType: h.roomType,
+    breakfastIncluded: h.breakfastIncluded,
+    refundable: h.refundable,
+    cancelPolicy: h.cancelPolicy,
+    checkIn: h.checkIn,
+    checkOut: h.checkOut,
+    nights: h.nights,
+    priceAmount: h.priceAmount,
+    imageUrl: h.imageUrl,
+  };
+}
+
+/** 미리 적어 둔 금액 줄에서 예산에 맞는 차이를 고른다. 예산이 없으면 null */
+const gapOf = ([, , , , , , , , normal, over]: ComboRow, kind: BudgetKind) =>
+  kind === 'normal' ? normal : kind === 'over' ? over : null;
+
+/** 취향 반영 조합 (aiPicks). 숙소 · 체험 문장을 모두 비웠으면 NO_TASTE, aiFailed 시나리오면 FAILED */
+export function aiPicksOf(s: MockSearch, kind: BudgetKind): Schemas['AiPicks'] {
+  const none = { summary: null, combinations: [] };
+  if (!s.staySentence.trim() && !s.experienceSentence.trim())
+    return { status: 'NO_TASTE', ...none };
+  if (s.scenario === 'aiFailed') return { status: 'FAILED', ...none };
+  const flights = offerFlightsOf(s);
+  return {
+    status: 'READY',
+    summary: PICK_SUMMARY,
+    combinations: PICKS[dataVersionOf(s)].map(
+      ([flightOfferId, stayOfferId, title, reason], i): AiPick => {
+        const flight = flights.find((f) => f.flightOfferId === flightOfferId)!;
+        const row = comboRowOf(s, { flightOfferId, stayOfferId, addonIds: [] })!;
+        return {
+          rank: i + 1,
+          title,
+          reason,
+          flightOfferId,
+          stay: pickStayOf(stayIn(flight, stayOfferId)!),
+          totalAmount: row[7],
+          budgetGap: gapOf(row, kind),
+        };
+      },
+    ),
+  };
+}
+
 /** 고른 것과 그 금액으로 [선택한 조합] 응답을 만든다 (금액은 COMBOS 의 값 그대로) */
 export function combinationFor(
   s: MockSearch,
@@ -739,7 +863,7 @@ export function combinationFor(
   const addons = [...flight.addons, ...stay.addons].filter((a) =>
     pick.addonIds.includes(a.addonId),
   );
-  const [, , , , flightAmount, stayAmount, addonAmount, totalAmount, gapNormal, gapOver] = row;
+  const [, , , , flightAmount, stayAmount, addonAmount, totalAmount] = row;
   return {
     combinationId: 40 + s.searchId,
     searchId: s.searchId,
@@ -773,7 +897,7 @@ export function combinationFor(
     addonAmount,
     totalAmount,
     budgetAmount: budget.budgetAmount,
-    budgetGap: budget.kind === 'normal' ? gapNormal : budget.kind === 'over' ? gapOver : null,
+    budgetGap: gapOf(row, budget.kind),
     currency: 'KRW',
     selectedAt: at,
     updatedAt: at,

@@ -3,6 +3,7 @@
 // 진행 상태는 검색을 시작한 뒤 흐른 시간으로 정한다. 금액은 모두 아래에 고정값으로 적는다 (목에서도 합계를 계산하지 않는다).
 import type { Schemas } from '@/shared/api/client';
 import {
+  aiPicksOf,
   combinationFor,
   DEFAULT_SELECTION,
   moreFlightsOf,
@@ -24,6 +25,7 @@ type DestinationInfo = Schemas['DestinationInfo'];
  * - overBudget: 예산을 넘음 (budgetGap 이 음수)
  * - rateLimited: 검색을 시작하면 429
  * - moreOffers: 결과 목록에 더 본 항공권 · 숙소(moreFlights · moreStays)가 있다
+ * - aiFailed: AI 추천 조합을 만들지 못함 (aiPicks.status 가 FAILED)
  * - placesUnsupported: 장소 추천을 지원하지 않는 도시 (POST …/places 가 422 PLACE422_1)
  * - placesNoData: 장소 데이터가 없는 도시 (POST …/places 가 404 PLACE404_1)
  * - placesNoCoords: 숙소 좌표가 없음 (조합의 latitude · longitude 가 null, POST …/places 가 422 PLACE422_2)
@@ -38,6 +40,7 @@ export const SEARCH_SCENARIOS = [
   'overBudget',
   'rateLimited',
   'moreOffers',
+  'aiFailed',
   'placesUnsupported',
   'placesNoData',
   'placesNoCoords',
@@ -287,6 +290,9 @@ export function combinationOf(s: MockSearch, now: number): Schemas['Combination'
 export const DATA_NOTICE =
   '항공은 Duffel 테스트 모드, 숙소는 LiteAPI 샌드박스 데이터라 가격이 실제 판매가가 아닙니다.';
 
+/** AI 추천을 만들지 못했을 때의 안내 (백엔드 notices 와 같은 문장) */
+const AI_FAILED_NOTE = 'AI 추천을 만들지 못해 가격과 평점 등으로 고른 기본 추천만 보여 드립니다.';
+
 /** 결과 목록: 검색이 끝나기 전에는 항공권이 비어 있다 (더 본 항공권은 moreOffers 시나리오에만 있다) */
 export function offersOf(s: MockSearch, now: number): Schemas['SearchOffers'] {
   const phase = searchPhase(s, now);
@@ -301,9 +307,10 @@ export function offersOf(s: MockSearch, now: number): Schemas['SearchOffers'] {
     currency: 'KRW',
     priceCheckedAt: done ? iso(phase.endedAt!) : null,
     dataNotice: DATA_NOTICE,
-    notices: [RETURN_NOTE],
+    notices: s.scenario === 'aiFailed' ? [RETURN_NOTE, AI_FAILED_NOTE] : [RETURN_NOTE],
     flights: done ? offerFlightsOf(s) : [],
     moreFlights: done ? moreFlightsOf(s) : [],
+    aiPicks: done ? aiPicksOf(s, budgetOf(s).kind) : null,
   };
 }
 
