@@ -44,7 +44,7 @@ export function useOfferChoice(
   combination: Combination | undefined,
   /** 자동 결제를 멈추게 되는 일을 하기 전에 묻고, 확인하면 run 을 부른다 */
   before: (run: () => Promise<void> | void) => void,
-  /** 항공권 표 밖에서 고르는 조합 (취향 반영). 숙소가 항공권의 숙소 목록에 없을 수 있다 */
+  /** 항공권 표 밖에서 고르는 조합 (취향 반영 · 날짜를 바꾼 대안). 숙소나 항공권이 결과 목록에 없을 수 있다 */
   combos: readonly ComboView[] = [],
 ) {
   const change = useChangeCombination(key);
