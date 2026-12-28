@@ -1481,6 +1481,7 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         staySentence: body.staySentence!,
         experienceSentence: body.experienceSentence!,
         scenario,
+        hasInterests: !!user.profile?.interests.length,
         startedAt: Date.now(),
       });
       const soon = new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM) === AUTO_PAY_SOON;

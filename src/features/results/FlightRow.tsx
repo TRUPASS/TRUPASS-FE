@@ -5,38 +5,11 @@ import { AirlineLogo } from '@/shared/ui/BrandMark';
 import { Icon } from '@/shared/ui/Icon';
 import { Tag } from '@/shared/ui/Status';
 import { AddOn } from './AddOn';
+import { LegTimes } from './LegTimes';
 import type { PickControl } from './pick';
 import { Source } from './Source';
 import { StayList } from './StayList';
-import type { FlightView, LegView } from './view';
-
-/** 한 구간: 날짜와 편명, 그 아래 출발 시각 ─ 소요 시간 ─ 도착 시각 */
-function LegTimes({ title, leg }: { title: string; leg: LegView }) {
-  return (
-    <div className="lg2">
-      <span className="lg2-k">
-        <span className="tm-only c3">{title}</span>
-        <span className="num">{leg.date}</span>
-        <span className="c3">{leg.no}</span>
-      </span>
-      <div className="lg2-t">
-        <div className="e">
-          <b className="num">{leg.dep}</b>
-          <span>{leg.depCode}</span>
-        </div>
-        <div className="m">
-          <i />
-          <span className="t-xs c3 nw">{leg.dur}</span>
-          <i />
-        </div>
-        <div className="e">
-          <b className="num">{leg.arr}</b>
-          <span>{leg.arrCode}</span>
-        </div>
-      </div>
-    </div>
-  );
-}
+import type { FlightView } from './view';
 
 interface FlightRowProps {
   flight: FlightView;
@@ -55,6 +28,8 @@ export function FlightRow({ flight: f, index, ctl }: FlightRowProps) {
   const picked = on
     ? [...f.stays, ...(f.moreStays ?? [])].find((h) => h.id === ctl.stayId)
     : undefined;
+  // 취향 반영 조합의 숙소는 이 항공권의 숙소 목록에 없을 수 있다
+  const pickedName = picked?.name ?? (on ? ctl.stayName : undefined);
   // 수하물은 항공권에, 조식은 고른 숙소(조식이 빠진 곳)에 붙는다
   const addOns = [...f.addOns, ...(picked?.addOns ?? [])];
   const pick = () => ctl.pickFlight(f.id);
@@ -118,8 +93,8 @@ export function FlightRow({ flight: f, index, ctl }: FlightRowProps) {
           <span className="fo-st">
             <Icon name="hotel" size={16} className="c3" />
             <span className="t-sm w5">
-              {picked
-                ? `고른 숙소 ${picked.name}`
+              {pickedName
+                ? `고른 숙소 ${pickedName}`
                 : `추천 숙소 ${f.stays.length}곳${f.from != null ? `, ${formatKrw(f.from)}부터` : ''}`}
             </span>
             {f.changed && <Tag tone="y fo-ch">변경</Tag>}

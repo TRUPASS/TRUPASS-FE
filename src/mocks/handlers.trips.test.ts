@@ -160,6 +160,22 @@ describe('목 내 여행', () => {
     expect(made.stay.checkIn).toBe(start);
     expect(made.flight.inbound!.departingAt.slice(0, 10)).toBe(made.stay.checkOut);
   });
+
+  it('항공권의 숙소 목록에 없는 취향 반영 숙소도 여행으로 만든다', () => {
+    const { userId } = signInMock();
+    const search = mockDb.createSearch({
+      userId,
+      flightSentence: '',
+      staySentence: '조용한 호텔',
+      experienceSentence: '',
+      startedAt: Date.now() - 60_000,
+    });
+    search.selection = { flightOfferId: 101, stayOfferId: 301, addonIds: [] };
+    const c = combinationOf(search, Date.now())!;
+    const now = Date.parse('2026-12-01T00:00:00+09:00');
+    const made = tripOf(search, c, { cardCompany: '', cardLast4: '' }, now);
+    expect(made.stay).toMatchObject({ hotelName: '유시마 온천 호텔', checkIn: '2026-12-18' });
+  });
 });
 
 describe('목 문서함 · 확정 메일', () => {

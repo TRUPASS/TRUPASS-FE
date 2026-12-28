@@ -10,7 +10,7 @@ import {
   type SearchKey,
 } from '@/shared/api/queries/searches';
 import type { PickControl } from './pick';
-import type { FlightView } from './view';
+import type { ComboView, FlightView } from './view';
 
 interface Selection {
   flightId: string;
@@ -44,6 +44,8 @@ export function useOfferChoice(
   combination: Combination | undefined,
   /** 자동 결제를 멈추게 되는 일을 하기 전에 묻고, 확인하면 run 을 부른다 */
   before: (run: () => Promise<void> | void) => void,
+  /** 항공권 표 밖에서 고르는 조합 (취향 반영). 숙소가 항공권의 숙소 목록에 없을 수 있다 */
+  combos: readonly ComboView[] = [],
 ) {
   const change = useChangeCombination(key);
   // 누른 뒤 서버 응답을 기다리는 동안의 선택. 없으면 서버에 저장된 조합을 그대로 보인다
@@ -62,6 +64,14 @@ export function useOfferChoice(
   const server = combination ? fromCombination(combination) : null;
   const current = local ?? server;
   const flightOf = (id: string) => flights?.find((f) => f.id === id);
+  /** 고른 숙소의 이름. 항공권의 숙소(stays · moreStays)에 없으면 조합 목록에서 찾는다 */
+  const stayNameOf = ({ flightId, stayId }: Selection) => {
+    const f = flightOf(flightId);
+    return (
+      [...(f?.stays ?? []), ...(f?.moreStays ?? [])].find((h) => h.id === stayId)?.name ??
+      combos.find((o) => o.flightId === flightId && o.stayId === stayId)?.stay.name
+    );
+  };
 
   /** 모아 둔 것을 보낸다. 이미 보내는 중이면 거기에 맡기고 함께 기다린다 */
   function flush() {
@@ -118,6 +128,7 @@ export function useOfferChoice(
   const pick: PickControl = {
     flightId: current?.flightId ?? '',
     stayId: current?.stayId ?? '',
+    stayName: current ? stayNameOf(current) : undefined,
     addOns: current?.addOns ?? [],
     open,
     setOpen: (f, on) =>
@@ -132,9 +143,7 @@ export function useOfferChoice(
       const from = flightOf(current.flightId);
       if (!to || !to.stays.length) return;
       // 같은 숙소는 더 본 숙소(moreStays)에서도 찾는다
-      const name = [...(from?.stays ?? []), ...(from?.moreStays ?? [])].find(
-        (h) => h.id === current.stayId,
-      )?.name;
+      const name = stayNameOf(current);
       const stay =
         [...to.stays, ...(to.moreStays ?? [])].find((h) => h.name === name) ?? to.stays[0]!;
       choose({ flightId: f, stayId: stay.id, addOns: carriedAddOns(from, to, current.addOns) });
@@ -161,5 +170,9 @@ export function useOfferChoice(
     },
   };
 
-  return { pick, pending, error, touched };
+  /** 항공권과 숙소가 정해진 조합을 한 번에 고른다. 추가 선택은 모두 풀린다 */
+  const pickCombo = (o: ComboView) =>
+    choose({ flightId: o.flightId, stayId: o.stayId, addOns: [] });
+
+  return { pick, pickCombo, pending, error, touched };
 }

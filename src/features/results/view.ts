@@ -3,6 +3,7 @@
 import airlines from '@/assets/brands/airlines.json';
 import { shortDate } from '@/features/search/progressText';
 import type {
+  AiPickStay,
   FlightLeg,
   OfferAddon,
   OfferFlight,
@@ -84,6 +85,23 @@ export interface FlightView {
   addOns: AddOnView[];
   /** 수정 요청 뒤 숙소가 바뀐 항공권 */
   changed: boolean;
+}
+
+/** 항공권 + 숙소 조합 한 장 (취향 반영 탭) */
+export interface ComboView {
+  id: string;
+  flightId: string;
+  stayId: string;
+  title: string;
+  /** 고른 까닭 (AI 가 쓴 글) */
+  reason?: string;
+  flight: Pick<FlightView, 'air' | 'logo' | 'cls' | 'price' | 'src' | 'out' | 'back'>;
+  stay: StayView;
+  /** 숙박 날짜: "12.18 (금) ~ 12.21 (월), 3박" */
+  dates: string;
+  total: number;
+  /** 예산에서 합계를 뺀 값. 예산을 말하지 않았으면 null */
+  gap: number | null;
 }
 
 /* ───────── 예시 데이터 ───────── */
@@ -317,4 +335,56 @@ export function moreOfferFlights(offers: SearchOffers): OfferFlight[] {
 /** 더 본 항공권 → 항공권 줄들. 표식(추천 · 최저가)은 붙이지 않는다 */
 export function moreOfferViews(offers: SearchOffers): FlightView[] {
   return moreOfferFlights(offers).map((f) => ({ ...offerFlightView(f, offers), tags: [] }));
+}
+
+/** 조합의 숙소(순위 · 표식 · 추가 선택이 없다) → 숙소 카드와 같은 모양 */
+export const comboStayView = (s: OfferStay | AiPickStay, index: number): StayView =>
+  offerStayView({ ...s, rank: index + 1, tags: [], addons: [] }, index);
+
+/**
+ * 취향 반영 조합 (1순위부터). 항공권은 flights 와 moreFlights 에서 찾고, 찾지 못한 조합은 뺀다.
+ * 합계와 예산 차이는 서버 값을 그대로 쓴다
+ */
+export function aiPickViews(offers: SearchOffers): ComboView[] {
+  const flights = [...offerViews(offers), ...moreOfferViews(offers)];
+  return listOf(offers.aiPicks?.combinations)
+    .sort(byRank)
+    .flatMap((p, i) => {
+      const flightId = String(p.flightOfferId);
+      const flight = flights.find((f) => f.id === flightId);
+      if (!flight) return [];
+      const stay = comboStayView(p.stay, i);
+      return {
+        id: `${flightId}-${stay.id}`,
+        flightId,
+        stayId: stay.id,
+        title: p.title?.trim() || `${flight.air} · ${stay.name}`,
+        reason: p.reason?.trim() || undefined,
+        flight,
+        stay,
+        dates: `${shortDate(p.stay.checkIn)} ~ ${shortDate(p.stay.checkOut)}, ${p.stay.nights}박`,
+        total: p.totalAmount,
+        gap: p.budgetGap ?? null,
+      };
+    });
+}
+
+/**
+ * 고른 조합의 항공권과 숙소를 결과 목록에서 찾는다. 결제 확인 화면이 날짜 · 취소 규정을 적을 때 쓴다.
+ * 취향 반영 조합의 숙소는 항공권의 숙소 목록에 없을 수 있어 aiPicks 에서도 찾는다
+ */
+export function findChosen(
+  offers: SearchOffers | undefined,
+  flightOfferId: number,
+  stayOfferId: number,
+): { flight?: OfferFlight; stay?: OfferStay | AiPickStay } {
+  const flight = [...(offers?.flights ?? []), ...listOf(offers?.moreFlights)].find(
+    (f) => f.flightOfferId === flightOfferId,
+  );
+  const stay = [
+    ...(flight?.stays ?? []),
+    ...listOf(flight?.moreStays),
+    ...listOf(offers?.aiPicks?.combinations).map((p) => p.stay),
+  ].find((s) => s.stayOfferId === stayOfferId);
+  return { flight, stay };
 }

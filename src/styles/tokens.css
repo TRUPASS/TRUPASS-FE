@@ -318,7 +318,7 @@ body:where(.tp) > #root {
 :root .inp:focus-within,
 :root .ask:has(input:focus),
 :root .pbox:has(textarea:focus),
-:root :is(.chk, .opt, .fo-k, .sc):has(input:focus-visible) {
+:root :is(.chk, .opt, .fo-k, .sc, .cmb):has(input:focus-visible) {
   --ring-off: 2px;
   outline: 2px solid var(--focus);
   outline-offset: var(--ring-off);

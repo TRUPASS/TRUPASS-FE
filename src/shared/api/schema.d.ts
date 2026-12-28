@@ -1044,7 +1044,7 @@ export interface paths {
         get: operations["getCombination"];
         /**
          * 조합 바꾸기 — 결과 화면에서 항공권 · 숙소 · 추가 선택을 고를 때마다 보낸다
-         * @description offers 의 flightOfferId · stayOfferId · addonId 만 보낸다. 금액은 보내지 않는다(서버가 후보 금액으로 다시 계산해 돌려준다). 더 본 항공권 · 숙소(moreFlights · moreStays)의 id 도 같은 방법으로 보낸다. flightOfferId 는 flights 나 moreFlights 에, stayOfferId 는 그 항공권의 stays 나 moreStays 에 있어야 하고, addonIds 는 그 항공권 · 숙소의 addons 에 있어야 한다.
+         * @description offers 의 flightOfferId · stayOfferId · addonId 만 보낸다. 금액은 보내지 않는다(서버가 후보 금액으로 다시 계산해 돌려준다). 더 본 항공권 · 숙소(moreFlights · moreStays)와 취향 반영 조합(aiPicks)의 id 도 같은 방법으로 보낸다. flightOfferId 는 flights 나 moreFlights 에, stayOfferId 는 그 항공권의 stays · moreStays 나 aiPicks 에 있어야 하고, addonIds 는 그 항공권 · 숙소의 addons 에 있어야 한다.
          */
         put: operations["changeCombination"];
         post?: never;
@@ -3317,6 +3317,93 @@ export interface components {
             flights: components["schemas"]["OfferFlight"][];
             /** @description flights 다음 순위의 항공권 (rank 4~13, 요청에 가까운 순). 모양은 flights 와 같고 표식(tags)은 비어 있다. 항공권마다 자기 stays(rank 1~3) · moreStays 를 가진다. 고르는 방법은 flights 와 같다. 새 응답에는 늘 있고(빈 목록일 수 있다), 없으면 빈 목록으로 본다 */
             moreFlights?: components["schemas"]["OfferFlight"][];
+            /** @description "취향 반영" 탭의 AI 추천 조합. 검색이 끝나기 전이거나 실패 · 취소했으면 null */
+            aiPicks?: components["schemas"]["AiPicks"] | null;
+        };
+        /** @description AI 가 취향을 반영해 고른 조합. 기본 선택 조합과 자동 결제 대상은 바꾸지 않는다 */
+        AiPicks: {
+            /**
+             * @description READY(조합 있음) · FAILED(만들지 못함) · NO_TASTE(숙소 조건 · 여행 목적 · 관심사가 모두 없어 만들지 않음). 검색할 때 정한 값이라 나중에 관심사를 등록해도 바뀌지 않는다
+             * @enum {string}
+             */
+            status: "READY" | "FAILED" | "NO_TASTE";
+            /**
+             * @description AI 가 쓴 한 줄 요약
+             * @example 예산 안에서 맛집 탐방과 휴식을 즐길 수 있는 추천 조합입니다.
+             */
+            summary?: string | null;
+            /** @description 1순위부터 최대 3개. READY 가 아니면 비어 있다 */
+            combinations: components["schemas"]["AiPick"][];
+        };
+        /** @description AI 추천 조합 하나. 금액은 전체 인원 · 전체 숙박 기간(원)이다 */
+        AiPick: {
+            /**
+             * Format: int32
+             * @example 1
+             */
+            rank: number;
+            /**
+             * @description AI 가 붙인 짧은 제목
+             * @example 온천과 편리한 이동
+             */
+            title?: string | null;
+            /** @description AI 가 쓴 추천 이유. 금액 · 시각은 이 글이 아니라 값으로 보여 준다 */
+            reason?: string | null;
+            /**
+             * Format: int64
+             * @description 항공권. 자세한 정보는 flights 나 moreFlights 에서 같은 id 로 찾는다
+             * @example 101
+             */
+            flightOfferId: number;
+            stay: components["schemas"]["AiPickStay"];
+            /**
+             * Format: int64
+             * @example 1237946
+             */
+            totalAmount: number;
+            /**
+             * Format: int64
+             * @description 예산 − 합계. 음수면 예산을 넘는다. 예산을 말하지 않았으면 null
+             * @example 1762054
+             */
+            budgetGap?: number | null;
+        };
+        /** @description AI 추천 조합의 숙소. 칸의 뜻은 OfferStay 와 같고 순위 · 표식 · 추가 선택만 없다. 항공권의 stays · moreStays 에 없는 곳일 수 있어 정보를 모두 담는다 */
+        AiPickStay: {
+            /**
+             * Format: int64
+             * @example 40
+             */
+            stayOfferId: number;
+            /** @example LiteAPI */
+            source: string;
+            /** @description 출처의 호텔 id */
+            hotelId: string;
+            hotelName: string;
+            /** Format: int32 */
+            stars?: number | null;
+            /** @description 10점 만점 */
+            reviewScore?: number | null;
+            /** Format: int32 */
+            reviewCount?: number | null;
+            address?: string | null;
+            /** Format: double */
+            latitude?: number | null;
+            /** Format: double */
+            longitude?: number | null;
+            roomType?: string | null;
+            breakfastIncluded: boolean;
+            refundable?: boolean | null;
+            cancelPolicy?: string | null;
+            /** Format: date */
+            checkIn: string;
+            /** Format: date */
+            checkOut: string;
+            /** Format: int32 */
+            nights: number;
+            /** Format: int64 */
+            priceAmount: number;
+            imageUrl?: string | null;
         };
         ChangeCombinationBody: {
             /**
@@ -3326,7 +3413,7 @@ export interface components {
             flightOfferId: number;
             /**
              * Format: int64
-             * @description 고른 숙소. 고른 항공권의 stays 나 moreStays 에 있는 숙소
+             * @description 고른 숙소. 고른 항공권의 stays · moreStays 나 aiPicks 의 숙소
              */
             stayOfferId: number;
             /** @description 고른 추가 선택. 없으면 비우거나 빼고 보낸다 */
