@@ -1578,10 +1578,17 @@ if (only !== 'auto') {
     .then((el) => el.textContent())
     .catch(() => '');
   const focused = await page.evaluate(() => document.activeElement?.textContent);
+  // 카드는 초기화하면서 이미 지워졌다. 새로 등록하면 지워진다고 또 알리지 않는다
+  const oldCards = await page.locator('text=예전에 등록한 카드가 있으면').count();
   ok(
     '패스키 초기화: 취소하고 다시 요청한 뒤, 때가 되면 끝내고 첫 패스키 등록으로 잇는다',
-    undone && canEnd && wiped !== '' && focused === '패스키 등록' && (await panel.count()) === 0,
-    JSON.stringify({ undone, canEnd, wiped, focused }),
+    undone &&
+      canEnd &&
+      wiped !== '' &&
+      focused === '패스키 등록' &&
+      oldCards === 0 &&
+      (await panel.count()) === 0,
+    JSON.stringify({ undone, canEnd, wiped, focused, oldCards }),
   );
   await page.goto(url('/account/payment-methods'));
   const noPermit = await permitIs('미등록');
@@ -1797,7 +1804,16 @@ if (only !== 'auto') {
       .then((el) => el.textContent())
       .catch(() => '');
   const rows = () => page.locator('.pnl:has-text("등록된 패스키") .doc').count();
+  // 안내는 버튼의 설명으로 이어 두어 화면을 읽어 주는 프로그램도 함께 읽는다
+  const described = (label) =>
+    page.evaluate((text) => {
+      const button = [...document.querySelectorAll('.pnl button')].find((b) =>
+        b.textContent.includes(text),
+      );
+      return document.getElementById(button?.getAttribute('aria-describedby') ?? '')?.textContent;
+    }, label);
   const LAST = '마지막 패스키입니다. 지운 뒤 패스키를 새로 등록하면';
+  const OLD = '예전에 등록한 카드가 있으면, 패스키를 새로 등록할 때 카드가 삭제되고';
   const CARD = '목업카드 ···· 4821';
 
   await page.goto(url('/login'));
@@ -1845,25 +1861,27 @@ if (only !== 'auto') {
   await page.keyboard.press('Enter');
   const warned = await textOf('.pnl:has(button:has-text("삭제 확인")) .note');
   const tightRow = await spills(page);
-  // 버튼의 설명으로 이어 두어 화면을 읽어 주는 프로그램도 함께 읽는다
-  const described = await page.evaluate(() => {
-    const button = [...document.querySelectorAll('.doc button')].find((b) =>
-      b.textContent.includes('삭제 확인'),
-    );
-    return document.getElementById(button?.getAttribute('aria-describedby') ?? '')?.textContent;
-  });
   ok(
     '마지막 패스키를 지우기 전에 카드와 결제 권한이 어떻게 되는지 알린다 (360px 폭에서 넘치지 않는다)',
     (await rows()) === 1 &&
       warned.includes(LAST) &&
-      described?.startsWith(LAST) &&
+      (await described('삭제 확인'))?.startsWith(LAST) &&
       tightRow.length === 0,
     `${warned} ${tightRow.join(' | ')}`,
   );
-  await page.setViewportSize(D.viewport);
   await page.focus('button:has-text("삭제 확인")');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('button:has-text("패스키 등록")', { timeout: 4000 }).catch(() => {});
+  // 지울 때의 안내를 보지 못한 회원도 있으므로, 새로 등록하기 전에도 알린다
+  const noticed = await textOf('.pnl:has(button:has-text("패스키 등록")) .note');
+  const tightEmpty = await spills(page);
+  ok(
+    '패스키가 없으면 새로 등록하기 전에 예전 카드와 결제 권한이 어떻게 되는지 알린다 (360px 폭에서 넘치지 않는다)',
+    noticed.includes(OLD) &&
+      (await described('패스키 등록'))?.startsWith(OLD) &&
+      tightEmpty.length === 0,
+    `${noticed} ${tightEmpty.join(' | ')}`,
+  );
+  await page.setViewportSize(D.viewport);
   await toCards();
   const cardsLeft = await textOf('.pnl:has-text("등록된 카드"):has(.doc)');
   await toPasskeys();
