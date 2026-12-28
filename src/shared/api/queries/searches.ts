@@ -307,7 +307,11 @@ const isUsableAlternative = (a: unknown): a is Alternative =>
 
 /** 날짜를 바꾼 대안(alternatives)도 덧붙는 목록이다. 없거나 null 이면 빈 목록으로 두고, 그릴 수 없는 대안은 뺀다 */
 export function withUsableAlternatives(offers: SearchOffers): SearchOffers {
-  return { ...offers, alternatives: usableItems(offers.alternatives, isUsableAlternative) };
+  return {
+    ...offers,
+    alternativesNotice: textOrNull(offers.alternativesNotice),
+    alternatives: usableItems(offers.alternatives, isUsableAlternative),
+  };
 }
 
 /** 결과 화면의 항공권 표: 항공권 순위 목록과 항공권마다의 숙소 순위 목록 */
