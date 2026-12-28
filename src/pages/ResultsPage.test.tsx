@@ -764,6 +764,27 @@ describe('검색 결과: 취향 반영 탭', () => {
     expect(within(rowsOf()[0]!).getByText('고른 숙소 유시마 온천 호텔')).toBeInTheDocument();
   });
 
+  it('이미 고른 조합은 이름표나 빈 자리를 눌러도 다시 보내지 않는다 (추가 선택이 풀리지 않는다)', async () => {
+    const search = searchStarted(60_000);
+    mockDb.updateSearch(search.searchId, search.versionNo, {
+      selection: { flightOfferId: 101, stayOfferId: 301, addonIds: [] },
+    });
+    const sent = spyChanges();
+    renderSearchApp(PATH);
+    await openTaste();
+    const chosen = within(cards()).getByRole('radio', { name: '미술관 산책과 온천' });
+    expect(chosen).toBeChecked();
+    // 고른 뒤 기본 추천 탭에서 수하물을 켠다
+    await userEvent.click(await tab('기본 추천'));
+    await userEvent.click(within(rowsOf()[0]!).getAllByRole('checkbox')[0]!);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await openTaste();
+    const again = within(cards()).getByRole('radio', { name: '미술관 산책과 온천' });
+    await userEvent.click(again);
+    await userEvent.click(again.closest('article')!);
+    expect(sent).toHaveLength(1);
+  });
+
   it('예산을 말하지 않았으면 예산 대비를 적지 않는다', async () => {
     searchStarted(60_000, 'noBudget');
     renderSearchApp(PATH);
@@ -791,7 +812,9 @@ describe('검색 결과: 취향 반영 탭', () => {
     });
     renderSearchApp(PATH);
     await openTaste();
-    expect(screen.getByText(/숙소 문장이나 관심사를 적고 다시 검색하면/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/회원 정보에서 여행\s*관심사를 고르고 다시 검색하면/),
+    ).toBeInTheDocument();
   });
 
   it('aiPicks 가 없으면 탭 없이 항공권 표만 두고, 깨진 조합 · 항공권을 찾지 못한 조합은 뺀다', async () => {
@@ -815,8 +838,10 @@ describe('검색 결과: 취향 반영 탭', () => {
         null,
         { ...a!, stay: {} },
         { ...a!, flightOfferId: 9999 },
-        { ...b!, title: null },
+        // 글이 아닌 값이 와도 멈추지 않고 없는 것으로 본다
+        { ...b!, title: 123, reason: {} },
       ],
+      summary: {},
     };
     renderSearchApp(PATH);
     await openTaste();
