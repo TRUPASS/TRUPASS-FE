@@ -82,6 +82,8 @@ export function useStartSearch() {
           flightSentence: sentences.flight,
           staySentence: sentences.stay,
           experienceSentence: sentences.exp,
+          // 목적지나 날짜를 찾지 못하면 실패로 끝내지 않고 검색 중 화면에서 묻는다. 자동 결제를 켰으면 서버가 묻지 않는다
+          askBack: true,
           ...autoPay,
         },
         {

@@ -93,6 +93,8 @@ describe('새 검색 (API)', () => {
       flightSentence: FLIGHT,
       staySentence: STAY,
       experienceSentence: EXP,
+      // 부족한 조건은 실패로 끝내지 않고 되묻게 한다
+      askBack: true,
     });
   });
 
