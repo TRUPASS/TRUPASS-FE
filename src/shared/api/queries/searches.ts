@@ -23,6 +23,8 @@ export type OfferAddon = Schemas['OfferAddon'];
 export type AiPicks = Schemas['AiPicks'];
 export type AiPick = Schemas['AiPick'];
 export type AiPickStay = Schemas['AiPickStay'];
+export type Alternative = Schemas['Alternative'];
+export type AlternativeFlight = Schemas['AlternativeFlight'];
 export type FlightLeg = Schemas['FlightLeg'];
 export type ChangeCombinationBody = Schemas['ChangeCombinationBody'];
 export type SearchVersionSummary = Schemas['SearchVersionSummary'];
@@ -248,6 +250,9 @@ export function withUsableMore(offers: SearchOffers): SearchOffers {
   };
 }
 
+/** 카드에 그대로 적는 글. 글이 아니면 없는 것으로 본다 (글만 깨졌다고 조합을 버리지 않는다) */
+const textOrNull = (v: unknown) => (typeof v === 'string' ? v : null);
+
 /** 조합 카드의 숙소로 그리고 고를 수 있는가: 고를 id · 이름 · 금액과 숙박 날짜가 있어야 한다 */
 function isUsablePickStay(s: unknown): s is AiPickStay {
   return (
@@ -261,14 +266,17 @@ function isUsablePickStay(s: unknown): s is AiPickStay {
   );
 }
 
+/** 취소 규정이 글이 아니면 비워, 화면이 환불 여부(refundable)로 대신 적게 한다 */
+const withCancelText = (s: AiPickStay): AiPickStay => ({
+  ...s,
+  cancelPolicy: textOrNull(s.cancelPolicy),
+});
+
 const isUsablePick = (p: unknown): p is AiPick =>
   isRecord(p) &&
   typeof p.flightOfferId === 'number' &&
   typeof p.totalAmount === 'number' &&
   isUsablePickStay(p.stay);
-
-/** AI 가 쓴 글. 글이 아니면 없는 것으로 본다 (글만 깨졌다고 조합을 버리지 않는다) */
-const textOrNull = (v: unknown) => (typeof v === 'string' ? v : null);
 
 /** 취향 반영 조합(aiPicks)도 덧붙는 목록이다. 없거나 null 이면 null 로 두고, 그릴 수 없는 조합은 뺀다 */
 export function withUsablePicks(offers: SearchOffers): SearchOffers {
@@ -283,9 +291,41 @@ export function withUsablePicks(offers: SearchOffers): SearchOffers {
             ...p,
             title: textOrNull(p.title),
             reason: textOrNull(p.reason),
+            stay: withCancelText(p.stay),
           })),
         }
       : null,
+  };
+}
+
+/** 대안을 카드로 그리고 고를 수 있는가: 항공권과 숙소 정보가 모두 대안 안에 있어야 한다 */
+const isUsableAlternative = (a: unknown): a is Alternative =>
+  isRecord(a) &&
+  typeof a.title === 'string' &&
+  typeof a.totalAmount === 'number' &&
+  isUsablePickStay(a.stay) &&
+  isRecord(a.flight) &&
+  typeof a.flight.flightOfferId === 'number' &&
+  typeof a.flight.priceAmount === 'number' &&
+  typeof a.flight.cabinClass === 'string' &&
+  typeof a.flight.source === 'string' &&
+  isUsableLeg(a.flight.outbound) &&
+  (a.flight.inbound == null || isUsableLeg(a.flight.inbound));
+
+/** 날짜를 바꾼 대안(alternatives)도 덧붙는 목록이다. 없거나 null 이면 빈 목록으로 두고, 그릴 수 없는 대안은 뺀다 */
+export function withUsableAlternatives(offers: SearchOffers): SearchOffers {
+  return {
+    ...offers,
+    alternativesNotice: textOrNull(offers.alternativesNotice),
+    alternatives: usableItems(offers.alternatives, isUsableAlternative).map((a) => ({
+      ...a,
+      flight: {
+        ...a.flight,
+        airlineCode: textOrNull(a.flight.airlineCode),
+        airlineName: textOrNull(a.flight.airlineName) ?? '',
+      },
+      stay: withCancelText(a.stay),
+    })),
   };
 }
 
@@ -311,7 +351,7 @@ export function useSearchOffers(
           message: '항공권 목록을 아직 이 화면에서 보여 줄 수 없습니다.',
         });
       }
-      return withUsablePicks(withUsableMore(offers));
+      return withUsableAlternatives(withUsablePicks(withUsableMore(offers)));
     },
     enabled,
     retry: retryOnce,

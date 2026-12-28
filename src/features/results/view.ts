@@ -4,6 +4,7 @@ import airlines from '@/assets/brands/airlines.json';
 import { shortDate } from '@/features/search/progressText';
 import type {
   AiPickStay,
+  AlternativeFlight,
   FlightLeg,
   OfferAddon,
   OfferFlight,
@@ -291,22 +292,29 @@ function basisText(f: OfferFlight, adults: number | null | undefined): string {
   return parts.filter(Boolean).join(', ');
 }
 
-export function offerFlightView(f: OfferFlight, offers: SearchOffers): FlightView {
-  const stays = [...f.stays].sort((a, b) => a.rank - b.rank);
-  const more = listOf(f.moreStays).sort(byRank);
+/** 항공사 · 좌석 · 요금 · 시간표. 결과 목록의 항공권과 날짜를 바꾼 대안의 항공권이 함께 쓴다 */
+function fareView(f: OfferFlight | AlternativeFlight): ComboView['flight'] {
   // 어느 항공사를 보일지(airlineCode · airlineName)는 백엔드가 고른다. 로고가 있는 항공사는 airlines.json 의 한국어 이름을, 없으면 받은 이름을 그대로 쓴다
-  const logo = LOGOS.get(f.airlineCode.toUpperCase());
+  const logo = LOGOS.get((f.airlineCode ?? '').toUpperCase());
   return {
-    id: String(f.flightOfferId),
     air: logo ? airlines[logo].label : f.airlineName,
     logo,
-    tags: f.tags,
     cls: [cabinText(f.cabinClass), f.baggage].filter(Boolean).join(', '),
     price: f.priceAmount,
     src: sourceView(f.source),
-    fit: f.fit ?? undefined,
     out: legView(f.outbound),
     back: f.inbound ? legView(f.inbound) : undefined,
+  };
+}
+
+export function offerFlightView(f: OfferFlight, offers: SearchOffers): FlightView {
+  const stays = [...f.stays].sort((a, b) => a.rank - b.rank);
+  const more = listOf(f.moreStays).sort(byRank);
+  return {
+    ...fareView(f),
+    id: String(f.flightOfferId),
+    tags: f.tags,
+    fit: f.fit ?? undefined,
     basis: basisText({ ...f, stays }, offers.adultCount),
     from: f.stayFromAmount ?? undefined,
     stays: stays.map(offerStayView),
@@ -341,6 +349,9 @@ export function moreOfferViews(offers: SearchOffers): FlightView[] {
 export const comboStayView = (s: OfferStay | AiPickStay, index: number): StayView =>
   offerStayView({ ...s, rank: index + 1, tags: [], addons: [] }, index);
 
+const stayDates = (s: AiPickStay) =>
+  `${shortDate(s.checkIn)} ~ ${shortDate(s.checkOut)}, ${s.nights}박`;
+
 /**
  * 취향 반영 조합 (1순위부터). 항공권은 flights 와 moreFlights 에서 찾고, 찾지 못한 조합은 뺀다.
  * 합계와 예산 차이는 서버 값을 그대로 쓴다
@@ -362,7 +373,7 @@ export function aiPickViews(offers: SearchOffers): ComboView[] {
         reason: p.reason?.trim() || undefined,
         flight,
         stay,
-        dates: `${shortDate(p.stay.checkIn)} ~ ${shortDate(p.stay.checkOut)}, ${p.stay.nights}박`,
+        dates: stayDates(p.stay),
         total: p.totalAmount,
         gap: p.budgetGap ?? null,
       };
@@ -370,14 +381,42 @@ export function aiPickViews(offers: SearchOffers): ComboView[] {
 }
 
 /**
+ * 날짜를 바꾼 대안 (싼 순서). 항공권이 flights · moreFlights 에 없으므로 대안에 든 값으로 그린다.
+ * 제목은 서버 문구를 그대로 쓴다
+ */
+export function alternativeViews(offers: SearchOffers): ComboView[] {
+  return listOf(offers.alternatives)
+    .sort(byRank)
+    .map((a, i) => {
+      const flightId = String(a.flight.flightOfferId);
+      const stay = comboStayView(a.stay, i);
+      return {
+        id: `${flightId}-${stay.id}`,
+        flightId,
+        stayId: stay.id,
+        title: a.title,
+        flight: fareView(a.flight),
+        stay,
+        dates: stayDates(a.stay),
+        total: a.totalAmount,
+        gap: a.budgetGap ?? null,
+      };
+    });
+}
+
+/**
  * 고른 조합의 항공권과 숙소를 결과 목록에서 찾는다. 결제 확인 화면이 날짜 · 취소 규정을 적을 때 쓴다.
- * 취향 반영 조합의 숙소는 항공권의 숙소 목록에 없을 수 있어 aiPicks 에서도 찾는다
+ * 취향 반영 조합의 숙소는 항공권의 숙소 목록에 없을 수 있어 aiPicks 에서도 찾고,
+ * 날짜를 바꾼 대안은 항공권과 숙소가 모두 alternatives 에만 있다
  */
 export function findChosen(
   offers: SearchOffers | undefined,
   flightOfferId: number,
   stayOfferId: number,
-): { flight?: OfferFlight; stay?: OfferStay | AiPickStay } {
+): { flight?: OfferFlight | AlternativeFlight; stay?: OfferStay | AiPickStay } {
+  const alternatives = listOf(offers?.alternatives).filter(
+    (a) => a.flight.flightOfferId === flightOfferId,
+  );
   const flight = [...(offers?.flights ?? []), ...listOf(offers?.moreFlights)].find(
     (f) => f.flightOfferId === flightOfferId,
   );
@@ -385,6 +424,7 @@ export function findChosen(
     ...(flight?.stays ?? []),
     ...listOf(flight?.moreStays),
     ...listOf(offers?.aiPicks?.combinations).map((p) => p.stay),
+    ...alternatives.map((a) => a.stay),
   ].find((s) => s.stayOfferId === stayOfferId);
-  return { flight, stay };
+  return { flight: flight ?? alternatives[0]?.flight, stay };
 }

@@ -777,12 +777,19 @@ describe('검색 결과: 취향 반영 탭', () => {
     // 고른 뒤 기본 추천 탭에서 수하물을 켠다
     await userEvent.click(await tab('기본 추천'));
     await userEvent.click(within(rowsOf()[0]!).getAllByRole('checkbox')[0]!);
+    // 보내는 중에 누른 것은 저장이 끝난 뒤에 이어 보내므로, 누르기 전과 뒤에 저장이 끝나기를 기다린다
+    const panel = await summary();
+    const saved = () => waitFor(() => expect(panel).not.toHaveAttribute('aria-busy'));
     await waitFor(() => expect(sent).toHaveLength(1));
+    await saved();
     await openTaste();
     const again = within(cards()).getByRole('radio', { name: '미술관 산책과 온천' });
     await userEvent.click(again);
     await userEvent.click(again.closest('article')!);
+    await saved();
     expect(sent).toHaveLength(1);
+    await userEvent.click(await tab('기본 추천'));
+    expect(within(rowsOf()[0]!).getAllByRole('checkbox')[0]!).toBeChecked();
   });
 
   it('예산을 말하지 않았으면 예산 대비를 적지 않는다', async () => {
@@ -850,5 +857,92 @@ describe('검색 결과: 취향 반영 탭', () => {
     expect(
       within(cards()).getByRole('radio', { name: '제주항공 · 호텔 시노바즈 우에노' }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('검색 결과: 날짜를 바꾼 대안', () => {
+  const NOTICE =
+    '요청한 날짜에는 예산 안 조합이 없습니다. 날짜를 조정하면 예산에 맞출 수 있습니다.';
+  const alternatives = () => screen.findByRole('radiogroup', { name: '날짜를 바꾼 조합 고르기' });
+
+  it('항공권 표 다음에 서버 문구와 대안을 차례로 두고, 바뀐 날짜를 함께 적는다', async () => {
+    searchStarted(60_000, 'alternatives');
+    renderSearchApp(PATH);
+    const list = await alternatives();
+    const table = screen.getByRole('radiogroup', { name: '항공권 고르기' });
+    const notice = screen.getByText(NOTICE);
+    const after = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(table.compareDocumentPosition(notice) & after).toBeTruthy();
+    expect(notice.compareDocumentPosition(list) & after).toBeTruthy();
+
+    const radios = within(list).getAllByRole('radio');
+    expect(radios.map((r) => r.closest('label')!.textContent)).toEqual([
+      '1박 줄이면 예산 안입니다.',
+      '하루 일찍 떠나면 예산 안입니다.',
+    ]);
+    const first = radios[0]!.closest('article')!;
+    expect(first).toHaveTextContent('12.20 (일)');
+    expect(first).toHaveTextContent('12.18 (금) ~ 12.20 (일), 2박');
+    expect(first).toHaveTextContent('635,200원');
+    expect(first).toHaveTextContent('예산 대비 164,800원 여유');
+    // 처음 고른 조합은 1순위 항공권 + 그 항공권의 1순위 숙소다
+    expect(radios.some((r) => (r as HTMLInputElement).checked)).toBe(false);
+    expect(await summary()).toHaveTextContent('909,000원');
+  });
+
+  it('대안을 고르면 그 항공권과 숙소를 보내고, 요청 표의 날짜는 처음 말한 날짜로 둔다', async () => {
+    searchStarted(60_000, 'alternatives');
+    const sent = spyChanges();
+    renderSearchApp(PATH);
+    const radio = () => screen.getByRole('radio', { name: '1박 줄이면 예산 안입니다.' });
+    await alternatives();
+    await userEvent.click(radio());
+
+    const panel = await summary();
+    await waitFor(() => expect(within(panel).getByText('635,200원')).toBeInTheDocument());
+    expect(sent).toEqual([{ flightOfferId: 151, stayOfferId: 401, addonIds: [] }]);
+    expect(radio()).toBeChecked();
+    expect(within(panel).getByText('오카치마치 시티 호텔')).toBeInTheDocument();
+    expect(screen.getByText('2026.12.21 (월)')).toBeInTheDocument();
+
+    // 결과 목록의 항공권으로 다시 돌아올 수 있다
+    await userEvent.click(within(rowsOf()[0]!).getAllByRole('radio')[0]!);
+    await waitFor(() => expect(within(panel).getByText('909,000원')).toBeInTheDocument());
+    expect(radio()).not.toBeChecked();
+  });
+
+  it('대안이 없거나, 깨진 대안만 있으면 안내도 그리지 않는다', async () => {
+    const search = searchStarted(60_000, 'alternatives');
+    const offers = offersOf(search, Date.now());
+    const [a] = offers.alternatives!;
+    let body: unknown = { ...offers, alternatives: undefined };
+    server.use(
+      http.get('*/searches/:searchId/versions/:versionNo/offers', () =>
+        HttpResponse.json(ok(body)),
+      ),
+    );
+    renderSearchApp(PATH);
+    await waitFor(() => expect(rowsOf()).toHaveLength(2));
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    cleanup();
+
+    body = { ...offers, alternatives: [null, { ...a!, flight: {} }, { ...a!, stay: null }] };
+    renderSearchApp(PATH);
+    await waitFor(() => expect(rowsOf()).toHaveLength(2));
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: /날짜를 바꾼/ })).not.toBeInTheDocument();
+  });
+
+  it('취향 반영 탭이 없어도 대안을 보인다', async () => {
+    const search = searchStarted(60_000, 'alternatives');
+    const offers = offersOf(search, Date.now());
+    server.use(
+      http.get('*/searches/:searchId/versions/:versionNo/offers', () =>
+        HttpResponse.json(ok({ ...offers, aiPicks: null })),
+      ),
+    );
+    renderSearchApp(PATH);
+    expect(within(await alternatives()).getAllByRole('radio')).toHaveLength(2);
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });
 });

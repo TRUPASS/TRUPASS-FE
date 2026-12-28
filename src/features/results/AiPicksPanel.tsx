@@ -1,27 +1,16 @@
 import type { AiPicks } from '@/shared/api/queries/searches';
 import { Note } from '@/shared/ui/Status';
-import { ComboCard } from './ComboCard';
+import { ComboList, type ComboPick } from './ComboList';
 import type { ComboView } from './view';
 
-interface AiPicksPanelProps {
+interface AiPicksPanelProps extends ComboPick {
   status: AiPicks['status'];
   summary?: string | null;
   combos: readonly ComboView[];
-  /** 지금 고른 항공권과 숙소 */
-  flightId: string;
-  stayId: string;
-  onPick: (combo: ComboView) => void;
 }
 
 /** 취향 반영 탭: AI 가 고른 항공권 + 숙소 조합. 조합이 없으면 까닭과 할 수 있는 일을 알린다 */
-export function AiPicksPanel({
-  status,
-  summary,
-  combos,
-  flightId,
-  stayId,
-  onPick,
-}: AiPicksPanelProps) {
+export function AiPicksPanel({ status, summary, combos, ...pick }: AiPicksPanelProps) {
   if (status === 'NO_TASTE') {
     return (
       <Note tone="b">
@@ -44,18 +33,7 @@ export function AiPicksPanel({
         {summary && <p className="t-sm c2">{summary}</p>}
         <p className="t-xs c3">제목과 추천 이유는 AI가 썼습니다.</p>
       </div>
-      <div className="cmbs" role="radiogroup" aria-label="취향 반영 조합 고르기">
-        {combos.map((c, i) => (
-          <ComboCard
-            key={c.id}
-            combo={c}
-            index={i}
-            name="ai-pick"
-            checked={c.flightId === flightId && c.stayId === stayId}
-            onPick={() => onPick(c)}
-          />
-        ))}
-      </div>
+      <ComboList combos={combos} label="취향 반영 조합 고르기" name="ai-pick" {...pick} />
     </section>
   );
 }

@@ -35,6 +35,7 @@ import { PageHead } from '@/shared/ui/PageHead';
 import { Note } from '@/shared/ui/Status';
 import { Tabs } from '@/shared/ui/Tabs';
 import { AiPicksPanel } from './AiPicksPanel';
+import { Alternatives } from './Alternatives';
 import { gapText } from './choice';
 import { CtaBar } from './CtaBar';
 import { DOCK_TEXT } from './dockText';
@@ -44,7 +45,13 @@ import { OptionTable } from './OptionTable';
 import { requestRows, summaryOf } from './searchResult';
 import { SummaryPanel } from './SummaryPanel';
 import { TravelBadges } from './TravelBadges';
-import { aiPickViews, moreOfferFlights, moreOfferViews, offerViews } from './view';
+import {
+  aiPickViews,
+  alternativeViews,
+  moreOfferFlights,
+  moreOfferViews,
+  offerViews,
+} from './view';
 
 const CTA = '추천 장소 보기';
 const FOOT = '다음 화면에서 숙소 위치와 맞춤 추천 장소를 확인한 뒤 결제로 넘어갑니다.';
@@ -94,6 +101,7 @@ function Empty({ text }: { text: string }) {
  * 검색 결과 (API). 배포본 결과 화면과 같은 모양을 서버 값으로 그린다.
  * - 요청 표: 검색 조건(GET …/versions/{n})
  * - 항공권 표: 결과 목록(GET …/offers). 항공권은 요청에 가까운 순(1~3순위), 줄을 펼치면 그 항공권의 숙소 1~3순위와 추가 선택
+ * - 날짜를 바꾼 대안(offers 의 alternatives): 예산 안 조합이 없을 때만 항공권 표 아래에 서버 문구와 함께 둔다
  * - 취향 반영 탭: AI 가 고른 항공권 + 숙소 조합(offers 의 aiPicks). 받지 못했으면 탭 없이 항공권 표만 둔다.
  *   탭만 바꾸면 고른 조합은 그대로고, 조합을 고르면 항공권 표와 같은 방법으로 보낸다
  * - [선택한 조합] · 아래 합계 바: 조합(GET …/combination). 처음 값은 1순위 항공권 + 그 항공권의 1순위 숙소이고,
@@ -145,6 +153,7 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
   const more = useMemo(() => (o ? moreOfferViews(o) : []), [o]);
   const choosable = useMemo(() => (flights ? [...flights, ...more] : undefined), [flights, more]);
   const picks = useMemo(() => (o ? aiPickViews(o) : []), [o]);
+  const alternatives = useMemo(() => (o ? alternativeViews(o) : []), [o]);
   // 상태를 다시 읽는 것은 ResultAutoPay 가 한다. 여기서는 받은 것만 본다
   const autoPay = useSearchAutoPayment(useSignedInUser()?.userId, searchKey, () => false);
   const stop = useStopAsk({
@@ -153,13 +162,15 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
     stale: autoPay.isError,
     reread: async () => (await autoPay.refetch({ cancelRefetch: false })).data?.autoPayment,
   });
-  const choice = useOfferChoice(
-    searchKey,
-    choosable,
-    c,
-    (run) => stop.before('combination', run),
-    picks,
-  );
+  const choice = useOfferChoice(searchKey, choosable, c, (run) => stop.before('combination', run), [
+    ...picks,
+    ...alternatives,
+  ]);
+  const comboPick = {
+    flightId: choice.pick.flightId,
+    stayId: choice.pick.stayId,
+    onPick: choice.pickCombo,
+  };
   const picked = c
     ? summaryOf(
         c,
@@ -197,14 +208,17 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
   let table: ReactNode;
   if (flights && o && o.status === 'COMPLETED') {
     const basic = (
-      <OptionTable
-        flights={flights}
-        more={more}
-        meta={adults != null ? `${trip}, 성인 ${adults}명` : trip}
-        at={stampText(o.priceCheckedAt)}
-        fare={`${trip} 요금`}
-        ctl={choice.pick}
-      />
+      <div className="g16">
+        <OptionTable
+          flights={flights}
+          more={more}
+          meta={adults != null ? `${trip}, 성인 ${adults}명` : trip}
+          at={stampText(o.priceCheckedAt)}
+          fare={`${trip} 요금`}
+          ctl={choice.pick}
+        />
+        <Alternatives notice={o.alternativesNotice} combos={alternatives} {...comboPick} />
+      </div>
     );
     if (!flights.length) {
       table = (
@@ -224,9 +238,7 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
                   status={o.aiPicks.status}
                   summary={o.aiPicks.summary}
                   combos={picks}
-                  flightId={choice.pick.flightId}
-                  stayId={choice.pick.stayId}
-                  onPick={choice.pickCombo}
+                  {...comboPick}
                 />
               ),
             },

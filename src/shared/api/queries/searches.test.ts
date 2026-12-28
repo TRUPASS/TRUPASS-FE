@@ -1,8 +1,11 @@
-import { moreFlightsOf, offerFlightsOf } from '@/mocks/fixtures/offers';
+import { alternativeViews } from '@/features/results/view';
+import { alternativesOf, moreFlightsOf, offerFlightsOf } from '@/mocks/fixtures/offers';
 import {
   SEARCH_POLL_MS,
   searchPollInterval,
+  withUsableAlternatives,
   withUsableMore,
+  withUsablePicks,
   type OfferFlight,
   type OfferStay,
   type SearchOffers,
@@ -140,5 +143,57 @@ describe('결과 목록의 더 본 항공권 · 숙소', () => {
     expect(stayIds(got.flights[0]!.moreStays)).toEqual([stay.stayOfferId]);
     expect(flightIds(got.moreFlights)).toEqual([first!.flightOfferId, third!.flightOfferId]);
     expect(got.moreFlights).toEqual([first, oneWay]);
+  });
+});
+
+describe('날짜를 바꾼 대안', () => {
+  it('안내가 글이 아니거나 목록이 없으면 비워 둔다', () => {
+    const got = withUsableAlternatives(offersWith({ alternativesNotice: broken<string>({}) }));
+    expect(got).toMatchObject({ alternativesNotice: null, alternatives: [] });
+  });
+
+  it('취소 규정 · 항공사 코드가 글이 아니면 비우고 대안과 조합은 남긴다', () => {
+    const [alt] = alternativesOf({
+      searchId: 1,
+      versionNo: 1,
+      userId: 1,
+      flightSentence: '도쿄',
+      staySentence: '온천',
+      experienceSentence: '',
+      scenario: 'alternatives',
+      startedAt: 0,
+    }).alternatives!;
+    const stay = { ...alt!.stay, cancelPolicy: broken<string>({}) };
+    const flight = { ...alt!.flight, airlineCode: broken<string>(123) };
+    const offers = offersWith({
+      alternatives: [{ ...alt!, flight, stay }, alt!],
+      aiPicks: {
+        status: 'READY',
+        summary: null,
+        combinations: [
+          {
+            rank: 1,
+            title: null,
+            reason: null,
+            flightOfferId: 101,
+            stay,
+            totalAmount: 1,
+            budgetGap: null,
+          },
+        ],
+      },
+    });
+    const got = withUsablePicks(withUsableAlternatives(offers));
+    expect(got.alternatives).toEqual([
+      {
+        ...alt,
+        flight: { ...alt!.flight, airlineCode: null },
+        stay: { ...alt!.stay, cancelPolicy: null },
+      },
+      alt,
+    ]);
+    expect(got.aiPicks!.combinations[0]!.stay.cancelPolicy).toBeNull();
+    // 화면으로 바꿔도 멈추지 않는다
+    expect(alternativeViews(got)).toHaveLength(2);
   });
 });
