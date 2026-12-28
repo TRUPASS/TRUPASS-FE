@@ -105,7 +105,9 @@ describe('새 검색: 자동 결제 스위치', () => {
 
     await submit();
     await waitFor(() => expect(where(router)).toBe(PROGRESS));
-    expect(bodies).toEqual([{ flightSentence: FLIGHT, staySentence: '', experienceSentence: '' }]);
+    expect(bodies).toEqual([
+      { flightSentence: FLIGHT, staySentence: '', experienceSentence: '', askBack: true },
+    ]);
   });
 
   it('로그인 전이면 묻지도 보이지도 않는다', async () => {
@@ -283,6 +285,7 @@ describe('새 검색: 자동 결제를 켜고 시작하기', () => {
         flightSentence: FLIGHT,
         staySentence: '',
         experienceSentence: '',
+        askBack: true,
         autoPayment: { travelerIds: [1, 2], personalInfoAgreed: true },
       },
     ]);

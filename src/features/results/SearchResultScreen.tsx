@@ -109,7 +109,7 @@ function Empty({ text }: { text: string }) {
  * - 수정 요청 독: 적은 문장으로 다시 검색(POST …/versions)하고 새 버전의 검색 중 화면으로 간다. 다시 찾은 결과(v2~)에는 검색 기록을 둔다
  * - 자동 결제를 켠 검색이면 제목 아래에 그 상태를 한 줄로 보여 준다 (ResultAutoPay). 기다리는 동안 다른 조합을 고르거나
  *   수정 요청을 보내면 서버가 자동 결제를 멈추므로 먼저 묻는다 (useStopAsk)
- * 조합이 아직 없으면(COMBINATION404_1) 진행 상태를 보고, 진행 중이면 검색 중 화면으로, 실패 · 취소면 새 검색으로 보낸다.
+ * 조합이 아직 없으면(COMBINATION404_1) 진행 상태를 보고, 진행 중이거나 답을 기다리면 검색 중 화면으로, 실패 · 취소면 새 검색으로 보낸다.
  */
 export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
   const navigate = useNavigate();
@@ -129,7 +129,8 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
     const p = progress.data;
     if (!notReady || !p) return;
     const key = { searchId, versionNo };
-    if (p.status === 'IN_PROGRESS') {
+    // 답을 기다리는 검색(NEEDS_INPUT)의 질문도 검색 중 화면에 있다
+    if (p.status === 'IN_PROGRESS' || p.status === 'NEEDS_INPUT') {
       void navigate(searchPaths.progress(key), { replace: true });
     } else if (p.status === 'FAILED') {
       void navigate(routes.search, {

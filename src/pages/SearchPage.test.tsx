@@ -93,6 +93,8 @@ describe('새 검색 (API)', () => {
       flightSentence: FLIGHT,
       staySentence: STAY,
       experienceSentence: EXP,
+      // 부족한 조건은 실패로 끝내지 않고 되묻게 한다
+      askBack: true,
     });
   });
 
@@ -323,6 +325,17 @@ describe('새 검색: 최근 검색', () => {
     await userEvent.click(row!);
     expect(await screen.findByRole('region', { name: '선택한 조합' })).toBeInTheDocument();
     expect(where(router)).toBe('/results?searchId=1&versionNo=1');
+  });
+
+  it('답을 기다리는 검색은 [답변 필요]로 보이고, 누르면 결과가 아니라 질문 화면을 연다', async () => {
+    const user = signInMock();
+    searched(user.userId, MINUTE, { scenario: 'askBack', askBack: true });
+    renderSearchApp('/search');
+
+    await waitFor(() => expect(hrefs()).toEqual(['/search/progress?searchId=1&versionNo=1']));
+    expect(within(rows()[0]!).getByText('답변 필요')).toBeInTheDocument();
+    await userEvent.click(rows()[0]!);
+    expect(await screen.findByText('어느 도시로 여행하세요?')).toBeInTheDocument();
   });
 
   it('검색마다 한 줄이고 최근에 한 검색이 위다. 다시 검색한 버전이 있으면 그 버전으로 연다', async () => {

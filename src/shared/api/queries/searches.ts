@@ -13,6 +13,8 @@ export type SearchStatus = Schemas['SearchStatus'];
 export type SearchProgressStep = Schemas['SearchProgressStep'];
 export type SearchStarted = Schemas['SearchStarted'];
 export type SearchProgress = Schemas['SearchProgress'];
+export type SearchQuestion = Schemas['SearchQuestion'];
+export type AnswerSearchBody = Schemas['AnswerSearchBody'];
 export type SearchActivity = Schemas['SearchActivity'];
 export type SearchVersion = Schemas['SearchVersion'];
 export type SearchCondition = Schemas['SearchCondition'];
@@ -41,7 +43,7 @@ export interface SearchKey {
 /** 진행 상태를 다시 묻는 간격 (계약 권장 1–2초) */
 export const SEARCH_POLL_MS = 1500;
 
-/** 진행 중일 때만 다시 묻는다. 끝났거나(COMPLETED · FAILED · CANCELED) 아직 모르면 멈춘다 */
+/** 진행 중일 때만 다시 묻는다. 끝났거나(COMPLETED · FAILED · CANCELED) 답을 기다리거나(NEEDS_INPUT) 아직 모르면 멈춘다 */
 export function searchPollInterval(status: SearchStatus | undefined): number | false {
   return status === 'IN_PROGRESS' ? SEARCH_POLL_MS : false;
 }
@@ -112,6 +114,33 @@ export function useSearchProgress(
     staleTime: 0,
     retry: retryOnce,
     refetchInterval: (query) => searchPollInterval(query.state.data?.status),
+  });
+}
+
+/**
+ * 되묻기 질문에 답한다 (NEEDS_INPUT). 받으면 같은 버전이 다시 진행 중이 되므로 진행 상태를 그렇게 바꿔 두고 폴링을 잇는다.
+ * 그 사이 로그아웃했으면 들고 있던 진행 상태가 비어 있어 아무것도 넣지 않는다.
+ */
+export function useAnswerSearch(key: SearchKey) {
+  const client = useQueryClient();
+  const queryKey = queryKeys.searchProgress(key.searchId, key.versionNo);
+  return useMutation({
+    mutationFn: async (body: AnswerSearchBody) =>
+      resultOf(
+        await apiClient.POST('/searches/{searchId}/versions/{versionNo}/answers', {
+          ...path(key),
+          body,
+        }),
+      ),
+    onSuccess: async ({ status, progressStep }) => {
+      // 답하기 전에 보낸 조회가 늦게 와서 질문 화면으로 되돌리지 않게 한다
+      await client.cancelQueries({ queryKey });
+      client.setQueryData<SearchProgress>(
+        queryKey,
+        (old) => old && { ...old, status, progressStep, questions: [] },
+      );
+      void client.invalidateQueries({ queryKey });
+    },
   });
 }
 

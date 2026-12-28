@@ -1,4 +1,6 @@
 import {
+  ANSWER_LIMIT_MS,
+  answerError,
   combinationOf,
   DESTINATION,
   parseSearchScenario,
@@ -282,5 +284,67 @@ describe('검색 목: 최근 검색', () => {
       nights: 3,
       adultCount: 2,
     });
+  });
+});
+
+describe('검색 목: 부족한 조건 되묻기', () => {
+  const asked = search('askBack', { askBack: true });
+  const now = asked.startedAt + T.parsed;
+
+  it('askBack 을 보냈으면 답을 기다리고, 30분이 지나면 실패한다', () => {
+    expect(steps(asked, [0, T.parsed, T.parsed + ANSWER_LIMIT_MS])).toEqual([
+      'IN_PROGRESS:PARSING',
+      'NEEDS_INPUT:PARSING',
+      'FAILED:PARSING',
+    ]);
+    expect(progressOf(asked, now).questions!.map((q) => q.kind)).toEqual([
+      'DESTINATION',
+      'DATES',
+      'TRAVELERS',
+    ]);
+    expect(progressOf(asked, now + ANSWER_LIMIT_MS)).toMatchObject({
+      failureCode: 'SEARCH410_1',
+      questions: [],
+    });
+  });
+
+  it('보내지 않았으면 묻지 않고 실패한다', () => {
+    expect(progressOf(search('askBack'), now)).toMatchObject({
+      status: 'FAILED',
+      failureCode: 'SEARCH422_4',
+    });
+  });
+
+  it('답하면 답한 때부터 항공편 검색을 이어 간다. 시작한 시각은 그대로다', () => {
+    const answeredAt = now + 60_000;
+    const s = { ...asked, answeredAt };
+    expect(searchPhase(s, answeredAt)).toMatchObject({ status: 'IN_PROGRESS', step: 'FLIGHT' });
+    const done = answeredAt + T.done - T.parsed;
+    expect(searchPhase(s, done).status).toBe('COMPLETED');
+    expect(progressOf(s, done).startedAt).toBe(progressOf(asked, now).startedAt);
+    expect(progressOf(s, answeredAt).activities!.map((a) => a.text)).toContain(
+      '답해 주신 조건으로 검색을 이어 갑니다.',
+    );
+  });
+
+  it('날짜 선택지는 금요일에 떠나는 2박 3일이다', () => {
+    for (let d = 0; d < 7; d += 1) {
+      const at = now + d * 86_400_000;
+      const s = search('askBack', { askBack: true, startedAt: at - T.parsed });
+      const { choices } = progressOf(s, at).questions![1]!;
+      expect(choices.map((c) => new Date(c.departureDate!).getUTCDay())).toEqual([5, 5, 5]);
+      expect(Date.parse(choices[0]!.departureDate!)).toBeGreaterThan(at);
+    }
+  });
+
+  it('답은 백엔드와 같은 코드로 거절한다', () => {
+    const good = { destinationCityCode: 'TYO', departureDate: '2027-02-05' };
+    expect(answerError(good, now)).toBeNull();
+    expect(answerError({ ...good, destinationCityCode: 'XXX' }, now)).toBe('SEARCH422_1');
+    expect(answerError({ destinationCityCode: 'TYO' }, now)).toBe('SEARCH422_2');
+    expect(answerError({ ...good, returnDate: '2027-02-05' }, now)).toBe('SEARCH422_3');
+    expect(answerError({ departureDate: '2027-02-05' }, now)).toBe('SEARCH422_4');
+    expect(answerError({ ...good, destinationCityCode: 'SEL' }, now)).toBe('SEARCH422_5');
+    expect(answerError({ ...good, travelers: 10 }, now)).toBe('SEARCH422_6');
   });
 });

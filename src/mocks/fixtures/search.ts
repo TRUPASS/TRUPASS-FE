@@ -2,6 +2,7 @@
 // 백엔드 develop 의 SearchResDTO · SearchConditionBuilder 에 맞춘다.
 // 진행 상태는 검색을 시작한 뒤 흐른 시간으로 정한다. 금액은 모두 아래에 고정값으로 적는다 (목에서도 합계를 계산하지 않는다).
 import type { Schemas } from '@/shared/api/client';
+import { seoulDate } from '@/shared/lib/seoulDate';
 import {
   aiPicksOf,
   alternativesOf,
@@ -20,6 +21,7 @@ type DestinationInfo = Schemas['DestinationInfo'];
 /**
  * 검색 목 시나리오 (?mockScenario= 로 고른다. 검색을 시작할 때 정해져 그 검색 내내 쓴다)
  * - searchFailed: 문장 해석 중 몇 초 뒤 FAILED (failureReason: 지원하지 않는 도시)
+ * - askBack: 문장에서 목적지 · 날짜 · 인원을 찾지 못함. askBack 을 보냈으면 질문하고(NEEDS_INPUT), 아니면 FAILED
  * - searchSlow: 숙소 검색에서 멈춰 3분이 넘도록 IN_PROGRESS
  * - skipStay: FLIGHT 다음 STAY 를 건너뛰고 바로 SUMMARY
  * - noBudget: 예산을 말하지 않음 (budgetAmount · budgetGap 이 null)
@@ -36,6 +38,7 @@ type DestinationInfo = Schemas['DestinationInfo'];
  */
 export const SEARCH_SCENARIOS = [
   'searchFailed',
+  'askBack',
   'searchSlow',
   'skipStay',
   'noBudget',
@@ -72,6 +75,10 @@ export interface MockSearch {
   revisionRequest?: string | null;
   /** 시작한 시각 (epoch ms) */
   startedAt: number;
+  /** 부족한 조건을 되물어 달라고 했는가 (POST /searches 의 askBack) */
+  askBack?: boolean;
+  /** 질문에 답한 시각 (epoch ms). 여기부터 항공편 검색을 이어 간다. 시작한 시각은 바뀌지 않는다 */
+  answeredAt?: number;
   /** 취소한 시각 (epoch ms) */
   canceledAt?: number;
   /** 결과 화면에서 고른 조합. 없으면 기본 조합(1순위 항공권 + 그 항공권의 1순위 숙소) */
@@ -84,6 +91,9 @@ export interface MockSearch {
 // 단계마다 폴링 간격(1.5초)보다 길게 두어 기본 시나리오에서는 네 단계가 모두 보인다. 건너뛰는 경우는 skipStay 로 본다.
 export const SEARCH_TIMELINE = { parsed: 2000, flight: 5000, stay: 7000, done: 9000, failed: 3000 };
 
+/** 질문하고 답을 기다리는 시간 (백엔드 UnansweredSearchExpirer) */
+export const ANSWER_LIMIT_MS = 30 * 60 * 1000;
+
 interface Phase {
   status: SearchStatus;
   step: SearchProgressStep;
@@ -91,9 +101,29 @@ interface Phase {
   endedAt?: number;
 }
 
+/** 시간표의 0초. 질문에 답했으면 답한 때가 문장 해석이 끝난 때다 */
+const clockOf = (s: MockSearch) =>
+  s.answeredAt === undefined ? s.startedAt : s.answeredAt - SEARCH_TIMELINE.parsed;
+
+/** 문장에서 조건을 찾지 못해 멈춘 검색 (askBack 시나리오, 답하기 전). 되묻지 않으면 바로 실패다 */
+function askingPhase(s: MockSearch, t: number): Phase {
+  const asked = SEARCH_TIMELINE.parsed;
+  if (t < asked) return { status: 'IN_PROGRESS', step: 'PARSING' };
+  if (!s.askBack) return { status: 'FAILED', step: 'PARSING', endedAt: s.startedAt + asked };
+  const until = asked + ANSWER_LIMIT_MS;
+  return t < until
+    ? { status: 'NEEDS_INPUT', step: 'PARSING' }
+    : { status: 'FAILED', step: 'PARSING', endedAt: s.startedAt + until };
+}
+
 function naturalPhase(s: MockSearch, at: number): Phase {
-  const t = at - s.startedAt;
+  const start = clockOf(s);
+  const t = at - start;
   const T = SEARCH_TIMELINE;
+  // 수정 요청(v2~)은 앞 버전의 조건을 이어받아 묻지 않는다
+  if (s.scenario === 'askBack' && s.versionNo === 1 && s.answeredAt === undefined) {
+    return askingPhase(s, t);
+  }
   if (s.scenario === 'searchFailed') {
     return t < T.failed
       ? { status: 'IN_PROGRESS', step: 'PARSING' }
@@ -104,7 +134,7 @@ function naturalPhase(s: MockSearch, at: number): Phase {
   if (s.scenario === 'searchSlow') return { status: 'IN_PROGRESS', step: 'STAY' };
   if (s.scenario !== 'skipStay' && t < T.stay) return { status: 'IN_PROGRESS', step: 'STAY' };
   if (t < T.done) return { status: 'IN_PROGRESS', step: 'SUMMARY' };
-  return { status: 'COMPLETED', step: 'SUMMARY', endedAt: s.startedAt + T.done };
+  return { status: 'COMPLETED', step: 'SUMMARY', endedAt: start + T.done };
 }
 
 /** now 시점의 상태. 취소했으면 취소한 때의 단계에 멈춘다 */
@@ -159,6 +189,93 @@ const PROVIDERS: Record<SearchProgressStep, string[]> = {
 };
 // searchFailed 의 실패 이유 (백엔드 SEARCH422_1)
 const FAILURE = { failureCode: 'SEARCH422_1', failureReason: '아직 지원하지 않는 도시입니다.' };
+/** 답하면서 틀릴 수 있는 것과 실패 이유 (백엔드 SearchErrorCode 와 같은 문장) */
+export const ANSWER_ERRORS = {
+  SEARCH409_3: '답을 기다리는 검색이 아닙니다. 검색 상태를 다시 확인해 주세요.',
+  SEARCH410_1: '답변을 기다리는 시간이 지났습니다. 다시 검색해 주세요.',
+  SEARCH422_1: '아직 지원하지 않는 도시입니다.',
+  SEARCH422_2: '출발 날짜를 알 수 없습니다. 날짜를 함께 적어 주세요.',
+  SEARCH422_3: '여행 날짜가 올바르지 않습니다(지난 날짜이거나 돌아오는 날이 더 빠름).',
+  SEARCH422_4: '목적지를 알 수 없습니다. 가고 싶은 도시를 적어 주세요.',
+  SEARCH422_5: '출발지와 목적지가 같습니다.',
+  SEARCH422_6: '한 번에 9명까지 검색할 수 있습니다.',
+} as const;
+export type AnswerError = keyof typeof ANSWER_ERRORS;
+
+function failureOf(s: MockSearch) {
+  if (s.scenario !== 'askBack') return FAILURE;
+  const failureCode: AnswerError = s.askBack ? 'SEARCH410_1' : 'SEARCH422_4';
+  return { failureCode, failureReason: ANSWER_ERRORS[failureCode] };
+}
+
+/** 고를 수 있는 도시 (백엔드 CityCatalog). 목 검색의 출발지는 서울이다 */
+const CITIES: [code: string, name: string][] = [
+  ['PUS', '부산'],
+  ['CJU', '제주'],
+  ['OSA', '오사카'],
+  ['TYO', '도쿄'],
+  ['FUK', '후쿠오카'],
+  ['SPK', '삿포로'],
+  ['NGO', '나고야'],
+  ['BKK', '방콕'],
+  ['TPE', '타이베이'],
+  ['HKG', '홍콩'],
+  ['SIN', '싱가포르'],
+  ['DAD', '다낭'],
+];
+const DAY_MS = 86_400_000;
+const NO_CHOICE = {
+  destinationCityCode: null,
+  departureDate: null,
+  returnDate: null,
+  travelers: null,
+};
+
+/** 되묻는 질문 세 개. 날짜는 금요일에 떠나는 2박 3일이다 (백엔드 SearchQuestionPlanner) */
+function questionsAt(now: number): Schemas['SearchQuestion'][] {
+  const today = Date.parse(seoulDate(now));
+  const weekday = new Date(today).getUTCDay();
+  const friday = today + ((5 - weekday + 7) % 7 || 7) * DAY_MS;
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  // 이번 주(월요일부터)의 금요일이 아니면 다음 주말부터다
+  const first = weekday >= 1 && weekday <= 4 ? 0 : 1;
+  const weekend = (ahead: number) => {
+    const weeks = first + ahead;
+    const from = friday + ahead * 7 * DAY_MS;
+    return {
+      ...NO_CHOICE,
+      label: weeks === 0 ? '이번 주말' : weeks === 1 ? '다음 주말' : `${weeks}주 뒤 주말`,
+      departureDate: day(from),
+      returnDate: day(from + 2 * DAY_MS),
+    };
+  };
+  return [
+    {
+      kind: 'DESTINATION',
+      text: '어느 도시로 여행하세요?',
+      choices: CITIES.map(([code, label]) => ({ ...NO_CHOICE, label, destinationCityCode: code })),
+    },
+    { kind: 'DATES', text: '언제 여행하세요?', choices: [0, 1, 4].map(weekend) },
+    {
+      kind: 'TRAVELERS',
+      text: '몇 명이 여행하세요?',
+      choices: [1, 2, 3, 4].map((n) => ({ ...NO_CHOICE, label: `${n}명`, travelers: n })),
+    },
+  ];
+}
+
+/** 답을 검사한다. 백엔드와 같은 순서로 보고, 검색할 수 있으면 null */
+export function answerError(a: Schemas['AnswerSearchBody'], now: number): AnswerError | null {
+  if (a.destinationCityCode === 'SEL') return 'SEARCH422_5';
+  if (a.destinationCityCode && !CITIES.some(([code]) => code === a.destinationCityCode)) {
+    return 'SEARCH422_1';
+  }
+  if (!a.destinationCityCode) return 'SEARCH422_4';
+  if (!a.departureDate) return 'SEARCH422_2';
+  if (a.departureDate < seoulDate(now)) return 'SEARCH422_3';
+  if (a.returnDate && a.returnDate <= a.departureDate) return 'SEARCH422_3';
+  return a.travelers && a.travelers > 9 ? 'SEARCH422_6' : null;
+}
 
 const parsed = (p: Phase) => p.step !== 'PARSING';
 const flightFound = (p: Phase) =>
@@ -190,14 +307,26 @@ const ALTERNATIVE_ACTIVITIES: [ms: number, text: string][] = [
 function activitiesOf(s: MockSearch, now: number): Schemas['SearchActivity'][] {
   const phase = searchPhase(s, now);
   const until = Math.min(now, phase.endedAt ?? now);
+  const clock = clockOf(s);
   const reached = (ms: number) =>
     ms === 0 ||
     (ms < SEARCH_TIMELINE.flight && parsed(phase)) ||
     (ms < SEARCH_TIMELINE.stay && flightFound(phase)) ||
     stayFound(phase);
-  return [...ACTIVITIES, ...(s.scenario === 'alternatives' ? ALTERNATIVE_ACTIVITIES : [])]
-    .filter(([ms]) => s.startedAt + ms <= until && reached(ms))
-    .map(([ms, text]) => ({ text, at: new Date(s.startedAt + ms).toISOString() }));
+  const resumed: typeof ACTIVITIES =
+    s.answeredAt === undefined
+      ? []
+      : [[SEARCH_TIMELINE.parsed, '답해 주신 조건으로 검색을 이어 갑니다.']];
+  const [first, ...rest] = ACTIVITIES;
+  return [
+    first!,
+    ...resumed,
+    ...rest,
+    ...(s.scenario === 'alternatives' ? ALTERNATIVE_ACTIVITIES : []),
+  ]
+    .map(([ms, text]) => ({ ms, text, time: (ms === 0 ? s.startedAt : clock) + ms }))
+    .filter(({ ms, time }) => time <= until && reached(ms))
+    .map(({ text, time }) => ({ text, at: new Date(time).toISOString() }));
 }
 
 export function progressOf(s: MockSearch, now: number): Schemas['SearchProgress'] {
@@ -215,9 +344,10 @@ export function progressOf(s: MockSearch, now: number): Schemas['SearchProgress'
     flightOfferCount: flightFound(phase) ? FLIGHT_OFFER_COUNT : null,
     stayOfferCount: stayFound(phase) ? STAY_OFFER_COUNT : null,
     providerNames: phase.status === 'IN_PROGRESS' ? PROVIDERS[phase.step] : [],
-    ...(phase.status === 'FAILED' ? FAILURE : { failureCode: null, failureReason: null }),
+    ...(phase.status === 'FAILED' ? failureOf(s) : { failureCode: null, failureReason: null }),
     startedAt: iso(s.startedAt),
     completedAt: phase.endedAt === undefined ? null : iso(phase.endedAt),
+    questions: phase.status === 'NEEDS_INPUT' ? questionsAt(now) : [],
     activities: activitiesOf(s, now),
   };
 }
@@ -371,7 +501,7 @@ export function versionSummaryOf(s: MockSearch, now: number): Schemas['SearchVer
 }
 
 /**
- * 최근 검색 (GET /searches). 백엔드와 같은 규칙이다: 검색마다 한 줄이고, 다시 열 버전은 COMPLETED · IN_PROGRESS 인 버전 중
+ * 최근 검색 (GET /searches). 백엔드와 같은 규칙이다: 검색마다 한 줄이고, 다시 열 버전은 COMPLETED · IN_PROGRESS · NEEDS_INPUT 인 버전 중
  * 가장 최신이다. 그런 버전이 없는 검색(실패 · 취소만 있는 검색)은 뺀다. 최근에 시작한 것부터 limit 건
  */
 export function recentSearchesOf(
@@ -382,7 +512,7 @@ export function recentSearchesOf(
   const reopen = new Map<number, MockSearch>();
   for (const s of searches) {
     const { status } = searchPhase(s, now);
-    if (status !== 'COMPLETED' && status !== 'IN_PROGRESS') continue;
+    if (status === 'FAILED' || status === 'CANCELED') continue;
     const picked = reopen.get(s.searchId);
     if (!picked || picked.versionNo < s.versionNo) reopen.set(s.searchId, s);
   }
