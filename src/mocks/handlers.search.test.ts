@@ -66,3 +66,57 @@ describe('Mock API 의 최근 검색 (GET /searches)', () => {
     expect(keys(await recent())).toEqual(['3-1']);
   });
 });
+
+describe('Mock API 의 되묻기 답변 (POST …/answers)', () => {
+  const ANSWER = { destinationCityCode: 'TYO', departureDate: '2099-02-05' };
+  const post = async (path: string, body?: object) => {
+    const response = await fetch(`${env.apiBaseUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${session.get()!.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    const { code, result } = (await response.json()) as {
+      code: string;
+      result?: { status: string };
+    };
+    return `${response.status} ${code}${result ? ` ${result.status}` : ''}`;
+  };
+  const answers = '/searches/1/versions/1/answers';
+  const asking = (userId: number, ago = 60_000) =>
+    mockDb.createSearch({
+      userId,
+      flightSentence: '여행 가고 싶어',
+      staySentence: '',
+      experienceSentence: '',
+      scenario: 'askBack',
+      askBack: true,
+      startedAt: Date.now() - ago,
+    });
+
+  it('틀린 답은 거절하고 계속 기다린다. 답하면 이어 가고, 두 번은 받지 않는다', async () => {
+    asking(signInMock().userId);
+    expect(await post(answers, {})).toBe('422 SEARCH422_4');
+    expect(await post(answers, ANSWER)).toBe('200 COMMON200 IN_PROGRESS');
+    expect(await post(answers, ANSWER)).toBe('409 SEARCH409_3');
+  });
+
+  it('30분이 지났으면 SEARCH410_1 이다', async () => {
+    asking(signInMock().userId, 31 * 60_000);
+    expect(await post(answers, ANSWER)).toBe('410 SEARCH410_1');
+  });
+
+  it('기다리는 동안 새 검색을 시작할 수 있고, 그 검색이 도는 동안에는 답할 수 없다', async () => {
+    asking(signInMock().userId);
+    const body = { flightSentence: '도쿄', staySentence: '', experienceSentence: '' };
+    expect(await post('/searches', body)).toBe('200 COMMON200 IN_PROGRESS');
+    expect(await post(answers, ANSWER)).toBe('409 SEARCH409_1');
+  });
+
+  it('기다리는 검색을 취소할 수 있다', async () => {
+    asking(signInMock().userId);
+    expect(await post('/searches/1/versions/1/cancel')).toBe('200 COMMON200 CANCELED');
+  });
+});

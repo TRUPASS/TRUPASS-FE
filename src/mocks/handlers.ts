@@ -114,6 +114,9 @@ import { paymentsOf } from './fixtures/payments';
 import { sharedTripOf, shareLinkOf, shareUntil } from './fixtures/share';
 import { departed, myTripsOf, tripDetailOf, tripOf, tripSummaryOf } from './fixtures/trips';
 import {
+  ANSWER_ERRORS,
+  answerError,
+  type AnswerError,
   combinationOf,
   offersOf,
   parseSearchScenario,
@@ -1481,6 +1484,8 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         staySentence: body.staySentence!,
         experienceSentence: body.experienceSentence!,
         scenario,
+        // 자동 결제를 켠 검색에는 되묻지 않는다
+        askBack: (body as { askBack?: unknown }).askBack === true && !asked,
         startedAt: Date.now(),
       });
       const soon = new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM) === AUTO_PAY_SOON;
@@ -1529,13 +1534,51 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       return search instanceof Response ? search : json(ok(progressOf(search, Date.now())));
     }),
 
+    // 되묻기 답변. 답을 받으면 같은 버전이 다시 진행 중이 된다
+    http.post(
+      api('/searches/:searchId/versions/:versionNo/answers'),
+      async ({ request, params }) => {
+        const search = ownSearch(request, params);
+        if (search instanceof Response) return search;
+        const body = ((await request.json().catch(() => null)) ??
+          {}) as Schemas['AnswerSearchBody'];
+        await delay();
+        const now = Date.now();
+        const { status } = searchPhase(search, now);
+        const rejected = (code: AnswerError) =>
+          json(failure(code, ANSWER_ERRORS[code]), Number(/\d{3}/.exec(code)![0]));
+        if (search.askBack && !search.answeredAt && status === 'FAILED') {
+          return rejected('SEARCH410_1');
+        }
+        if (status !== 'NEEDS_INPUT') return rejected('SEARCH409_3');
+        if (mockDb.searchesOf(search.userId).some((s) => searchRunning(s, now))) {
+          return IN_PROGRESS();
+        }
+        const wrong = answerError(body, now);
+        if (wrong) return rejected(wrong);
+        const next = mockDb.updateSearch(search.searchId, search.versionNo, { answeredAt: now })!;
+        const progress = progressOf(next, now);
+        return json(
+          ok({
+            searchId: next.searchId,
+            versionNo: next.versionNo,
+            status: progress.status,
+            progressStep: progress.progressStep,
+            startedAt: progress.startedAt,
+            autoPaymentId: null,
+          }),
+        );
+      },
+    ),
+
     http.post(
       api('/searches/:searchId/versions/:versionNo/cancel'),
       async ({ request, params }) => {
         const search = ownSearch(request, params);
         if (search instanceof Response) return search;
         const now = Date.now();
-        if (searchPhase(search, now).status !== 'IN_PROGRESS') {
+        const { status } = searchPhase(search, now);
+        if (status !== 'IN_PROGRESS' && status !== 'NEEDS_INPUT') {
           return json(failure('SEARCH409_2', '이미 끝난 검색입니다.'), 409);
         }
         await delay();
