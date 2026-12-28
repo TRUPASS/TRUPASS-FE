@@ -104,7 +104,7 @@ function MandateBox({ enabled }: { enabled: boolean }) {
  *   (로그인 직후 등) 적어 둔 문장으로 곧바로 보낸다. 검색이 실패 · 취소돼 돌아오면 그 안내를 보여 주고, 문장은 그대로 남아 있다.
  *   칸은 시안 문장으로 미리 채우지 않는다(적어 둔 문장만 다시 채운다). 항공 문장만 꼭 적어야 하고 숙소 · 체험은 비워도 된다.
  *   [결제 권한] 칸에는 지금 유효한 결제 권한의 한도와 유효기간이, 없으면 [지금 등록]이 보인다.
- *   [최근 검색] 칸에는 내 검색이 최근 것부터 줄로 보이고, 줄을 누르면 그 검색의 결과(진행 중이면 검색 중) 화면을 다시 연다.
+ *   [최근 검색] 칸에는 내 검색이 최근 것부터 줄로 보이고, 줄을 누르면 그 검색의 결과(진행 중이거나 답을 기다리면 검색 중) 화면을 다시 연다.
  *   [AI 자동 결제]는 서버가 연 회원에게만 보인다. 늘 꺼진 채로 시작하고, 주소로 시작한 검색(?start=1)에는 켜지 않는다.
  * - 로그인 없이 화면만 볼 때(off): 시안 문장을 채워 보여 주고, 예시 검색 중 화면으로 간다.
  */
@@ -241,17 +241,19 @@ export function SearchPage() {
               <ul className="hb-ls">
                 {recents.map((s) => {
                   const running = s.status === 'IN_PROGRESS';
+                  const asking = s.status === 'NEEDS_INPUT';
                   return (
                     <li key={s.searchId}>
                       <Link
                         className="hb-it"
-                        to={running ? searchPaths.progress(s) : searchPaths.results(s)}
+                        to={running || asking ? searchPaths.progress(s) : searchPaths.results(s)}
                       >
                         <span className="hb-hd">
                           <span className="hb-tx t-sm w5">
                             {s.destinationText || s.flightSentence}
                           </span>
                           {running && <Status tone="run">검색 중</Status>}
+                          {asking && <Status tone="warn">답변 필요</Status>}
                         </span>
                         <span className="hb-tx t-xs c3 num">{recentFacts(s)}</span>
                       </Link>
