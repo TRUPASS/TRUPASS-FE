@@ -1,5 +1,6 @@
 // 목의 조합 금액 표가 맞게 적혔는지 확인한다. 화면 · 목은 금액을 계산하지 않고, 이 검사만 표의 숫자끼리 맞는지 본다.
 import {
+  aiPicksOf,
   comboRowOf,
   DEFAULT_SELECTION,
   moreFlightsOf,
@@ -161,5 +162,30 @@ describe('목 결과 목록 · 더 본 항공권 · 숙소 (moreOffers)', () => 
     expect(selectionError(more(2), { flightOfferId: 104, stayOfferId: 232, addonIds: [] })).toBe(
       'COMBINATION400_2',
     );
+  });
+});
+
+describe('목 취향 반영 조합', () => {
+  const pick = { flightOfferId: 101, stayOfferId: 301, addonIds: [] };
+
+  it('추천에만 있는 숙소는 그 추천을 준 검색에서만 고를 수 있다', () => {
+    const known = { versionNo: 1, staySentence: '온천이 있는 숙소' };
+    expect(selectionError(known, pick)).toBeNull();
+    expect(selectionError({ ...known, scenario: 'aiFailed' }, pick)).toBe('COMBINATION400_2');
+    expect(selectionError({ versionNo: 1, staySentence: ' ' }, pick)).toBe('COMBINATION400_2');
+  });
+
+  it('문장이 없어도 회원 정보에 관심사가 있으면 추천한다', () => {
+    const s = {
+      searchId: 1,
+      versionNo: 1,
+      userId: 1,
+      flightSentence: '12월 18일 인천에서 도쿄',
+      staySentence: '',
+      experienceSentence: '',
+      startedAt: 0,
+    };
+    expect(aiPicksOf(s, 'normal').status).toBe('NO_TASTE');
+    expect(aiPicksOf({ ...s, hasInterests: true }, 'normal').status).toBe('READY');
   });
 });

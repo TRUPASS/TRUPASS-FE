@@ -1486,6 +1486,7 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         scenario,
         // 자동 결제를 켠 검색에는 되묻지 않는다
         askBack: (body as { askBack?: unknown }).askBack === true && !asked,
+        hasInterests: !!user.profile?.interests.length,
         startedAt: Date.now(),
       });
       const soon = new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM) === AUTO_PAY_SOON;
