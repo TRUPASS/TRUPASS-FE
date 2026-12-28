@@ -5,6 +5,8 @@
 export interface PickControl {
   flightId: string;
   stayId: string;
+  /** 고른 숙소의 이름. 고른 항공권의 숙소 목록에 없는 숙소(취향 반영 조합)일 때 쓴다 */
+  stayName?: string;
   /** 켠 추가 선택 */
   addOns: readonly string[];
   /** 숙소를 펼쳐 둔 항공권 */

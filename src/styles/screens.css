@@ -2125,6 +2125,81 @@ body[data-stage='done'] .dots.live {
   margin-top: auto;
   padding-top: 8px;
 }
+/* 조합 카드 (취향 반영): 항공권과 숙소를 한 장에 담는다. 카드의 빈 자리를 눌러도 고른다 */
+.cmbs {
+  gap: 12px;
+}
+.cmb {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px var(--pad);
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.cmb.on {
+  border-color: var(--brand);
+  background: var(--brand-tint);
+}
+.cmb-h,
+.cmb-f,
+.cmb-s,
+.cmb-t,
+.cmb-g {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+.cmb-h {
+  border-radius: 10px;
+  cursor: pointer;
+}
+.cmb-f,
+.cmb-s {
+  gap: 20px;
+}
+.cmb-a,
+.cmb-b,
+.cmb-p {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cmb-a {
+  width: 120px;
+  flex: none;
+}
+.cmb-b {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.cmb-p {
+  width: 104px;
+  flex: none;
+  align-items: flex-end;
+  text-align: right;
+}
+.cmb-s img {
+  width: 120px;
+  height: 90px;
+  flex: none;
+  border-radius: 14px;
+  object-fit: cover;
+}
+.cmb-t {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.cmb-g {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
 /* 추가 선택 */
 .ax {
   flex-direction: row;
@@ -2850,6 +2925,31 @@ body[data-stage='done'] .dots.live {
   }
   .fo-p {
     width: auto;
+  }
+  .cmb-f,
+  .cmb-s {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .cmb-a {
+    width: auto;
+    flex: 1 1 0;
+  }
+  .cmb-f .fo-l {
+    order: 3;
+    flex: none;
+    width: 100%;
+  }
+  .cmb-s img {
+    width: 84px;
+    height: 84px;
+  }
+  .cmb-s .cmb-p {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
   }
   .fo-tg {
     flex-direction: column;
