@@ -777,12 +777,19 @@ describe('검색 결과: 취향 반영 탭', () => {
     // 고른 뒤 기본 추천 탭에서 수하물을 켠다
     await userEvent.click(await tab('기본 추천'));
     await userEvent.click(within(rowsOf()[0]!).getAllByRole('checkbox')[0]!);
+    // 보내는 중에 누른 것은 저장이 끝난 뒤에 이어 보내므로, 누르기 전과 뒤에 저장이 끝나기를 기다린다
+    const panel = await summary();
+    const saved = () => waitFor(() => expect(panel).not.toHaveAttribute('aria-busy'));
     await waitFor(() => expect(sent).toHaveLength(1));
+    await saved();
     await openTaste();
     const again = within(cards()).getByRole('radio', { name: '미술관 산책과 온천' });
     await userEvent.click(again);
     await userEvent.click(again.closest('article')!);
+    await saved();
     expect(sent).toHaveLength(1);
+    await userEvent.click(await tab('기본 추천'));
+    expect(within(rowsOf()[0]!).getAllByRole('checkbox')[0]!).toBeChecked();
   });
 
   it('예산을 말하지 않았으면 예산 대비를 적지 않는다', async () => {
