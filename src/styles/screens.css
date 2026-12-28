@@ -2802,6 +2802,17 @@ body[data-stage='done'] .dots.live {
     width: 100%;
     padding-left: 40px;
   }
+  /* 조합 카드도 항공권 줄처럼 시간표를 다음 줄로 내린다. 라디오가 없으니 들여 쓰지 않는다 */
+  .cmb-f {
+    flex-wrap: wrap;
+  }
+  .cmb-f .cmb-a {
+    width: auto;
+    flex: 1 1 0;
+  }
+  .cmb-f .fo-l {
+    padding-left: 0;
+  }
   .pc-rv {
     width: 240px;
   }
@@ -2953,11 +2964,6 @@ body[data-stage='done'] .dots.live {
   .cmb-a {
     width: auto;
     flex: 1 1 0;
-  }
-  .cmb-f .fo-l {
-    order: 3;
-    flex: none;
-    width: 100%;
   }
   .cmb-s img {
     width: 84px;

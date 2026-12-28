@@ -2,6 +2,7 @@ import { moreFlightsOf, offerFlightsOf } from '@/mocks/fixtures/offers';
 import {
   SEARCH_POLL_MS,
   searchPollInterval,
+  withUsableAlternatives,
   withUsableMore,
   type OfferFlight,
   type OfferStay,
@@ -140,5 +141,12 @@ describe('결과 목록의 더 본 항공권 · 숙소', () => {
     expect(stayIds(got.flights[0]!.moreStays)).toEqual([stay.stayOfferId]);
     expect(flightIds(got.moreFlights)).toEqual([first!.flightOfferId, third!.flightOfferId]);
     expect(got.moreFlights).toEqual([first, oneWay]);
+  });
+});
+
+describe('날짜를 바꾼 대안', () => {
+  it('안내가 글이 아니거나 목록이 없으면 비워 둔다', () => {
+    const got = withUsableAlternatives(offersWith({ alternativesNotice: broken<string>({}) }));
+    expect(got).toMatchObject({ alternativesNotice: null, alternatives: [] });
   });
 });

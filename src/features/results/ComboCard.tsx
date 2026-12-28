@@ -22,13 +22,17 @@ interface ComboCardProps {
  * 금액 · 시각은 글(title · reason)이 아니라 서버가 준 값으로 적는다.
  */
 export function ComboCard({ combo: c, index, name, checked, onPick }: ComboCardProps) {
+  // 이미 고른 조합은 카드의 어디를 눌러도 그대로 둔다 (뒤에 켠 추가 선택이 풀리지 않게)
+  const pick = () => {
+    if (!checked) onPick();
+  };
   return (
     <article
       className={cx('cmb rise', checked && 'on')}
       style={{ '--i': index * 0.25 } as CSSProperties}
       // 라디오 이름표를 누른 경우는 라디오가 처리한다
       onClick={(e) => {
-        if (!(e.target instanceof Element && e.target.closest('label'))) onPick();
+        if (!(e.target instanceof Element && e.target.closest('label'))) pick();
       }}
     >
       <label className="cmb-h">
@@ -38,7 +42,7 @@ export function ComboCard({ combo: c, index, name, checked, onPick }: ComboCardP
           name={name}
           value={c.id}
           checked={checked}
-          onChange={onPick}
+          onChange={pick}
         />
         <span className="rad" />
         <span className="t-h3">{c.title}</span>
