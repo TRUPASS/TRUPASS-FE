@@ -18,6 +18,7 @@ import { PROMPTS } from '@/shared/sample/data';
 import { Icon } from '@/shared/ui/Icon';
 import { Logo } from '@/shared/ui/Logo';
 import { Note } from '@/shared/ui/Status';
+import { ActivityLog } from './ActivityLog';
 import { globePlace } from './countries';
 import type { LiveScene, LiveTarget } from './globe';
 import { withNotice } from './notice';
@@ -123,6 +124,7 @@ function stageTexts(p: SearchProgress | undefined): Record<Stage, [title: string
 /**
  * 검색 중 (API). 진행 상태(GET …/progress)를 1.5초마다 받아 그린다.
  * - 단계: 지금 단계보다 앞선 단계는 모두 끝난 것으로 그린다. 폴링 사이에 단계를 건너뛰어도(FLIGHT → SUMMARY) 그대로 맞는다.
+ * - 한 일: activities 의 문장을 그대로 쌓아 보인다. 문장은 바뀔 수 있어 단계와 상태를 정하는 데 쓰지 않는다.
  * - 지구본: 나라 코드(alpha-2)를 숫자 코드로 바꿔 칠한다. 문장 해석 전(나라를 모름)에는 기본 상태로 둔다.
  * - COMPLETED 면 결과로, FAILED · CANCELED 면 새 검색으로 간다. 3분이 넘도록 진행 중이면 안내와 취소 버튼을 보인다.
  */
@@ -268,6 +270,7 @@ export function SearchProgressScreen({ searchKey }: { searchKey: SearchKey }) {
             </Fragment>
           ))}
         </ol>
+        <ActivityLog items={data?.activities} />
         <SearchingAutoPay searchKey={searchKey} />
         {slow && (
           <div className="srch-n">

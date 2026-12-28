@@ -67,6 +67,22 @@ describe('검색 목: 진행 상태', () => {
     });
   });
 
+  it('한 일(activities)은 흐른 시간만큼 쌓이고, 멈춘 뒤에는 늘지 않는다', () => {
+    const texts = (s: MockSearch, ms: number) =>
+      progressOf(s, s.startedAt + ms).activities!.map((a) => a.text);
+    const s = search();
+    expect([0, T.parsed, T.flight, T.stay, T.done].map((ms) => texts(s, ms).length)).toEqual([
+      1, 2, 3, 4, 4,
+    ]);
+    expect(texts(search('alternatives'), T.done).at(-1)).toBe(
+      '날짜를 바꿔 예산 안 조합 2개를 찾았습니다.',
+    );
+    expect(texts(search('searchFailed'), T.done)).toHaveLength(1);
+    expect(texts(search('searchSlow'), T.done)).toHaveLength(3);
+    const canceled = search(undefined, { canceledAt: 1_800_000_000_000 + T.parsed + 500 });
+    expect(texts(canceled, T.done)).toHaveLength(2);
+  });
+
   it('취소하면 취소한 때의 단계에서 CANCELED 로 멈춘다', () => {
     const s = search(undefined, { canceledAt: 1_800_000_000_000 + T.parsed + 500 });
     expect(steps(s, [T.done + 1000])).toEqual(['CANCELED:FLIGHT']);

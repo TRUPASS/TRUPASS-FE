@@ -134,6 +134,40 @@ describe('검색 중 (API)', () => {
     ).toBeInTheDocument();
   });
 
+  it('지금까지 한 일을 오래된 것부터 그대로 쌓고, 단계는 progressStep 으로만 정한다', async () => {
+    const at = '2026-12-28T08:36:06.690260Z';
+    const lines = [
+      '항공편 12개를 찾았습니다. 숙소를 확인하는 중입니다.',
+      '숙소 24개를 찾았습니다.',
+    ];
+    const flying = { ...PARSED, progressStep: 'FLIGHT' as const };
+    respond(
+      snapshot({ ...flying, activities: [{ text: lines[0]!, at }] }),
+      // 같은 시각의 문장이 이어져도 모두 보인다
+      snapshot({ ...flying, activities: lines.map((text) => ({ text, at })) }),
+    );
+    renderSearchApp(PATH);
+
+    const log = await screen.findByRole('log', { name: '지금까지 한 일' });
+    expect(within(log).getAllByRole('listitem')).toHaveLength(1);
+    await waitFor(() => expect(within(log).getAllByRole('listitem')).toHaveLength(2), {
+      timeout: 4000,
+    });
+    expect(
+      within(log)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(lines);
+    expect(document.body.dataset.stage).toBe('flight');
+  });
+
+  it('한 일이 비었거나 없으면(예전 응답) 지금 문구만 보인다', async () => {
+    respond(snapshot({ ...PARSED, progressStep: 'FLIGHT', activities: [] }));
+    renderSearchApp(PATH);
+    await waitFor(() => expect(document.body.dataset.stage).toBe('flight'));
+    expect(screen.queryByRole('log')).not.toBeInTheDocument();
+  });
+
   it('COMPLETED 가 오면 결과 화면으로 간다', async () => {
     respond(snapshot({ ...PARSED, status: 'COMPLETED', progressStep: 'SUMMARY' }));
     const router = renderSearchApp(PATH);

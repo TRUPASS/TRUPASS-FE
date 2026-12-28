@@ -1748,6 +1748,24 @@ body[data-stage='done'] .dots.live {
 .srch-fx {
   text-align: center;
 }
+/* 지금까지 한 일: 네 줄 남짓만 보이고 넘치면 안에서 넘겨 본다. 마지막 줄만 진하게 */
+.srch-ac {
+  width: 100%;
+  max-width: 600px;
+  max-height: 104px;
+  overflow-y: auto;
+  border-radius: 10px;
+}
+.srch-ac ol {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: center;
+  color: var(--tx-3);
+}
+.srch-ac li:last-child {
+  color: var(--tx);
+}
 /* 오래 걸림 · 불러오지 못함 안내 */
 .srch-n {
   width: 100%;

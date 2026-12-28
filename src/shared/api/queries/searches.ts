@@ -13,6 +13,7 @@ export type SearchStatus = Schemas['SearchStatus'];
 export type SearchProgressStep = Schemas['SearchProgressStep'];
 export type SearchStarted = Schemas['SearchStarted'];
 export type SearchProgress = Schemas['SearchProgress'];
+export type SearchActivity = Schemas['SearchActivity'];
 export type SearchVersion = Schemas['SearchVersion'];
 export type SearchCondition = Schemas['SearchCondition'];
 export type Combination = Schemas['Combination'];
