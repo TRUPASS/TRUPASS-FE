@@ -53,7 +53,7 @@ const world = (now: number): AutoPaymentWorld => ({
     return searchPhase(mockDb.findSearch(searchId, versionNo)!, now);
   },
 
-  quote({ userId, searchId, versionNo, travelerIds }, at) {
+  quote({ userId, searchId, versionNo, travelerIds, maxAmount }, at) {
     const mandate = grantOf(userId, at);
     if (typeof mandate === 'string') return mandate;
     const search = mockDb.findSearch(searchId, versionNo)!;
@@ -71,6 +71,8 @@ const world = (now: number): AutoPaymentWorld => ({
     if (travelers.some((t) => passportExpiresBefore(t, endsOn(trip)))) return 'PASSPORT_EXPIRES';
     const quoted = quoteOf(combination, undefined, at);
     const used = usedThisMonth(mockDb.checkoutsOf(userId), at);
+    // 켠 뒤 권한을 다시 등록했으면 서명한 최대 금액과 지금의 한도 가운데 작은 쪽을 본다
+    if (maxAmount !== undefined && quoted.totalAmount > maxAmount) return 'OVER_PAYMENT_LIMIT';
     const refused = mandateRefusal(mandate, quoted.totalAmount, used);
     if (refused) return REFUSED[refused];
     const order = mockDb.addCheckout({

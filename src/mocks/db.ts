@@ -193,6 +193,22 @@ export interface MockSigningRequest {
   expiresAt: number;
 }
 
+/** 조건 전체에 받는 서명 요청 (자동 결제를 켤 때). 사용자마다 종류별로 하나만 두고 한 번 꺼내 쓴다 */
+export interface MockTermsSigning<T = unknown> {
+  signingRequestId: string;
+  terms: T;
+  signedPayload: string;
+  /** 서명할 값 (서명 원문의 SHA-256) */
+  challenge: string;
+  /** 만료 시각 (ms) */
+  expiresAt: number;
+}
+
+/** 서명하는 조건의 종류와 그 모양 */
+export interface MockSignedTerms {
+  autoPayment: Schemas['AutoPaymentTerms'];
+}
+
 /** 등록한 결제 권한. 사용자마다 ACTIVE 는 하나다 */
 export interface MockMandate {
   mandateId: number;
@@ -387,6 +403,7 @@ const challengeKey = (kind: MockChallengeKind, userId: number) => `${kind}.${use
 const stepUpGrants = new Map<string, MockStepUpGrant>();
 // 결제 권한 서명 요청(5분짜리)도 탭 메모리에만 둔다. 열쇠는 userId
 const signingRequests = new Map<number, MockSigningRequest>();
+const termsSignings = new Map<string, MockTermsSigning>();
 
 // 장소 추천: 검색 한 버전("searchId.versionNo")마다 가장 최근 추천 하나. 탭 메모리에만 둔다
 const places = new Map<string, MockPlaces>();
@@ -797,6 +814,24 @@ export const mockDb = {
     signingRequests.delete(userId);
     return found;
   },
+  /** 조건에 받을 서명 요청을 새로 둔다. 같은 종류의 이전 요청은 쓸 수 없게 된다 */
+  saveTermsSigning<K extends keyof MockSignedTerms>(
+    kind: K,
+    userId: number,
+    signing: MockTermsSigning<MockSignedTerms[K]>,
+  ) {
+    termsSignings.set(`${kind}:${userId}`, signing);
+  },
+  /** 조건의 서명 요청을 꺼내며 지운다 (한 번만 쓸 수 있다) */
+  takeTermsSigning<K extends keyof MockSignedTerms>(
+    kind: K,
+    userId: number,
+  ): MockTermsSigning<MockSignedTerms[K]> | undefined {
+    const key = `${kind}:${userId}`;
+    const found = termsSignings.get(key);
+    termsSignings.delete(key);
+    return found as MockTermsSigning<MockSignedTerms[K]> | undefined;
+  },
   /** 한 사람의 결제 권한들 (최근 등록 순). 폐기 · 만료된 것도 들어 있다 */
   mandatesOf(userId: number): MockMandate[] {
     return allMandates()
@@ -900,6 +935,7 @@ export function resetMockDb() {
   challenges.clear();
   stepUpGrants.clear();
   signingRequests.clear();
+  termsSignings.clear();
   try {
     localStorage.removeItem(USERS_KEY);
     localStorage.removeItem(PASSKEYS_KEY);

@@ -63,9 +63,13 @@ import {
   AUTO_PAY_SOON_MS,
   AUTO_PAYMENT_ERRORS,
   autoPaymentBlock,
+  AUTO_PAYMENT_SIGNING,
   autoPaymentErrors,
+  autoPaymentTermsErrors,
+  DEFAULT_WAIT_MINUTES,
   type AutoPaymentErrorCode,
 } from './fixtures/autoPayment';
+import { newTermsSigning, termsSigningView } from './fixtures/signing';
 import { calendarNameOf, calendarOf } from './fixtures/calendar';
 import { selectionError, type MockSelection } from './fixtures/offers';
 import {
@@ -233,6 +237,21 @@ function autoPaymentReady(request: Request, { userId }: MockUser, now: number) {
     mockDb.paymentMethodsOf(userId),
   );
   return { available, pending, blocked };
+}
+
+/** 이 여행자들로 자동 결제를 켤 수 없으면 그 까닭의 응답. 서명 준비와 서명한 뒤에 모두 본다 */
+function autoPaymentRefused(request: Request, user: MockUser, travelerIds: number[]) {
+  const { blocked } = autoPaymentReady(request, user, Date.now());
+  // 코드에 상태가 적혀 있다 (MANDATE404_2 → 404)
+  if (blocked) {
+    return json(failure(blocked.code, blocked.message), Number(/\d{3}/.exec(blocked.code)![0]));
+  }
+  for (const id of travelerIds) {
+    const found = ownTraveler(user, id);
+    if (found instanceof Response) return found;
+    if (!found.passport) return checkoutFailure('CHECKOUT400_3');
+  }
+  return null;
 }
 
 /** 패스키 · 재확인 에러 응답 (백엔드 PasskeyErrorCode 와 같은 상태 · 문구) */
@@ -1288,6 +1307,37 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       );
     }),
 
+    // 켤 조건에 서명할 준비. 검색은 시작하지 않는다. AUTOPAY503_2 · CHECKOUT503_1 은 테스트에서 server.use(...) 로 덮어써서 낸다
+    http.post(api('/auto-payments/signing-options'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const body = (await request.json().catch(() => null)) as Record<string, string> | null;
+      const errors = { ...sentenceErrors(body), ...autoPaymentTermsErrors(body) };
+      if (Object.keys(errors).length > 0) return INVALID_INPUT(errors);
+      const asked = body as unknown as Schemas['AutoPaymentSigningBody'];
+      const refused = autoPaymentRefused(request, user, asked.travelerIds);
+      if (refused) return refused;
+      const mine = mockDb.passkeysOf(user.userId);
+      if (mine.length === 0) return passkeyFailure('PASSKEY403_1');
+      const now = Date.now();
+      const signing = await newTermsSigning(
+        AUTO_PAYMENT_SIGNING,
+        user.userId,
+        {
+          flightSentence: asked.flightSentence.trim(),
+          staySentence: asked.staySentence.trim(),
+          experienceSentence: asked.experienceSentence.trim(),
+          travelerIds: asked.travelerIds,
+          maxAmount: mockDb.activeMandateOf(user.userId, now)!.document.perPaymentLimit,
+          currency: 'KRW',
+          waitMinutes: asked.waitMinutes ?? DEFAULT_WAIT_MINUTES,
+        },
+        now,
+      );
+      mockDb.saveTermsSigning('autoPayment', user.userId, signing);
+      return json(ok(termsSigningView(signing, mine)));
+    }),
+
     http.get(api('/searches/:searchId/versions/:versionNo/auto-payment'), ({ request, params }) => {
       const search = ownSearch(request, params);
       if (search instanceof Response) return search;
@@ -1466,17 +1516,8 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       }
       if (asked) {
         // 켤 수 없으면 검색도 시작하지 않는다
-        const { blocked } = autoPaymentReady(request, user, Date.now());
-        if (blocked) {
-          // 코드에 상태가 적혀 있다 (MANDATE404_2 → 404)
-          const status = Number(/\d{3}/.exec(blocked.code)![0]);
-          return json(failure(blocked.code, blocked.message), status);
-        }
-        for (const id of asked.travelerIds) {
-          const found = ownTraveler(user, id);
-          if (found instanceof Response) return found;
-          if (!found.passport) return checkoutFailure('CHECKOUT400_3');
-        }
+        const refused = autoPaymentRefused(request, user, asked.travelerIds);
+        if (refused) return refused;
       }
       const search = mockDb.createSearch({
         userId: user.userId,
