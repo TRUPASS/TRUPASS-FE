@@ -41,6 +41,8 @@ export interface AutoPayment {
   scheduledAt: string | null;
   /** 지금 멈출 수 있는지 */
   cancellable: boolean;
+  /** 확정 금액이 이 금액을 넘으면 결제하지 않는다. 서명을 받기 전에 켠 것은 null */
+  maxAmount: number | null;
 }
 
 /** 서버의 시각과 그것을 받은 때. 남은 시간은 이 둘로 세고, 기기의 시각과 비교하지 않는다 */
@@ -79,6 +81,9 @@ const knownReason = isOneOf<Schemas['AutoPaymentReason']>(
   'TRAVELER_CHANGED',
   'PASSPORT_EXPIRES',
   'OVER_BUDGET',
+  'OVER_TARGET',
+  'NIGHT_NOT_AGREED',
+  'TERMS_NOT_SIGNED',
   'OVER_PAYMENT_LIMIT',
   'OVER_MONTHLY_LIMIT',
   'MANDATE_UNAVAILABLE',
@@ -134,6 +139,7 @@ function readAutoPayment(raw: unknown): AutoPayment {
     },
     scheduledAt: orNull(v.scheduledAt, isTime),
     cancellable: need(v.cancellable, isFlag),
+    maxAmount: orNull(v.maxAmount, isCount),
   };
 }
 

@@ -706,11 +706,31 @@ export interface paths {
         };
         /**
          * 내 자동 결제 — 켤 수 있는지와 기다리는 것
-         * @description available 이 false 면 자동 결제 화면을 보여 주지 않는다. blocked 는 지금 켜면 POST /searches 가 돌려줄 오류다. 여행자 문제는 여기서 보지 않는다. pending 은 기다리거나 결제하는 중인 자동 결제이고 한 사람에 하나뿐이다.
+         * @description available 이 false 면 자동 결제 화면을 보여 주지 않는다. blocked 는 지금 켜면 서명 준비가 돌려줄 오류다. 여행자 문제는 여기서 보지 않는다. pending 은 기다리거나 결제하는 중인 자동 결제이고 한 사람에 하나뿐이다.
          */
         get: operations["getMyAutoPayment"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auto-payments/signing-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 자동 결제 서명 준비 — 서버가 확정한 조건과 패스키 서명 옵션
+         * @description 곧 시작할 검색의 문장 · 여행자 · 대기 시간으로 서명 원문을 만든다. 최대 금액은 받지 않고 결제 권한의 1회 한도를 넣는다. 화면에는 result.terms 를 그대로 보여 주고, result.publicKey 를 고치지 않고 startAuthentication({ optionsJSON }) 에 넘긴다. 서명 결과는 signingRequestId 와 함께 POST /searches 의 autoPayment 로 보낸다. 이 요청만으로는 검색을 시작하지 않고 하루 검색 횟수도 줄지 않는다. 서명 요청은 지금 로그인 세션에 묶여 5분(expiresAt) 동안 남고, 한 번만 쓸 수 있다. 다시 부르면 이전 요청은 쓸 수 없게 된다.
+         */
+        post: operations["prepareAutoPaymentSigning"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2238,7 +2258,7 @@ export interface components {
             result?: components["schemas"]["UnreadCount"];
         };
         /**
-         * @description PREPARING(준비 중, 아직 시간을 세지 않는다) · SCHEDULED(메일을 보냈고 3분을 세는 중) · PAYING(결제 · 예약 진행) · COMPLETED(예약 확정) · SKIPPED(조건이 안 맞아 결제하지 않음) · CANCELLED(사용자가 멈춤) · FAILED(실패)
+         * @description PREPARING(준비 중, 아직 시간을 세지 않는다) · SCHEDULED(메일을 보냈고 고른 시간을 세는 중) · PAYING(결제 · 예약 진행) · COMPLETED(예약 확정) · SKIPPED(조건이 안 맞아 결제하지 않음) · CANCELLED(사용자가 멈춤) · FAILED(실패)
          * @enum {string}
          */
         AutoPaymentStatus: "PREPARING" | "SCHEDULED" | "PAYING" | "COMPLETED" | "SKIPPED" | "CANCELLED" | "FAILED";
@@ -2246,7 +2266,7 @@ export interface components {
          * @description SKIPPED · CANCELLED · FAILED 의 까닭
          * @enum {string}
          */
-        AutoPaymentReason: "SEARCH_FAILED" | "TRAVELER_COUNT_MISMATCH" | "TRAVELER_CHANGED" | "PASSPORT_EXPIRES" | "OVER_BUDGET" | "OVER_PAYMENT_LIMIT" | "OVER_MONTHLY_LIMIT" | "MANDATE_UNAVAILABLE" | "CARD_UNAVAILABLE" | "DATE_CONFLICT" | "QUOTE_FAILED" | "QUOTE_TOO_SHORT" | "NOTICE_NOT_SENT" | "FEATURE_OFF" | "QUOTE_EXPIRED" | "OTHER_PAYMENT_RUNNING" | "CARD_DECLINED" | "BOOKING_FAILED" | "UNDER_REVIEW" | "PAYMENT_FAILED" | "USER" | "MAIL_LINK" | "SEARCH_CANCELED" | "COMBINATION_CHANGED" | "REVISION_REQUESTED" | "DIRECT_PAYMENT" | "WITHDRAWN";
+        AutoPaymentReason: "SEARCH_FAILED" | "TRAVELER_COUNT_MISMATCH" | "TRAVELER_CHANGED" | "PASSPORT_EXPIRES" | "OVER_BUDGET" | "OVER_TARGET" | "NIGHT_NOT_AGREED" | "TERMS_NOT_SIGNED" | "OVER_PAYMENT_LIMIT" | "OVER_MONTHLY_LIMIT" | "MANDATE_UNAVAILABLE" | "CARD_UNAVAILABLE" | "DATE_CONFLICT" | "QUOTE_FAILED" | "QUOTE_TOO_SHORT" | "NOTICE_NOT_SENT" | "FEATURE_OFF" | "QUOTE_EXPIRED" | "OTHER_PAYMENT_RUNNING" | "CARD_DECLINED" | "BOOKING_FAILED" | "UNDER_REVIEW" | "PAYMENT_FAILED" | "USER" | "MAIL_LINK" | "SEARCH_CANCELED" | "COMBINATION_CHANGED" | "REVISION_REQUESTED" | "DIRECT_PAYMENT" | "WITHDRAWN";
         /**
          * @description 돈이 어떻게 됐는지. NONE(빠지지 않음) · PENDING(결제하는 중) · PAID(결제함) · REFUNDED(결제했다가 모두 돌려줌) · UNDER_REVIEW(운영자가 확인 중)
          * @enum {string}
@@ -2295,17 +2315,75 @@ export interface components {
             noticeSentAt?: string | null;
             /**
              * Format: date-time
-             * @description 결제 예정 시각(메일을 보낸 시각 + 3분). 보내기 전에는 null
+             * @description 결제 예정 시각(메일을 보낸 시각 + 고른 대기 시간). 보내기 전에는 null
              */
             scheduledAt?: string | null;
             /** @description 지금 멈출 수 있는지 */
             cancellable: boolean;
+            /**
+             * Format: int64
+             * @description 확정 금액이 이 금액을 넘으면 결제하지 않는다. 켤 때 결제 권한의 1회 한도이거나 조건부 자동 결제의 목표가다. 서명을 받기 전에 켠 것은 null
+             */
+            maxAmount?: number | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             finishedAt?: string | null;
         };
-        /** @description 지금 켤 수 없는 까닭. 켜면 POST /searches 가 돌려줄 오류와 같다 */
+        /** @description 자동 결제를 켤 조건. 문장은 곧 시작할 검색의 문장이다 */
+        AutoPaymentSigningBody: {
+            flightSentence: string;
+            staySentence: string;
+            experienceSentence: string;
+            /** @description 함께 갈 여행자 번호. 겹치지 않게 1~10명. 문장에서 해석한 성인 수와 다르면 결제하지 않는다 */
+            travelerIds: number[];
+            /**
+             * Format: int32
+             * @description 안내 메일을 보낸 뒤 결제하기까지 기다리는 시간(분). 없으면 3
+             */
+            waitMinutes?: number;
+            /** @description 항공사 · 숙소에 여행자 정보를 제공하는 데 동의. true 여야 한다 */
+            personalInfoAgreed: boolean;
+        };
+        /** @description 서버가 확정한 조건. 화면에 그대로 보여 준다 */
+        AutoPaymentTerms: {
+            flightSentence: string;
+            staySentence: string;
+            experienceSentence: string;
+            travelerIds: number[];
+            /**
+             * Format: int64
+             * @description 결제 권한의 1회 한도. 확정 금액이 넘으면 결제하지 않는다
+             */
+            maxAmount: number;
+            /** @example KRW */
+            currency: string;
+            /** Format: int32 */
+            waitMinutes: number;
+        };
+        AutoPaymentSigning: {
+            /** @example aps_AAAAAAAAAAAAAAAAAAAAAA */
+            signingRequestId: string;
+            terms: components["schemas"]["AutoPaymentTerms"];
+            /** @description 서명 원문(키를 알파벳 순으로 적은 JSON) */
+            signedPayload: string;
+            /** @description PublicKeyCredentialRequestOptionsJSON. FE 는 고치지 않고 브라우저에 넘긴다 */
+            publicKey: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: date-time
+             * @description 이 서명 요청이 만료되는 시각. 지나면 서명 준비부터 다시 한다
+             */
+            expiresAt: string;
+        };
+        ApiResponseAutoPaymentSigning: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["AutoPaymentSigning"];
+        };
+        /** @description 지금 켤 수 없는 까닭. 켜면 서명 준비가 돌려줄 오류와 같다 */
         AutoPaymentBlock: {
             /** @example MANDATE404_2 */
             code: string;
@@ -5239,6 +5317,39 @@ export interface operations {
                 };
             };
             /** @description 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    prepareAutoPaymentSigning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoPaymentSigningBody"];
+            };
+        };
+        responses: {
+            /** @description 서명할 조건과 서명 옵션 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseAutoPaymentSigning"];
+                };
+            };
+            /** @description COMMON400_1(여행자가 없거나 10명을 넘거나 겹침 · 동의하지 않음 · 대기 시간이 3~7분이 아님) · AUTOPAY409_1 · AUTOPAY503_1 · AUTOPAY503_2(서명 요청 저장소 장애) · MANDATE404_2 · MANDATE409_2 · MANDATE422_1 · PASSKEY403_1(등록된 패스키 없음) · PAYMENT404_2 · TRAVELER404_1 · CHECKOUT400_3 · CHECKOUT503_1 · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;
