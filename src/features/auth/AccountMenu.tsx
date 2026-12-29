@@ -41,7 +41,7 @@ function Avatar({ user, name }: { user: SessionUser; name: string }) {
   );
 }
 
-/** 로그인한 사람의 계정 단추와 메뉴(이름 · 이메일 · 설정 · 탑승객 · 투숙객 · 결제수단 관리 · 패스키 관리 · 로그아웃). 데스크톱은 계정 단추, 모바일은 메뉴 단추로 열고 내 여행 · 결제 내역이 더 있다 */
+/** 로그인한 사람의 계정 단추와 메뉴(이름 · 이메일 · 설정 · 조건부 자동 결제 · 탑승객 · 투숙객 · 결제수단 관리 · 패스키 관리 · 로그아웃). 데스크톱은 계정 단추, 모바일은 메뉴 단추로 열고 내 여행 · 결제 내역이 더 있다 */
 function SignedIn({ user }: { user: SessionUser }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -135,6 +135,17 @@ function SignedIn({ user }: { user: SessionUser }) {
         >
           <Icon name="settings" size={16} className="c2" />
           설정
+        </button>
+        <button
+          type="button"
+          className="me-it"
+          onClick={() => {
+            setOpen(false);
+            void navigate(routes.priceWatches);
+          }}
+        >
+          <Icon name="time" size={16} className="c2" />
+          조건부 자동 결제
         </button>
         <button
           type="button"

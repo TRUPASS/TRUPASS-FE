@@ -11,8 +11,8 @@ interface Look {
   icon: IconName;
   title: string;
   text?: string;
-  /** 누르면 갈 곳: 여행 상세 · 주문 진행 · 검색 결과 · 패스키 관리 */
-  to?: 'trip' | 'order' | 'results' | 'passkeys';
+  /** 누르면 갈 곳: 여행 상세 · 주문 진행 · 검색 결과 · 패스키 관리 · 조건부 자동 결제 */
+  to?: 'trip' | 'order' | 'results' | 'passkeys' | 'watches';
   /** 바로 확인해야 하는 알림 */
   urgent?: boolean;
   /** 받은 날(한국 날짜)부터 days 일 동안만 title 이 맞다. 그 뒤에는 시점을 말하지 않는 제목으로 바꾼다 */
@@ -84,6 +84,12 @@ const LOOK: Record<NotificationType, Look> = {
     text: '검색할 때 켠 자동 결제가 결제하지 않고 끝났습니다. 이유는 결과 화면에서 볼 수 있습니다.',
     to: 'results',
   },
+  PRICE_WATCH_ENDED: {
+    icon: 'warning--alt',
+    title: '조건부 자동 결제가 끝났습니다',
+    text: '목표가에 닿지 않았거나 결제할 수 없게 돼 결제하지 않고 끝났습니다. 이유는 관리 화면에서 볼 수 있습니다.',
+    to: 'watches',
+  },
   UNKNOWN: { icon: 'notification', title: '새 알림이 있습니다' },
 };
 
@@ -95,6 +101,7 @@ function pathOf(
   { checkoutId, searchId }: Pick<NotificationItem, 'checkoutId' | 'searchId'>,
 ): string | null {
   if (to === 'passkeys') return routes.passkeys;
+  if (to === 'watches') return routes.priceWatches;
   if (to === 'results') {
     return searchId === null
       ? null

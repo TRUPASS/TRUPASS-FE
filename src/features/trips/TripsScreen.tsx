@@ -3,6 +3,7 @@ import { AppFooter } from '@/app/layout/AppFooter';
 import { AppHeader } from '@/app/layout/AppHeader';
 import { routes } from '@/app/routes';
 import { PendingAutoPay } from '@/features/autoPay/PendingAutoPay';
+import { PendingPriceWatch } from '@/features/priceWatch/PendingPriceWatch';
 import { ApiError } from '@/shared/api/client';
 import { allTrips, TRIP_NONE, useTrip, useTrips, useTripSummary } from '@/shared/api/queries/trips';
 import type { MyTrips, TripDetail, TripSummary } from '@/shared/api/trips';
@@ -17,7 +18,7 @@ import { TripRows } from './TripRows';
 
 const NO_PAST = '아직 다녀온 여행이 없습니다. 다녀온 여행은 일정과 함께 여기에 남습니다.';
 
-/** 내 여행 화면들의 틀: 상단 바, 제목, 끝나지 않은 자동 결제, 본문, 푸터 */
+/** 내 여행 화면들의 틀: 상단 바, 제목, 끝나지 않은 자동 결제와 조건부 자동 결제, 본문, 푸터 */
 function TripsShell({ note, children }: { note?: ReactNode; children: ReactNode }) {
   return (
     <>
@@ -33,6 +34,7 @@ function TripsShell({ note, children }: { note?: ReactNode; children: ReactNode 
             <p className="t-md c2 mw720">예약한 여행의 일정과 문서를 한곳에서 확인합니다.</p>
           </div>
           <PendingAutoPay />
+          <PendingPriceWatch />
           {children}
         </div>
       </main>
