@@ -1,6 +1,7 @@
 import type { Schemas } from '@/shared/api/client';
 import { seoulDate } from '@/shared/lib/seoulDate';
 import { withdrawn, type MockAutoPayment } from './autoPaymentEngine';
+import type { MockPriceWatch } from './priceWatchEngine';
 import type { MockCheckout } from './fixtures/checkout';
 import type { MockNotification } from './fixtures/notifications';
 import type { MockPlaces } from './fixtures/places';
@@ -143,6 +144,29 @@ function saveAutoPayments(list: MockAutoPayment[]) {
 
 const allAutoPayments = () => (autoPayments ??= loadAutoPayments());
 
+const PRICE_WATCHES_KEY = 'tp.mock.priceWatches';
+let priceWatches: MockPriceWatch[] | null = null;
+
+function loadPriceWatches(): MockPriceWatch[] {
+  try {
+    const raw = sessionStorage.getItem(PRICE_WATCHES_KEY);
+    return raw ? (JSON.parse(raw) as MockPriceWatch[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+const allPriceWatches = () => (priceWatches ??= loadPriceWatches());
+
+function savePriceWatches(list: MockPriceWatch[]) {
+  priceWatches = list;
+  try {
+    sessionStorage.setItem(PRICE_WATCHES_KEY, JSON.stringify(list));
+  } catch {
+    // 저장소를 쓸 수 없으면 이 탭에서만 기억한다
+  }
+}
+
 /** 등록한 패스키. 공개키는 두지 않는다 (Mock 은 서명을 검증하지 않는다) */
 export interface MockPasskey {
   passkeyId: number;
@@ -207,6 +231,7 @@ export interface MockTermsSigning<T = unknown> {
 /** 서명하는 조건의 종류와 그 모양 */
 export interface MockSignedTerms {
   autoPayment: Schemas['AutoPaymentTerms'];
+  priceWatch: Schemas['PriceWatchTerms'];
 }
 
 /** 등록한 결제 권한. 사용자마다 ACTIVE 는 하나다 */
@@ -486,6 +511,7 @@ export const mockDb = {
     for (const p of mockDb.autoPaymentsOf(userId)) {
       mockDb.saveAutoPayment(withdrawn(p, Date.now()));
     }
+    savePriceWatches(allPriceWatches().filter((w) => w.userId !== userId));
   },
   /** 내 여행자: 본인이 맨 앞이고 나머지는 등록 순 (백엔드 findAllByUserIdOrderBySelfDescIdAsc) */
   travelersOf(userId: number): MockTraveler[] {
@@ -645,6 +671,23 @@ export const mockDb = {
     const list = allAutoPayments();
     list[list.findIndex((p) => p.autoPaymentId === payment.autoPaymentId)] = payment;
     saveAutoPayments(list);
+  },
+  /** 한 사람의 조건부 자동 결제를 최근에 건 순으로 */
+  priceWatchesOf(userId: number): MockPriceWatch[] {
+    return allPriceWatches()
+      .filter((w) => w.userId === userId)
+      .reverse();
+  },
+  addPriceWatch(watch: Omit<MockPriceWatch, 'priceWatchId' | 'cancelledAt'>): MockPriceWatch {
+    const list = allPriceWatches();
+    const added = { ...watch, priceWatchId: list.length + 1, cancelledAt: null };
+    savePriceWatches([...list, added]);
+    return added;
+  },
+  savePriceWatch(watch: MockPriceWatch) {
+    savePriceWatches(
+      allPriceWatches().map((w) => (w.priceWatchId === watch.priceWatchId ? watch : w)),
+    );
   },
   /** 한 사람의 알림을 최근 순으로 */
   notificationsOf(userId: number): MockNotification[] {
@@ -923,6 +966,7 @@ export function resetMockDb() {
   drafts.clear();
   notifications = null;
   autoPayments = null;
+  priceWatches = null;
   places.clear();
   travelers = [];
   travelerSeq = 0;
@@ -947,6 +991,7 @@ export function resetMockDb() {
     sessionStorage.removeItem(CHECKOUTS_KEY);
     sessionStorage.removeItem(NOTIFICATIONS_KEY);
     sessionStorage.removeItem(AUTO_PAYMENTS_KEY);
+    sessionStorage.removeItem(PRICE_WATCHES_KEY);
   } catch {
     // 저장소가 없는 환경
   }

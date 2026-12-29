@@ -66,9 +66,13 @@ import {
   AUTO_PAYMENT_SIGNING,
   autoPaymentErrors,
   autoPaymentTermsErrors,
+  CHECK_MINUTE,
   DEFAULT_WAIT_MINUTES,
+  PRICE_WATCH_SIGNING,
+  priceWatchTermsErrors,
   type AutoPaymentErrorCode,
 } from './fixtures/autoPayment';
+import { atNight, checkTimesOf, deadlineAllowed, priceWatchView } from './priceWatchEngine';
 import { newTermsSigning, signedTerms, termsSigningView } from './fixtures/signing';
 import { calendarNameOf, calendarOf } from './fixtures/calendar';
 import { selectionError, type MockSelection } from './fixtures/offers';
@@ -252,6 +256,73 @@ function autoPaymentRefused(request: Request, user: MockUser, travelerIds: numbe
     if (!found.passport) return checkoutFailure('CHECKOUT400_3');
   }
   return null;
+}
+
+/**
+ * 이 조건으로 조건부 자동 결제를 걸 수 없으면 그 까닭의 응답 (백엔드 PriceWatchRegisterService.requireAllowed 와 같은 순서).
+ * 서명 준비와 서명한 뒤에 모두 본다. 기다리는 자동 결제가 있어도 걸 수 있다
+ */
+function priceWatchRefused(
+  request: Request,
+  user: MockUser,
+  terms: Schemas['PriceWatchTerms'],
+  { baseAmount, adults, endsOn }: { baseAmount: number; adults: number; endsOn: string },
+) {
+  const now = Date.now();
+  const { userId } = user;
+  if (mockDb.priceWatchesOf(userId).some((w) => priceWatchView(w, now).active)) {
+    return autoPaymentFailure('AUTOPAY409_3');
+  }
+  const { available } = autoPaymentReady(request, user, now);
+  const mandate = mockDb.activeMandateOf(userId, now);
+  const cards = mockDb.paymentMethodsOf(userId);
+  const blocked = autoPaymentBlock(available, false, mandate, cards);
+  if (blocked) {
+    return json(failure(blocked.code, blocked.message), Number(/\d{3}/.exec(blocked.code)![0]));
+  }
+  if (!deadlineAllowed(terms.deadline, terms.departureDate, now)) {
+    return autoPaymentFailure('AUTOPAY422_2');
+  }
+  if (terms.deadline > mandate!.document.validUntil) return autoPaymentFailure('AUTOPAY422_3');
+  const over = mandateRefusal(mandate, terms.targetAmount, 0);
+  if (over) return mandateFailure(over);
+  if (baseAmount <= terms.targetAmount) return autoPaymentFailure('AUTOPAY422_1');
+  const travelers = [];
+  for (const id of terms.travelerIds) {
+    const found = ownTraveler(user, id);
+    if (found instanceof Response) return found;
+    travelers.push(found);
+  }
+  if (travelers.length !== adults) return checkoutFailure('CHECKOUT400_2');
+  if (travelers.some((t) => !t.passport)) return checkoutFailure('CHECKOUT400_3');
+  if (travelers.some((t) => passportExpiresBefore(t, endsOn))) {
+    return checkoutFailure('CHECKOUT400_4');
+  }
+  return null;
+}
+
+/** 조건을 가져올 검색의 합계 · 인원 · 여행 날짜. 끝나지 않은 검색이면 COMBINATION409_1 */
+function watchSource(request: Request, key: { searchId: number; versionNo: number }) {
+  const search = ownSearch(request, {
+    searchId: String(key.searchId),
+    versionNo: String(key.versionNo),
+  });
+  if (search instanceof Response) return search;
+  const now = Date.now();
+  const combination = combinationOf(search, now);
+  if (!combination) {
+    return json(failure('COMBINATION409_1', '검색이 끝난 뒤에 조합을 바꿀 수 있습니다.'), 409);
+  }
+  const trip = tripOf(search, combination, { cardCompany: '', cardLast4: '' }, now);
+  const returnDate = trip.flight.inbound?.arrivingAt.slice(0, 10) ?? null;
+  return {
+    baseAmount: combination.totalAmount,
+    adults: combination.flight.passengerCount,
+    destination: trip.destinationName ?? '도쿄',
+    departureDate: trip.flight.outbound.departingAt.slice(0, 10),
+    returnDate,
+    endsOn: returnDate ?? trip.stay.checkOut,
+  };
 }
 
 /** 패스키 · 재확인 에러 응답 (백엔드 PasskeyErrorCode 와 같은 상태 · 문구) */
@@ -1336,6 +1407,82 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       );
       mockDb.saveTermsSigning('autoPayment', user.userId, signing);
       return json(ok(termsSigningView(signing, mine)));
+    }),
+
+    // ── 조건부 자동 결제 (백엔드 PriceWatchRegisterService · PriceWatchService) ──
+    http.post(api('/price-watches/signing-options'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const raw: unknown = await request.json().catch(() => null);
+      const errors = priceWatchTermsErrors(raw);
+      if (Object.keys(errors).length > 0) return INVALID_INPUT(errors);
+      const asked = raw as Schemas['PriceWatchSigningBody'];
+      const { intervalHours = 12, checkHour = 9, nightPaymentAgreed = false } = asked;
+      if (atNight(checkTimesOf(intervalHours, checkHour, 0)) && !nightPaymentAgreed) {
+        return autoPaymentFailure('AUTOPAY422_4');
+      }
+      const source = watchSource(request, asked);
+      if (source instanceof Response) return source;
+      const terms: Schemas['PriceWatchTerms'] = {
+        searchId: asked.searchId,
+        versionNo: asked.versionNo,
+        destination: source.destination,
+        departureDate: source.departureDate,
+        returnDate: source.returnDate,
+        targetAmount: asked.targetAmount,
+        currency: 'KRW',
+        deadline: asked.deadline,
+        travelerIds: asked.travelerIds,
+        intervalHours,
+        checkTimes: checkTimesOf(intervalHours, checkHour, CHECK_MINUTE),
+        waitMinutes: asked.waitMinutes ?? DEFAULT_WAIT_MINUTES,
+        nightPaymentAgreed,
+      };
+      const refused = priceWatchRefused(request, user, terms, source);
+      if (refused) return refused;
+      const mine = mockDb.passkeysOf(user.userId);
+      if (mine.length === 0) return passkeyFailure('PASSKEY403_1');
+      const signing = await newTermsSigning(PRICE_WATCH_SIGNING, user.userId, terms, Date.now());
+      mockDb.saveTermsSigning('priceWatch', user.userId, signing);
+      return json(ok(termsSigningView(signing, mine)));
+    }),
+
+    http.post(api('/price-watches'), async ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const raw: unknown = await request.json().catch(() => null);
+      const errors = registerMandateBodyErrors(raw);
+      if (errors) return INVALID_INPUT(errors);
+      const terms = signedTerms(
+        raw as Schemas['RegisterPriceWatchBody'],
+        () => mockDb.takeTermsSigning('priceWatch', user.userId),
+        (id) => mockDb.findPasskeyByCredential(id)?.userId === user.userId,
+        Date.now(),
+      );
+      if (typeof terms === 'string') return autoPaymentFailure(terms);
+      const source = watchSource(request, terms);
+      if (source instanceof Response) return source;
+      const refused = priceWatchRefused(request, user, terms, source);
+      if (refused) return refused;
+      const now = Date.now();
+      const watch = mockDb.addPriceWatch({
+        userId: user.userId,
+        terms,
+        baseAmount: source.baseAmount,
+        createdAt: now,
+      });
+      return json(ok(priceWatchView(watch, now)));
+    }),
+
+    http.get(api('/price-watches'), ({ request }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const now = Date.now();
+      const priceWatches = mockDb
+        .priceWatchesOf(user.userId)
+        .slice(0, 20)
+        .map((w) => priceWatchView(w, now));
+      return json(ok({ serverTime: new Date(now).toISOString(), priceWatches }));
     }),
 
     http.get(api('/searches/:searchId/versions/:versionNo/auto-payment'), ({ request, params }) => {
