@@ -51,7 +51,7 @@ export function AutoPaySignModal({
         <Kv k="체험">{written(terms.experienceSentence)}</Kv>
         <Kv k="여행자">{travelerNames(terms.travelerIds, travelers)}</Kv>
         <Kv k="최대 금액">
-          <span className="num">{formatMoney(terms.maxAmount, terms.currency)}</span>
+          {formatMoney(terms.maxAmount, terms.currency)}
           <br />
           <span className="t-xs c3">결제 권한의 1회 한도. 넘으면 결제하지 않습니다.</span>
         </Kv>
