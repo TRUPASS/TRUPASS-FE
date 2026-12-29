@@ -2,6 +2,7 @@
 import { authFetchAs } from '@/shared/auth/authFetch';
 import { apiClient, type Schemas } from './client';
 import {
+  all,
   isCount,
   isFlag,
   isId,
@@ -13,6 +14,7 @@ import {
   readResult,
   record,
 } from './read';
+import { readSigning, type TermsSigning } from './signing';
 
 /** 상태. FE 가 모르는 상태는 UNKNOWN 으로 두고, 기다리는 것으로도 끝난 것으로도 보지 않는다 */
 export type AutoPaymentStatus = Schemas['AutoPaymentStatus'] | 'UNKNOWN';
@@ -141,6 +143,37 @@ function readAutoPayment(raw: unknown): AutoPayment {
     cancellable: need(v.cancellable, isFlag),
     maxAmount: orNull(v.maxAmount, isCount),
   };
+}
+
+/** 자동 결제를 켤 조건. 서버가 최대 금액(결제 권한의 1회 한도)을 넣어 확정한다 */
+export type AutoPaymentTerms = Schemas['AutoPaymentTerms'];
+
+const isString = (v: unknown): v is string => typeof v === 'string';
+
+/**
+ * 자동 결제를 켜는 데 서명할 준비. 검색은 시작하지 않고 하루 검색 횟수도 줄지 않는다.
+ * 다시 부르면 먼저 받은 서명 준비 결과는 쓸 수 없게 된다.
+ */
+export async function prepareAutoPaymentSigning(
+  owner: number,
+  body: Schemas['AutoPaymentSigningBody'],
+): Promise<TermsSigning<AutoPaymentTerms>> {
+  const res = await apiClient.POST('/auto-payments/signing-options', {
+    body,
+    fetch: authFetchAs(owner),
+  });
+  return readResult(res, (raw) =>
+    readSigning(raw, (v) => ({
+      // 적지 않은 문장은 빈 글자로 온다
+      flightSentence: need(v.flightSentence, isText),
+      staySentence: need(v.staySentence, isString),
+      experienceSentence: need(v.experienceSentence, isString),
+      travelerIds: all(v.travelerIds, (id) => need(id, isId)),
+      maxAmount: need(v.maxAmount, isCount),
+      currency: need(v.currency, isText),
+      waitMinutes: need(v.waitMinutes, isId),
+    })),
+  );
 }
 
 const readClock = (v: Record<string, unknown>, receivedAt: number): ServerClock => ({

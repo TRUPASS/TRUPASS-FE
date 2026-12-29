@@ -69,7 +69,7 @@ import {
   DEFAULT_WAIT_MINUTES,
   type AutoPaymentErrorCode,
 } from './fixtures/autoPayment';
-import { newTermsSigning, termsSigningView } from './fixtures/signing';
+import { newTermsSigning, signedTerms, termsSigningView } from './fixtures/signing';
 import { calendarNameOf, calendarOf } from './fixtures/calendar';
 import { selectionError, type MockSelection } from './fixtures/offers';
 import {
@@ -1514,10 +1514,23 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       if (Object.keys(errors).length > 0 || !body) {
         return json(failure('COMMON400_1', '입력값이 올바르지 않습니다.', errors), 400);
       }
+      let terms: Schemas['AutoPaymentTerms'] | undefined;
       if (asked) {
         // 켤 수 없으면 검색도 시작하지 않는다
-        const refused = autoPaymentRefused(request, user, asked.travelerIds);
+        const signed = signedTerms(
+          asked,
+          () => mockDb.takeTermsSigning('autoPayment', user.userId),
+          (id) => mockDb.findPasskeyByCredential(id)?.userId === user.userId,
+          Date.now(),
+        );
+        if (typeof signed === 'string') return autoPaymentFailure(signed);
+        const same = (['flightSentence', 'staySentence', 'experienceSentence'] as const).every(
+          (key) => signed[key] === body[key]!.trim(),
+        );
+        if (!same) return autoPaymentFailure('AUTOPAY400_1');
+        const refused = autoPaymentRefused(request, user, signed.travelerIds);
         if (refused) return refused;
+        terms = signed;
       }
       const search = mockDb.createSearch({
         userId: user.userId,
@@ -1532,15 +1545,16 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       });
       const soon = new URL(request.url).searchParams.get(MOCK_SCENARIO_PARAM) === AUTO_PAY_SOON;
       const autoPayment =
-        asked &&
+        terms &&
         mockDb.addAutoPayment(
           newAutoPayment({
             userId: user.userId,
             searchId: search.searchId,
             versionNo: search.versionNo,
-            travelerIds: asked.travelerIds,
+            travelerIds: terms.travelerIds,
+            maxAmount: terms.maxAmount,
             createdAt: search.startedAt,
-            waitMs: soon ? AUTO_PAY_SOON_MS : undefined,
+            waitMs: soon ? AUTO_PAY_SOON_MS : terms.waitMinutes * 60_000,
           }),
         );
       const { status, progressStep, startedAt } = progressOf(search, search.startedAt);

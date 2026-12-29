@@ -2821,12 +2821,17 @@ export interface components {
              */
             travelers?: number;
         };
-        /** @description 자동 결제. 검색이 끝나면 1순위 조합을 메일로 알리고 3분 뒤 등록한 카드로 결제한다 */
+        /** @description 자동 결제. 서명 준비(POST /auto-payments/signing-options)의 조건에 패스키로 서명한 결과다. 검색 문장은 서명한 문장과 같아야 한다. 같은 로그인 세션에서 만료 전에 한 번만 보낼 수 있다. 응답을 받지 못했으면 다시 보내지 않고 GET /auto-payments/me 의 pending 을 본다 */
         AutoPaymentRequest: {
-            /** @description 함께 갈 여행자 번호. 겹치지 않게 1~10명. 문장에서 해석한 성인 수와 다르면 결제하지 않는다 */
-            travelerIds: number[];
-            /** @description 항공사 · 숙소에 여행자 정보를 제공하는 데 동의. true 여야 한다 */
-            personalInfoAgreed: boolean;
+            /**
+             * @description 서명 준비가 준 값
+             * @example aps_AAAAAAAAAAAAAAAAAAAAAA
+             */
+            signingRequestId: string;
+            /** @description startAuthentication() 이 돌려준 AuthenticationResponseJSON 그대로 */
+            credential: {
+                [key: string]: unknown;
+            };
         };
         /**
          * @description NEEDS_INPUT 은 부족한 조건을 물어보고 답을 기다리는 상태다(askBack 을 보낸 검색에만 있다)

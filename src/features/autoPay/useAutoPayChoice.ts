@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { searchApiOn } from '@/features/search/searchRef';
-import type { AutoPayStart } from '@/features/search/useStartSearch';
 import { useMyAutoPayment } from '@/shared/api/queries/autoPayments';
 import { useMyMandate } from '@/shared/api/queries/mandates';
 import { useTravelers } from '@/shared/api/queries/travelers';
@@ -8,10 +7,16 @@ import type { Traveler } from '@/shared/api/travelers';
 import { useSignedInUser } from '@/shared/auth/member';
 import { useSession } from '@/shared/auth/session';
 import { useSeoulToday } from '@/shared/hooks/useSeoulToday';
+import type { Schemas } from '@/shared/api/client';
 import { blockGuide } from './blocked';
+import { DEFAULT_WAIT } from './WaitField';
 
 /** 한 번에 고를 수 있는 여행자 수 (계약: 1~10명) */
 export const TRAVELERS_MAX = 10;
+
+/** 켠 채로 시작하면 일어나는 일. 시작하는 칸 바로 아래에 적는다 */
+export const autoPayPromise = (waitMinutes: number) =>
+  `검색을 누르면 패스키로 서명한 뒤 검색을 시작합니다. 검색이 끝나면 1순위 조합을 메일로 알리고 ${waitMinutes}분 뒤 등록한 카드로 결제합니다.`;
 
 interface Choice {
   owner: number;
@@ -21,6 +26,16 @@ interface Choice {
   /** 고른 여행자. 아직 고르지 않았으면 null (본인) */
   chosen: number[] | null;
   agreed: boolean;
+  /** 안내 메일을 보낸 뒤 결제하기까지 기다리는 시간 (분) */
+  waitMinutes: number;
+}
+
+/** 켠 사람과, 서명할 조건 가운데 스위치 칸에서 정한 것. 문장은 시작할 때 더한다 */
+export interface AutoPayRequest {
+  owner: number;
+  terms: Required<
+    Pick<Schemas['AutoPaymentSigningBody'], 'travelerIds' | 'waitMinutes' | 'personalInfoAgreed'>
+  >;
 }
 
 /**
@@ -53,7 +68,16 @@ export function useAutoPayChoice() {
   const on = shown && (own?.on ?? false);
   const update = (change: Partial<Choice>) => {
     if (owner === undefined) return;
-    setChoice({ owner, signedInAt, on: false, chosen: null, agreed: false, ...own, ...change });
+    setChoice({
+      owner,
+      signedInAt,
+      on: false,
+      chosen: null,
+      agreed: false,
+      waitMinutes: DEFAULT_WAIT,
+      ...own,
+      ...change,
+    });
   };
 
   const travelers = useTravelers({ enabled: on });
@@ -65,6 +89,7 @@ export function useAutoPayChoice() {
     .filter((t): t is Traveler => t !== undefined);
   const ids = picked.map((t) => t.travelerId);
   const agreed = own?.agreed ?? false;
+  const waitMinutes = own?.waitMinutes ?? DEFAULT_WAIT;
 
   /** 켠 채로는 시작할 수 없는 까닭. 없으면 null */
   const blocker = blocked
@@ -85,9 +110,9 @@ export function useAutoPayChoice() {
                 : '결제할 카드와 한도를 확인하지 못했습니다.'
               : null;
 
-  const request: AutoPayStart | null =
+  const request: AutoPayRequest | null =
     on && !blocker && owner !== undefined
-      ? { owner, autoPayment: { travelerIds: ids, personalInfoAgreed: agreed } }
+      ? { owner, terms: { travelerIds: ids, waitMinutes, personalInfoAgreed: agreed } }
       : null;
 
   return {
@@ -98,7 +123,7 @@ export function useAutoPayChoice() {
     problem: on && held ? blocker : null,
     /** 시작할 수 없는데 시작하려 했다 */
     hold: () => setHeld(true),
-    /** POST /searches 에 실을 값. 켜지 않았거나 시작할 수 없으면 null */
+    /** 서명할 조건. 켜지 않았거나 시작할 수 없으면 null */
     request,
     closed,
     /** 앞서 알린 것을 지운다 */
@@ -120,6 +145,8 @@ export function useAutoPayChoice() {
     choose: (chosen: number[]) => update({ chosen }),
     agreed,
     agree: (next: boolean) => update({ agreed: next }),
+    waitMinutes,
+    wait: (minutes: number) => update({ waitMinutes: minutes }),
     mandate,
   };
 }

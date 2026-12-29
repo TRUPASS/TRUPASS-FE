@@ -11,13 +11,10 @@ import { Note, Spinner, Status } from '@/shared/ui/Status';
 import type { BlockGuide } from './blocked';
 import { TestPaymentNote } from './TestPaymentNote';
 import { TRAVELERS_MAX, type AutoPayChoice } from './useAutoPayChoice';
+import { WaitField } from './WaitField';
 
 /** 스위치 칸. 켠 채로 시작할 수 없으면 여기로 초점을 옮긴다 */
 export const AUTO_PAY_ID = 'auto-pay';
-
-/** 켠 채로 시작하면 일어나는 일. 시작하는 칸 바로 아래에 적는다 */
-export const AUTO_PAY_PROMISE =
-  '검색이 끝나면 1순위 조합을 메일로 알리고 3분 뒤 등록한 카드로 결제합니다.';
 
 const PICK_GUIDE = '문장에 적은 인원만큼 골라 주세요. 다르면 자동 결제하지 않습니다.';
 
@@ -120,6 +117,7 @@ function CardAndLimits({ mandate }: Pick<AutoPayChoice, 'mandate'>) {
           <span className="t-sm c2">
             {`1회 ${formatKrw(mine.perPaymentLimit)} · 월 ${formatKrw(mine.monthlyLimit)} (이번 달 ${formatKrw(mine.monthlyUsedAmount)} 사용)`}
           </span>
+          <span className="t-sm c2">확정 금액이 1회 한도를 넘으면 결제하지 않습니다.</span>
         </div>
       ) : mandate.isFetching ? (
         <p className="t-sm c2" role="status">
@@ -164,8 +162,9 @@ export function AutoPaySwitch({ auto, busy }: { auto: AutoPayChoice; busy: boole
         </Checkbox>
         <div>
           <p id={noteId} className="t-sm c2">
-            켜고 검색하면 결제 버튼을 누르지 않아도 1순위 조합을 결제합니다. 결제 전 3분 동안
-            화면이나 메일에서 멈출 수 있고, 이번 검색에만 적용됩니다.
+            켜고 검색하면 결제 버튼을 누르지 않아도 1순위 조합을 결제합니다. 검색을 시작할 때
+            패스키로 한 번 서명하고, 결제 전에는 화면이나 메일에서 멈출 수 있습니다. 이번 검색에만
+            적용됩니다.
           </p>
           <div className="home-ap-b g8" role="status">
             {on && <TestPaymentNote />}
@@ -175,6 +174,12 @@ export function AutoPaySwitch({ auto, busy }: { auto: AutoPayChoice; busy: boole
         {on && (
           <>
             <Travelers auto={auto} busy={busy} />
+            <WaitField
+              id="auto-pay-wait"
+              value={auto.waitMinutes}
+              disabled={busy}
+              onChange={auto.wait}
+            />
             <Checkbox
               className="top"
               checked={auto.agreed}

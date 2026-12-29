@@ -3,8 +3,11 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { AppFooter } from '@/app/layout/AppFooter';
 import { AppHeader } from '@/app/layout/AppHeader';
 import { routes } from '@/app/routes';
-import { AUTO_PAY_ID, AUTO_PAY_PROMISE, AutoPaySwitch } from '@/features/autoPay/AutoPaySwitch';
-import { useAutoPayChoice } from '@/features/autoPay/useAutoPayChoice';
+import { AUTO_PAY_ID, AutoPaySwitch } from '@/features/autoPay/AutoPaySwitch';
+import { AutoPaySignModal } from '@/features/autoPay/AutoPaySignModal';
+import type { BlockGuide } from '@/features/autoPay/blocked';
+import { autoPayPromise, useAutoPayChoice } from '@/features/autoPay/useAutoPayChoice';
+import { useAutoPaySigning } from '@/features/autoPay/useAutoPaySigning';
 import { readNotice } from '@/features/search/notice';
 import { dateText, stampText } from '@/features/search/progressText';
 import { searchApiOn, searchPaths, START_PARAM } from '@/features/search/searchRef';
@@ -112,16 +115,19 @@ export function SearchPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { nick } = useMember();
+  const userId = useSignedInUser()?.userId;
   const asks = useRef<(AskHandle | null)[]>([]);
   // 예시 문구와 칩은 이번에 고른 벌을 쓴다 (랜딩과 같은 벌)
   const asked = examplePrompts();
   const last = asked.length - 1;
-  const { start, busy, error } = useStartSearch();
+  const { start, busy: sending, error, clear } = useStartSearch();
   const autoPay = useAutoPayChoice();
+  const signing = useAutoPaySigning(autoPay.on ? userId : undefined, start);
+  const busy = sending || signing.preparing;
   // 검색 중 화면에서 실패 · 취소로 돌아왔을 때의 안내. 다시 검색하면 지운다
   const [notice, setNotice] = useState(() => readNotice(location.state));
   // 최근 검색은 로그인한 회원에게만 있다
-  const signedIn = useSignedInUser() !== null;
+  const signedIn = userId !== undefined;
   const recentOn = searchApiOn && signedIn;
   const recent = useRecentSearches({ enabled: recentOn });
   const recents = recent.data ?? [];
@@ -142,7 +148,12 @@ export function SearchPage() {
       return;
     }
     autoPay.clear();
-    start(sentences, autoPay.request);
+    signing.clear();
+    clear();
+    // 자동 결제를 켰으면 서명한 뒤에 시작한다. 문장에 문제가 있으면 start 가 까닭만 보이고 보내지 않는다
+    if (autoPay.request && !sentenceProblem(sentences)) {
+      void signing.prepare(sentences, autoPay.request);
+    } else start(sentences);
   };
 
   const auto = searchApiOn && new URLSearchParams(location.search).get(START_PARAM) === '1';
@@ -155,9 +166,19 @@ export function SearchPage() {
     start(sentencesIn(asks.current));
   }, [auto, navigate, start]);
 
-  const fail = (text: string) => ({ tone: 'fail' as const, text });
-  const messages = [
-    autoPay.problem ? fail(autoPay.problem) : error ? fail(error) : notice,
+  const fail = (text: string, link?: BlockGuide['link']) => ({
+    tone: 'fail' as const,
+    text,
+    link,
+  });
+  const messages: { tone: string; text: string; link?: BlockGuide['link'] }[] = [
+    autoPay.problem
+      ? fail(autoPay.problem)
+      : signing.problem
+        ? fail(signing.problem.text, signing.problem.link)
+        : error
+          ? fail(error)
+          : notice,
     autoPay.closed
       ? fail(
           '지금은 자동 결제를 켤 수 없어 스위치를 껐습니다. 자동 결제 없이 검색하려면 다시 검색해 주세요.',
@@ -202,11 +223,15 @@ export function SearchPage() {
               ))}
             </div>
             <p className="vh" role="status">
-              {busy ? '검색을 시작하고 있습니다.' : ''}
+              {signing.preparing
+                ? '서명할 내용을 확인하고 있습니다.'
+                : busy
+                  ? '검색을 시작하고 있습니다.'
+                  : ''}
             </p>
             {autoPay.on && (
               <p className="home-p w6" role="status">
-                {AUTO_PAY_PROMISE}
+                {autoPayPromise(autoPay.waitMinutes)}
               </p>
             )}
             {messages.map((message) => (
@@ -220,6 +245,14 @@ export function SearchPage() {
                   icon={message.tone === 'fail' ? 'warning--alt' : 'information'}
                 >
                   {message.text}
+                  {message.link && (
+                    <>
+                      {' '}
+                      <Link className="lnk w5" to={message.link.to} state={message.link.state}>
+                        {message.link.label}
+                      </Link>
+                    </>
+                  )}
                 </Note>
               </div>
             ))}
@@ -289,6 +322,14 @@ export function SearchPage() {
         </section>
       </main>
       <AppFooter wide />
+      {signing.review && (
+        <AutoPaySignModal
+          review={signing.review}
+          travelers={autoPay.travelers.data?.travelers ?? []}
+          onSign={() => void signing.sign()}
+          onClose={signing.close}
+        />
+      )}
     </>
   );
 }

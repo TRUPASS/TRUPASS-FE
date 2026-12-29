@@ -4431,20 +4431,21 @@ components:
           example: 1
     AutoPaymentRequest:
       type: object
-      description: 자동 결제. 검색이 끝나면 1순위 조합을 메일로 알리고 3분 뒤 등록한 카드로 결제한다
-      required: [travelerIds, personalInfoAgreed]
+      description: >-
+        자동 결제. 서명 준비(POST /auto-payments/signing-options)의 조건에 패스키로 서명한 결과다. 검색 문장은 서명한 문장과 같아야 한다.
+        같은 로그인 세션에서 만료 전에 한 번만 보낼 수 있다. 응답을 받지 못했으면 다시 보내지 않고 GET /auto-payments/me 의 pending 을 본다
+      required: [signingRequestId, credential]
       properties:
-        travelerIds:
-          type: array
-          description: 함께 갈 여행자 번호. 겹치지 않게 1~10명. 문장에서 해석한 성인 수와 다르면 결제하지 않는다
-          minItems: 1
-          maxItems: 10
-          items:
-            type: integer
-            format: int64
-        personalInfoAgreed:
-          type: boolean
-          description: 항공사 · 숙소에 여행자 정보를 제공하는 데 동의. true 여야 한다
+        signingRequestId:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 서명 준비가 준 값
+          example: aps_AAAAAAAAAAAAAAAAAAAAAA
+        credential:
+          type: object
+          description: startAuthentication() 이 돌려준 AuthenticationResponseJSON 그대로
+          additionalProperties: true
     SearchStatus:
       type: string
       description: NEEDS_INPUT 은 부족한 조건을 물어보고 답을 기다리는 상태다(askBack 을 보낸 검색에만 있다)
