@@ -1154,6 +1154,9 @@
 .tiles.t3 .opt {
   width: calc((100% - 16px) / 3);
 }
+.tiles.t2 .opt {
+  width: calc((100% - 8px) / 2);
+}
 .term {
   flex-direction: row;
   align-items: center;
