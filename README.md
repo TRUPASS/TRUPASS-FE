@@ -181,6 +181,7 @@ http://localhost:5173 을 열면 랜딩부터 결제 완료 · 내 여행까지 
 | `/pay/mandate`             | 결제 권한 등록 (첫 결제 때 한 번)                                                  |
 | `/pay/checkout`            | 결제 확인                                                                          |
 | `/pay/auto`                | 자동 결제의 남은 시간과 결과                                                       |
+| `/pay/price-watch`         | 조건부 자동 결제 걸기 — 목표가와 기한을 정하고 서명한다                            |
 | `/auto-payment/stop`       | 메일에서 자동 결제 멈추기 — 로그인 없이 연다. 주소는 메일에 들어 있어 바꿀 수 없다 |
 | `/pay/processing`          | 결제 진행                                                                          |
 | `/pay/complete`            | 결제 완료                                                                          |
@@ -362,7 +363,7 @@ TRUPASS 용 OAuth 2.0 클라이언트(웹 애플리케이션)는 발급되어 �
   - `POST /auth/logout` 은 진행 중인 재발급(다른 탭 포함, Web Locks)이 끝난 뒤에 보냅니다(`afterRefresh`, 각각 10초까지만 기다리고 `keepalive` 로 보냄). 로그아웃이 먼저 서버에 닿고 같은 토큰의 재발급이 뒤따르면 백엔드가 탈취로 보고 다른 기기의 세션까지 폐기하기 때문입니다. 이미 재발급에 쓴 토큰을 보내도 백엔드가 세션째 폐기합니다.
   - 로그인이 필요한 화면(설정 · 여행자 · 결제수단 · 패스키 · 회원 정보 입력 등)에서 로그아웃하면 랜딩으로 옮긴 화면을 먼저 그린 뒤(`flushSync`) 로그인 상태를 지웁니다. 미뤄 그리는 사이 상태가 먼저 지워지면 그 화면이 로그인 화면으로 보냈습니다.
   - 받아 둔 값(QueryClient)과 적어 둔 검색 문장도 함께 비웁니다(`src/app/clearOnSignOut.ts`).
-- 로그인하지 않고 열면 막는 화면은 지금 회원 정보 입력, 설정(`/account`), 탑승객 · 투숙객(`/account/travelers`), 결제수단 관리(`/account/payment-methods`), 패스키 관리(`/account/passkeys`), 결제 권한 등록(`/pay/mandate`), 결제 확인 · 자동 결제 · 진행 · 완료(`/pay/checkout` · `/pay/auto` · `/pay/processing` · `/pay/complete`), 내 여행(`/trips` · `/trips/:tripId`)입니다(`RequireSession`). 검색은 화면을 막지 않고, 로그인 전에 검색을 시작하면 적은 문장을 남겨 둔 채 로그인으로 보냅니다(아래 [검색 (API)](#검색-api)). 결제 화면과 내 여행은 세션이 만료됐을 때도, 로그인하지 않은 채 주소를 바로 열었을 때도 그 주소(`returnTo`)를 달고 로그인으로 보내, 로그인한 뒤 진행 중인 결제를 이어서 보게 합니다(`needsLogin`).
+- 로그인하지 않고 열면 막는 화면은 지금 회원 정보 입력, 설정(`/account`), 탑승객 · 투숙객(`/account/travelers`), 결제수단 관리(`/account/payment-methods`), 패스키 관리(`/account/passkeys`), 결제 권한 등록(`/pay/mandate`), 결제 확인 · 자동 결제 · 조건부 자동 결제 걸기 · 진행 · 완료(`/pay/checkout` · `/pay/auto` · `/pay/price-watch` · `/pay/processing` · `/pay/complete`), 내 여행(`/trips` · `/trips/:tripId`)입니다(`RequireSession`). 검색은 화면을 막지 않고, 로그인 전에 검색을 시작하면 적은 문장을 남겨 둔 채 로그인으로 보냅니다(아래 [검색 (API)](#검색-api)). 결제 화면과 내 여행은 세션이 만료됐을 때도, 로그인하지 않은 채 주소를 바로 열었을 때도 그 주소(`returnTo`)를 달고 로그인으로 보내, 로그인한 뒤 진행 중인 결제를 이어서 보게 합니다(`needsLogin`).
 
 ### 적어 둔 문장을 지우는 때
 
@@ -553,7 +554,7 @@ DELETE /travelers/{id}                 여행자 삭제
 ![승인 방식 고르기, 검색할 때 켜기, 3분 기다리기, 메일에서 멈추기, 결제와 확정 메일](docs/images/auto-payment.webp)
 
 - **보여 주는 때**: `GET /auto-payments/me` 의 `available` 이 true 일 때만 보여 줍니다(`useAutoPaymentOpen`). 묻는 중이거나 실패했으면 숨기고, 오류를 알리지 않습니다.
-- **테스트 결제 안내**: 지금은 서버가 토스 테스트 키만 받으므로 새 검색의 스위치를 켰을 때, 남은 시간 화면, 결제 권한 등록에서 자동 결제 방식을 골랐을 때 테스트 결제라고 알립니다. 서버가 알려 주는 값이 아니라 `TestPaymentNote.tsx` 에 고정해 둔 문장입니다. 실제 결제로 바꿀 때 이 파일과 쓰는 세 곳, 이 문장을 확인하는 테스트(`SearchAutoPay` · `AutoPayPage` · `MandatePage`)와 흐름 검사의 `TEST_PAYMENT`, 라이브 키(`live_…`)를 막는 빌드 검사(`config/env-guard.ts` 의 `TOSS_LIVE_KEY` 와 그 테스트)를 함께 지웁니다.
+- **테스트 결제 안내**: 지금은 서버가 토스 테스트 키만 받으므로 새 검색의 스위치를 켰을 때, 남은 시간 화면, 결제 권한 등록에서 자동 결제 방식을 골랐을 때, 조건부 자동 결제를 걸 때 테스트 결제라고 알립니다. 서버가 알려 주는 값이 아니라 `TestPaymentNote.tsx` 에 고정해 둔 문장입니다. 실제 결제로 바꿀 때 이 파일과 쓰는 네 곳, 이 문장을 확인하는 테스트(`SearchAutoPay` · `AutoPayPage` · `MandatePage`)와 흐름 검사의 `TEST_PAYMENT`, 라이브 키(`live_…`)를 막는 빌드 검사(`config/env-guard.ts` 의 `TOSS_LIVE_KEY` 와 그 테스트)를 함께 지웁니다.
 - **승인 방식**: 결제 권한 등록에 "조합을 메일로 알리고 3~7분 뒤 자동 결제"(`AUTO_AFTER_NOTICE`)가 더해집니다. 항공권과 숙소를 모두 허용해야 하므로 하나라도 꺼져 있으면 서명하기 전에 막습니다. `AUTO_WITHIN_LIMIT` 는 직접 결제할 때 본인 확인을 건너뛰는 방식이고 자동 결제에 동의한 것이 아닙니다.
 - **새 검색의 스위치** (`src/features/autoPay`): 늘 꺼진 채로 시작하고 검색할 때마다 직접 켭니다. 켠 것 · 고른 여행자 · 결제 전 대기 · 동의는 화면의 상태로만 두고(`useAutoPayChoice`) 주소나 저장소에 남기지 않습니다. 로그인하고 돌아오거나 랜딩에서 시작한 검색(`?start=1`)에는 켜지지 않습니다. 켠 채로 로그인이 풀렸으면 로그인만 하고 돌아오게 하고 검색을 이어 시작하지 않습니다. 다른 탭에서 로그아웃했다가 같은 사람이 다시 로그인해도 꺼집니다(`Session.signedInAt`).
 - **켤 수 없을 때**: `blocked` 의 까닭과 갈 곳을 보여 줍니다(`blocked.ts`). 켠 뒤에 막히거나, 여행자 · 여권 정보 · 동의가 모자라면 끄지 않고 시작을 막습니다. 켠 사이 서버가 닫혔으면 끄고, 껐다는 것을 알린 뒤 다시 누르게 합니다. `POST /searches` 가 거절되면 검색도 시작되지 않은 것이므로 `autoPayment` 를 빼고 다시 보내지 않습니다.
@@ -569,6 +570,16 @@ DELETE /travelers/{id}                 여행자 삭제
 - **배포를 되돌릴 때**: 이미 나간 메일의 링크는 `/auto-payment/stop` 으로 옵니다. 이 화면이 없던 배포나 `cancel-by-token` 이 없던 백엔드로 되돌리면 로그인하지 못하는 사람은 멈출 수 없습니다. 되돌려야 하면 백엔드에서 자동 결제를 먼저 끕니다. 끄면 기다리던 것도 결제하지 않고 끝냅니다(`SKIPPED` · `FEATURE_OFF`, 백엔드의 `AutoPaymentWatcher` · `AutoPaymentPayer`). 이미 시작한 결제는 그대로 끝까지 갑니다.
 - **모르는 승인 방식**: 이미 등록한 권한에 FE 가 모르는 방식이 오면 `UNKNOWN` 으로 두고 나머지는 그대로 보여 줍니다. 서명할 증명서에 오면 서명하지 않고 멈춥니다.
 - **Mock**: 자동 결제가 열려 있습니다. 주소에 `?mockScenario=autoPayClosed` 를 붙이면 열지 않은 서버처럼 답합니다. 흐름 검사의 가짜 백엔드는 실제 서버처럼 닫힌 채로 시작하고 `openAutoPayment()` 로 엽니다. 검색을 시작할 때 `?mockScenario=autoPaySoon` 이 붙어 있으면 고른 시간 대신 20초를 기다리고, 가짜 백엔드는 `skip(ms)` 로 서버의 시각을 앞당깁니다. 상태를 정하는 규칙은 둘이 한 파일(`src/mocks/autoPaymentEngine.ts`)을 함께 씁니다.
+
+### 조건부 자동 결제
+
+끝난 검색의 조건에 목표가와 기한을 정해 두면 서버가 하루 한두 번 다시 검색하고, 항공 + 숙소 합계가 목표가 이하가 되면 자동 결제로 넘깁니다. 계약은 백엔드의 `docs/auto-payment-api.md` 9장이고, 한 사람에 하나만 걸 수 있습니다(`src/shared/api/priceWatch.ts`, `src/features/priceWatch`).
+
+- **결과 화면의 칸** (`ResultPriceWatch`): 걸기 전에는 [목표가 정하기]를, 건 뒤에는 목표가와 최근 · 다음 확인을 보여 줍니다. 자동 결제를 열지 않은 회원이거나 걸었는지 확인하지 못했으면 보이지 않고, 이 검색을 이미 자동 결제하는 중이거나 결제했으면 새로 권하지 않습니다.
+- **걸기** (`/pay/price-watch?searchId=…&versionNo=…`, `PriceWatchSetup`): 목표가는 지금 합계보다 낮게, 기한은 내일부터 30일 안이면서 출발 전날까지 정합니다. 검색하는 시각이 밤(23시~8시)에 걸리면 밤 결제 동의를 받습니다(`terms.ts`). 여행자는 검색한 인원만큼 고릅니다.
+- **서명** (`usePriceWatchSigning`): `POST /price-watches/signing-options` 로 서버가 확정한 조건을 받아 보여 주고 패스키로 서명한 뒤 `POST /price-watches` 를 보냅니다. 검색하는 분은 서버가 정하므로 서명할 내용에서 처음 보입니다. 서명은 한 번만 쓸 수 있어 응답을 받지 못해도 다시 보내지 않고 목록에서 걸렸는지 봅니다. 목록도 읽지 못하면 다시 걸게 하지 않고 [걸렸는지 확인]만 둡니다.
+- **결제되는 조합**: 지금 고른 조합이 아니라 다시 검색한 결과의 1순위 조합입니다. 화면에도 그렇게 적습니다.
+- **Mock** (`src/mocks/priceWatchEngine.ts`): 회차마다의 합계는 지어낸 값이고 목표가에는 닿지 않습니다. 목 검색의 출발일은 2026년 12월 18일로 고정돼 있어, 그 전날부터는 걸 수 없다고 나옵니다.
 
 ### 알림 (`/notifications`)
 
