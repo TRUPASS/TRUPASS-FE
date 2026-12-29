@@ -777,6 +777,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/price-watches/signing-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 조건부 자동 결제 서명 준비 — 서버가 확정한 조건과 패스키 서명 옵션
+         * @description 끝난 검색의 조건에 목표가 · 기한 · 간격 · 시간대 · 대기 시간을 더해 서명 원문을 만든다. 검색하는 분은 서버가 정한다(terms.checkTimes). 화면에는 result.terms 를 그대로 보여 주고, result.publicKey 를 고치지 않고 startAuthentication({ optionsJSON }) 에 넘긴다. 서명 요청은 지금 로그인 세션에 묶여 5분(expiresAt) 동안 남고, 한 번만 쓸 수 있다.
+         */
+        post: operations["preparePriceWatchSigning"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/price-watches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 조건부 자동 결제 목록
+         * @description 최근에 건 것부터 20개. active 가 true 인 것은 많아야 하나다
+         */
+        get: operations["listPriceWatches"];
+        put?: never;
+        /**
+         * 조건부 자동 결제 걸기
+         * @description 서명 준비와 같은 로그인 세션에서 만료 전에 한 번만 보낼 수 있다
+         */
+        post: operations["registerPriceWatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auto-payments/cancel-by-token": {
         parameters: {
             query?: never;
@@ -2382,6 +2426,188 @@ export interface components {
             code?: string;
             message?: string;
             result?: components["schemas"]["AutoPaymentSigning"];
+        };
+        PriceWatchSigningBody: {
+            /**
+             * Format: int64
+             * @description 조건을 가져올 끝난 검색
+             */
+            searchId: number;
+            /** Format: int32 */
+            versionNo: number;
+            /**
+             * Format: int64
+             * @description 항공 + 숙소 합계가 이 금액(원) 이하일 때 결제한다
+             */
+            targetAmount: number;
+            /**
+             * Format: date
+             * @description 이날(한국 날짜)까지 찾는다. 내일부터 30일 안, 출발일 전날까지
+             */
+            deadline: string;
+            /** @description 검색한 인원과 같아야 한다 */
+            travelerIds: number[];
+            /**
+             * Format: int32
+             * @description 다시 검색하는 간격. 없으면 12
+             * @enum {integer}
+             */
+            intervalHours?: 12 | 24;
+            /**
+             * Format: int32
+             * @description 검색할 시간대(한국 시간). 간격이 12시간이면 12시간 뒤에도 검색하므로 9와 21은 같다. 없으면 9
+             */
+            checkHour?: number;
+            /**
+             * Format: int32
+             * @description 안내 메일을 보낸 뒤 결제하기까지 기다리는 시간(분). 없으면 3
+             */
+            waitMinutes?: number;
+            /** @description 밤(23시~8시)에도 결제하는 데 동의. 검색하는 시각이 밤에 걸리면 true 여야 한다. 없으면 false */
+            nightPaymentAgreed?: boolean;
+            /** @description 항공사 · 숙소에 여행자 정보를 제공하는 데 동의. true 여야 한다 */
+            personalInfoAgreed: boolean;
+        };
+        /** @description 서버가 확정한 조건. 화면에 그대로 보여 준다 */
+        PriceWatchTerms: {
+            /** Format: int64 */
+            searchId: number;
+            /** Format: int32 */
+            versionNo: number;
+            /** @example 도쿄 */
+            destination: string;
+            /** Format: date */
+            departureDate: string;
+            /**
+             * Format: date
+             * @description 편도면 null 일 수 있다
+             */
+            returnDate?: string | null;
+            /** Format: int64 */
+            targetAmount: number;
+            /** @example KRW */
+            currency: string;
+            /** Format: date */
+            deadline: string;
+            travelerIds: number[];
+            /** Format: int32 */
+            intervalHours: number;
+            /**
+             * @description 하루 중 다시 검색하는 시각(한국 시간). 분은 서버가 정한다
+             * @example [
+             *       "09:17",
+             *       "21:17"
+             *     ]
+             */
+            checkTimes: string[];
+            /** Format: int32 */
+            waitMinutes: number;
+            nightPaymentAgreed: boolean;
+        };
+        PriceWatchSigning: {
+            /** @example pws_AAAAAAAAAAAAAAAAAAAAAA */
+            signingRequestId: string;
+            terms: components["schemas"]["PriceWatchTerms"];
+            signedPayload: string;
+            /** @description PublicKeyCredentialRequestOptionsJSON. FE 는 고치지 않고 브라우저에 넘긴다 */
+            publicKey: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        RegisterPriceWatchBody: {
+            signingRequestId: string;
+            /** @description startAuthentication() 이 돌려준 AuthenticationResponseJSON 그대로 */
+            credential: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * @description WATCHING(다음 회차를 기다림) · SEARCHING(다시 검색하는 중) · BUYING(목표가에 닿아 자동 결제로 넘김. roundSearchId 의 1버전 자동 결제를 본다) · COMPLETED(예약 확정) · EXPIRED(기한까지 닿지 않음) · CANCELLED(사용자가 멈춤) · FAILED(결제할 수 없게 됐거나 실패)
+         * @enum {string}
+         */
+        PriceWatchStatus: "WATCHING" | "SEARCHING" | "BUYING" | "COMPLETED" | "EXPIRED" | "CANCELLED" | "FAILED";
+        /** @description 조건부 자동 결제 한 건 */
+        PriceWatch: {
+            /** Format: int64 */
+            priceWatchId: number;
+            status: components["schemas"]["PriceWatchStatus"];
+            /** @description CANCELLED · FAILED 의 까닭. 자동 결제와 같다 */
+            reason?: components["schemas"]["AutoPaymentReason"] | null;
+            /**
+             * Format: int64
+             * @description 조건을 가져온 검색
+             */
+            sourceSearchId: number;
+            /** Format: int32 */
+            sourceVersionNo: number;
+            destination: string;
+            /** Format: date */
+            departureDate: string;
+            /** Format: date */
+            returnDate?: string | null;
+            /** Format: int64 */
+            targetAmount: number;
+            currency: string;
+            /** Format: date */
+            deadline: string;
+            /** Format: int32 */
+            intervalHours: number;
+            checkTimes: string[];
+            /** Format: int32 */
+            waitMinutes: number;
+            nightPaymentAgreed: boolean;
+            /**
+             * Format: int32
+             * @description 지금까지 다시 검색한 횟수
+             */
+            roundCount: number;
+            /**
+             * Format: int64
+             * @description 최근 회차의 합계. 조건을 지킨 조합이 없었거나 아직 확인하지 않았으면 null
+             */
+            lastAmount?: number | null;
+            /** Format: int64 */
+            lowestAmount?: number | null;
+            /** Format: date-time */
+            lastCheckedAt?: string | null;
+            /** Format: date-time */
+            nextCheckAt?: string | null;
+            /**
+             * Format: int64
+             * @description 최근 회차의 검색
+             */
+            roundSearchId?: number | null;
+            /** @description 아직 끝나지 않았다 */
+            active: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            finishedAt?: string | null;
+        };
+        PriceWatchList: {
+            /** Format: date-time */
+            serverTime: string;
+            priceWatches: components["schemas"]["PriceWatch"][];
+        };
+        ApiResponsePriceWatchSigning: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["PriceWatchSigning"];
+        };
+        ApiResponsePriceWatchList: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["PriceWatchList"];
+        };
+        ApiResponsePriceWatch: {
+            isSuccess?: boolean;
+            code?: string;
+            message?: string;
+            result?: components["schemas"]["PriceWatch"];
         };
         /** @description 지금 켤 수 없는 까닭. 켜면 서명 준비가 돌려줄 오류와 같다 */
         AutoPaymentBlock: {
@@ -5418,6 +5644,101 @@ export interface operations {
                 };
             };
             /** @description AUTOPAY404_1(없거나 남의 것) · AUTOPAY409_2(이미 결제가 시작됐다) · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    preparePriceWatchSigning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PriceWatchSigningBody"];
+            };
+        };
+        responses: {
+            /** @description 서명할 조건과 서명 옵션 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePriceWatchSigning"];
+                };
+            };
+            /** @description COMMON400_1 · AUTOPAY409_3(이미 건 것이 있다) · AUTOPAY422_1(지금 가격이 이미 목표가 이하) · AUTOPAY422_2(기한) · AUTOPAY422_3(결제 권한이 기한 전에 끝남) · AUTOPAY422_4(밤에 검색하는데 동의하지 않음) · AUTOPAY503_1 · AUTOPAY503_2 · MANDATE404_2 · MANDATE409_2 · MANDATE422_1 · MANDATE422_2 · MANDATE422_3 · PASSKEY403_1 · PAYMENT404_2 · TRAVELER404_1 · CHECKOUT400 계열(인원 · 여권) · CHECKOUT503_1 · COMBINATION409_1 · SEARCH409_4 · 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listPriceWatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePriceWatchList"];
+                };
+            };
+            /** @description 401 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    registerPriceWatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterPriceWatchBody"];
+            };
+        };
+        responses: {
+            /** @description 건 조건부 자동 결제 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePriceWatch"];
+                };
+            };
+            /** @description AUTOPAY400_1(서명을 확인하지 못함) · AUTOPAY410_1(서명 요청 만료 · 이미 씀) · MANDATE500_1(서명 기록을 보관하지 못함) · 그 밖에는 서명 준비와 같다 */
             default: {
                 headers: {
                     [name: string]: unknown;

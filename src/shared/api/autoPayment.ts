@@ -117,10 +117,15 @@ const knownCharge = isOneOf<Schemas['AutoPaymentCharge']>(
   'UNDER_REVIEW',
 );
 
+/** 끝난 까닭. 모르는 값이면 'UNKNOWN' */
+export function readReason(v: unknown): AutoPaymentReason | null {
+  const reason = orNull(v, isText);
+  return reason === null || knownReason(reason) ? reason : 'UNKNOWN';
+}
+
 function readAutoPayment(raw: unknown): AutoPayment {
   const v = record(raw);
   const status = need(v.status, isText);
-  const reason = orNull(v.reason, isText);
   const charge = need(v.charge, isText);
   const card = v.card == null ? null : record(v.card);
   return {
@@ -128,7 +133,7 @@ function readAutoPayment(raw: unknown): AutoPayment {
     searchId: need(v.searchId, isId),
     versionNo: need(v.versionNo, isId),
     status: knownStatus(status) ? status : 'UNKNOWN',
-    reason: reason === null || knownReason(reason) ? reason : 'UNKNOWN',
+    reason: readReason(v.reason),
     charge: knownCharge(charge) ? charge : 'UNKNOWN',
     checkoutId: orNull(v.checkoutId, isId),
     orderName: orNull(v.orderName, isText),
