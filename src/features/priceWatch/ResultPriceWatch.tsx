@@ -1,3 +1,4 @@
+import { routes } from '@/app/routes';
 import { searchPaths } from '@/features/search/searchRef';
 import { useAutoPaymentOpen } from '@/shared/api/queries/autoPayments';
 import { activeWatch, usePriceWatches } from '@/shared/api/queries/priceWatches';
@@ -6,7 +7,7 @@ import { useSignedInUser } from '@/shared/auth/member';
 import { formatMoney } from '@/shared/lib/format';
 import { Button } from '@/shared/ui/Button';
 import { Kv, Status } from '@/shared/ui/Status';
-import { nextText, shortStamp, tripDates, WATCH_NAME, WATCH_STATUS } from './view';
+import { buyingPath, nextText, shortStamp, tripDates, WATCH_NAME, WATCH_STATUS } from './view';
 
 /**
  * 검색 결과의 [조건부 자동 결제] 칸. 걸기 전에는 조건을 정하러 가는 버튼을, 건 뒤에는 지금 상태를 보여 준다.
@@ -77,13 +78,12 @@ export function ResultPriceWatch({ searchKey, offer }: { searchKey: SearchKey; o
         </Kv>
         {watch.status !== 'BUYING' && <Kv k="다음 확인">{nextText(watch)}</Kv>}
       </div>
-      {watch.status === 'BUYING' && watch.roundSearchId !== null && (
-        <div className="pnl-f stack">
-          <Button to={searchPaths.autoPay({ searchId: watch.roundSearchId, versionNo: 1 })}>
-            남은 시간 보기
-          </Button>
-        </div>
-      )}
+      <div className="pnl-f stack">
+        {watch.status === 'BUYING' && watch.roundSearchId !== null && (
+          <Button to={buyingPath(watch.roundSearchId)}>남은 시간 보기</Button>
+        )}
+        <Button to={routes.priceWatches}>자세히 보기</Button>
+      </div>
     </section>
   );
 }

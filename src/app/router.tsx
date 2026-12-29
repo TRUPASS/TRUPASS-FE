@@ -16,6 +16,7 @@ import { PayingPage } from '@/pages/PayingPage';
 import { PaymentMethodsPage } from '@/pages/PaymentMethodsPage';
 import { PaymentsPage } from '@/pages/PaymentsPage';
 import { PlacesPage } from '@/pages/PlacesPage';
+import { PriceWatchesPage } from '@/pages/PriceWatchesPage';
 import { PriceWatchPage } from '@/pages/PriceWatchPage';
 import { ResultsPage } from '@/pages/ResultsPage';
 import { SearchingPage } from '@/pages/SearchingPage';
@@ -120,6 +121,14 @@ export const router = createBrowserRouter([
         element: (
           <RequireSession>
             <PaymentsPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: routes.priceWatches,
+        element: (
+          <RequireSession>
+            <PriceWatchesPage />
           </RequireSession>
         ),
       },

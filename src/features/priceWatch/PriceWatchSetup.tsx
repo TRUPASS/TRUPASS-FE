@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
+import { routes } from '@/app/routes';
 import { BlockNote } from '@/features/autoPay/BlockNote';
 import { blockGuide, type BlockGuide } from '@/features/autoPay/blocked';
 import { TestPaymentNote } from '@/features/autoPay/TestPaymentNote';
@@ -57,7 +58,7 @@ export function PriceWatchSetup({ owner, searchKey }: { owner: number; searchKey
   /** 한 번이라도 제출했다. 그때부터 칸별 에러를 보여 주고, 고치는 대로 지운다 */
   const [tried, setTried] = useState(false);
   const flow = usePriceWatchSigning(owner, {
-    onDone: () => void navigate(results, { replace: true }),
+    onDone: () => void navigate(routes.priceWatches, { replace: true }),
     look: async () => {
       const { data, error } = await watches.refetch();
       if (error || !data) throw error ?? new Error('목록을 읽지 못했습니다');
@@ -142,7 +143,7 @@ export function PriceWatchSetup({ owner, searchKey }: { owner: number; searchKey
     if (active) {
       return stop({
         text: '이미 걸어 둔 조건부 자동 결제가 있습니다. 한 번에 하나만 걸 수 있습니다.',
-        link: toResults,
+        link: { label: '걸어 둔 것 보기', to: routes.priceWatches },
       });
     }
     // 기다리는 자동 결제(AUTOPAY409_1)는 조건부 자동 결제를 막지 않는다

@@ -53,6 +53,9 @@ const SENTENCE: Record<AutoPaymentReason, string> = {
   UNKNOWN: '자동 결제하지 않았습니다.',
 };
 
+/** 결제하지 않은 까닭. 조건부 자동 결제가 끝난 까닭도 같은 문장으로 적는다 */
+export const reasonText = (reason: AutoPaymentReason) => SENTENCE[reason];
+
 export interface AutoPayStep {
   label: string;
   to: string;

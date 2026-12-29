@@ -1,7 +1,10 @@
 // 조건부 자동 결제를 화면의 말로 바꾼다. 금액은 받은 값을 그대로 적는다.
 import { dotted } from '@/features/mandate/labels';
+import { reasonText } from '@/features/autoPay/result';
 import { stampText } from '@/features/search/progressText';
+import { searchPaths } from '@/features/search/searchRef';
 import type { PriceWatch, PriceWatchStatus, PriceWatchTerms } from '@/shared/api/priceWatch';
+import { formatMoney } from '@/shared/lib/format';
 
 export const WATCH_NAME = '조건부 자동 결제';
 
@@ -36,3 +39,25 @@ export const shortStamp = (iso: string | null) => stampText(iso)?.slice(5);
 /** 다음 확인: 검색하는 중이거나 결제로 넘겼으면 시각이 없다 */
 export const nextText = ({ status, nextCheckAt }: PriceWatch) =>
   status === 'SEARCHING' ? '지금 확인하는 중' : (shortStamp(nextCheckAt) ?? '곧 확인');
+
+/** 목표가에 닿은 회차의 남은 시간 화면. 자동 결제는 그 회차 검색의 1버전에 걸린다 */
+export const buyingPath = (roundSearchId: number) =>
+  searchPaths.autoPay({ searchId: roundSearchId, versionNo: 1 });
+
+/** 끝난 것이 어떻게 끝났는지 한 문장 */
+export function endedText(watch: PriceWatch): string {
+  const { status, reason, currency, lowestAmount } = watch;
+  const day = (iso: string) => stampText(iso)?.slice(0, 10) ?? '';
+  switch (status) {
+    case 'COMPLETED':
+      return `${day(watch.createdAt)}에 걸었고 ${day(watch.finishedAt ?? watch.createdAt)}에 결제했습니다.`;
+    case 'EXPIRED':
+      return lowestAmount === null
+        ? '기한까지 목표가에 닿지 않았습니다.'
+        : `기한까지 목표가에 닿지 않았습니다. 최저 ${formatMoney(lowestAmount, currency)}`;
+    case 'CANCELLED':
+      return reason === null || reason === 'USER' ? '화면에서 멈췄습니다.' : reasonText(reason);
+    default:
+      return reason === null ? '결제하지 않고 끝났습니다.' : reasonText(reason);
+  }
+}

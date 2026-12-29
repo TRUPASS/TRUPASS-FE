@@ -24,6 +24,8 @@ export const routes = {
   // 결제 내역 · 알림 (로그인해야 볼 수 있다)
   payments: '/payments',
   notifications: '/notifications',
+  // 건 조건부 자동 결제의 가격 현황 · 멈추기 · 지난 내역
+  priceWatches: '/price-watches',
   // 계정: 설정(회원 정보 수정 · 알림 수신 · 탈퇴), 결제수단(카드) 관리, 패스키 등록 · 관리 (로그인해야 볼 수 있다)
   account: '/account',
   paymentMethods: '/account/payment-methods',
