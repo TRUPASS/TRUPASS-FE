@@ -14,6 +14,7 @@
 //   자동 결제    — GET /auto-payments/me · GET …/versions/{n}/auto-payment · POST /auto-payments/{id}/cancel. POST /searches 의 autoPayment 로 켠다
 //                       실제 서버처럼 처음에는 닫혀 있고, openAutoPayment() 로 연다. 메일을 보낸 뒤 고른 시간(3~7분)을 기다리며, skip(ms) 로 서버의 시각을 앞당긴다
 //                       상태를 정하는 규칙은 MSW 와 같은 파일(src/mocks/autoPaymentEngine.ts)이다
+//   조건부 자동 결제 — POST /price-watches/signing-options · GET · POST /price-watches · POST /price-watches/{id}/cancel. 규칙은 src/mocks/priceWatchEngine.ts 다
 //   패스키       — GET /passkeys (처음부터 하나 있다) · POST /passkeys/registration/options · verify · DELETE /passkeys/{id}. 패스키가 하나도 없는
 //                       사람이 새로 등록하면 남아 있던 카드를 지우고 결제 권한을 폐기한다 (PasskeyService · OldCardRemover)
 //   재확인       — POST /step-up/options · POST /step-up/verify. 받은 토큰은 그 동작 · 대상에 한 번만 쓴다 (StepUpService)
@@ -39,6 +40,14 @@ import {
   stopped,
   stopTokenOf,
 } from '../../src/mocks/autoPaymentEngine.ts';
+
+import {
+  atNight,
+  checkTimesOf,
+  deadlineAllowed,
+  expiredNotice,
+  priceWatchView,
+} from '../../src/mocks/priceWatchEngine.ts';
 
 // 가짜 ID 토큰 'fake:<이름>' 이 가리키는 Google 계정
 const ACCOUNTS = {
@@ -747,6 +756,8 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
   let mandateSeq = 0;
   let autoPaymentOpen = false;
   const autoPayments = []; // 켠 자동 결제. 번호는 켠 순서대로 붙는다
+  const watchSignings = new Map(); // userId → 조건부 자동 결제의 서명 요청 번호와 조건
+  const priceWatches = []; // 건 조건부 자동 결제. 번호는 건 순서대로 붙는다
   const stepUps = new Map(); // 재확인 토큰 → { userId, action, targetId }. 확인하면 지운다
   const asking = new Map(); // userId → 진행 중인 재확인 { action, targetId }
   const orders = new Map(); // checkoutId → 주문. 여행자는 담지 않는다
@@ -784,6 +795,10 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
       ...mine([...orders.values()]).flatMap((o) => outcomesOf(o, at)),
       ...mine(autoPayments)
         .map(notPaidNotice)
+        .filter(Boolean)
+        .map((n) => ({ ...n, createdAt: iso(n.createdAt) })),
+      ...mine(priceWatches)
+        .map((w) => expiredNotice(w, at))
         .filter(Boolean)
         .map((n) => ({ ...n, createdAt: iso(n.createdAt) })),
     ]
@@ -1221,6 +1236,7 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
         if (path.startsWith('/shared-trips/')) return sharedTripRoute();
         if (path === '/payments' || path.startsWith('/notifications')) return historyRoute();
         if (path.startsWith('/auto-payments/')) return autoPaymentRoute();
+        if (path.startsWith('/price-watches')) return priceWatchRoute();
         // 권한 증명서(등록한 권한에 서명한 원문을 더해 준다)와 폐기. 없거나 남의 권한이면 MANDATE404_1
         if (['GET', 'DELETE'].includes(req.method()) && /^\/mandates\/\d+$/.test(path)) {
           const userId = access.get(bearer);
@@ -1584,6 +1600,111 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
       if (['PAYING', 'COMPLETED', 'FAILED'].includes(found.status)) return fail(...STARTED);
       const next = putAutoPayment(stopped(found, 'USER', at));
       return ok({ serverTime: iso(at), autoPayment: autoPaymentView(next) });
+    }
+
+    // 조건부 자동 결제: 서명 준비 · 걸기 · 목록 · 멈추기
+    function priceWatchRoute() {
+      const userId = access.get(bearer);
+      if (!userId) return fail(401, 'COMMON401', '인증이 필요합니다.');
+      const at = now();
+      const mine = priceWatches.filter((w) => w.userId === userId);
+      const refusal = (terms, baseAmount) => {
+        if (mine.some((w) => priceWatchView(w, at).active)) {
+          return fail(409, 'AUTOPAY409_3', '이미 걸어 둔 조건부 자동 결제가 있습니다.');
+        }
+        const blocked = autoPaymentBlock(userId, at);
+        // 기다리는 자동 결제는 조건부 자동 결제를 막지 않는다
+        if (blocked && blocked.code !== 'AUTOPAY409_1') {
+          return fail(Number(/\d{3}/.exec(blocked.code)[0]), blocked.code, blocked.message);
+        }
+        if (!deadlineAllowed(terms.deadline, terms.departureDate, at)) {
+          return fail(422, 'AUTOPAY422_2', '기한을 정할 수 없는 날짜입니다.');
+        }
+        if (terms.targetAmount >= baseAmount) {
+          return fail(422, 'AUTOPAY422_1', '목표가는 지금 합계보다 낮아야 합니다.');
+        }
+        return null;
+      };
+      const source = (key) => {
+        const search = searches.get(key.searchId)?.find((s) => s.versionNo === key.versionNo);
+        return search?.userId === userId ? combinationOf(search).totalAmount : null;
+      };
+      if (req.method() === 'GET' && path === '/price-watches') {
+        return ok({
+          serverTime: iso(at),
+          priceWatches: [...mine].reverse().map((w) => priceWatchView(w, at)),
+        });
+      }
+      if (req.method() === 'POST' && path === '/price-watches/signing-options') {
+        const { intervalHours = 12, checkHour = 9, waitMinutes = 3 } = body;
+        const { nightPaymentAgreed = false, personalInfoAgreed, travelerIds = [] } = body;
+        const baseAmount = source(body);
+        if (!personalInfoAgreed || travelerIds.length !== TRIP.adultCount || baseAmount === null) {
+          return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+        }
+        const checkTimes = checkTimesOf(intervalHours, checkHour, 17);
+        if (atNight(checkTimes) && !nightPaymentAgreed) {
+          return fail(422, 'AUTOPAY422_4', '밤에 결제하는 데 동의해 주세요.');
+        }
+        const terms = {
+          searchId: body.searchId,
+          versionNo: body.versionNo,
+          destination: TRIP.destinationCity,
+          departureDate: DEPART,
+          returnDate: RETURN,
+          targetAmount: body.targetAmount,
+          currency: 'KRW',
+          deadline: body.deadline,
+          travelerIds,
+          intervalHours,
+          checkTimes,
+          waitMinutes,
+          nightPaymentAgreed,
+        };
+        const refused = refusal(terms, baseAmount);
+        if (refused) return refused;
+        signingSeq += 1;
+        const requestId = `pws_flow_${signingSeq}`;
+        watchSignings.set(userId, { requestId, terms, baseAmount });
+        return ok({
+          signingRequestId: requestId,
+          terms,
+          signedPayload: '{}',
+          publicKey: { challenge: 'Zmxvdw', rpId: '127.0.0.1', allowCredentials: [] },
+          expiresAt: iso(at + 300_000),
+        });
+      }
+      if (req.method() === 'POST' && path === '/price-watches') {
+        // 서명은 한 번만 쓸 수 있다
+        const signing = watchSignings.get(userId);
+        watchSignings.delete(userId);
+        if (!signing || signing.requestId !== body.signingRequestId) {
+          return fail(410, 'AUTOPAY410_1', '서명 요청이 만료됐습니다. 다시 시도해 주세요.');
+        }
+        if (body.credential?.id !== 'flow') {
+          return fail(400, 'AUTOPAY400_1', '서명을 확인하지 못했습니다. 다시 서명해 주세요.');
+        }
+        const { terms, baseAmount } = signing;
+        const refused = refusal(terms, baseAmount);
+        if (refused) return refused;
+        const watch = {
+          priceWatchId: priceWatches.length + 1,
+          userId,
+          terms,
+          baseAmount,
+          createdAt: at,
+          cancelledAt: null,
+        };
+        priceWatches.push(watch);
+        return ok(priceWatchView(watch, at));
+      }
+      const m = /^\/price-watches\/(\d+)\/cancel$/.exec(path);
+      const found = m && mine.find((w) => w.priceWatchId === Number(m[1]));
+      if (req.method() !== 'POST' || !found) {
+        return fail(404, 'AUTOPAY404_3', '조건부 자동 결제를 찾을 수 없습니다.');
+      }
+      if (priceWatchView(found, at).active) found.cancelledAt = at;
+      return ok(priceWatchView(found, at));
     }
 
     // 결제 내역 · 알림. 목록을 읽어도 읽음으로 바뀌지 않고, POST /notifications/read 가 그 번호까지 읽은 것으로 한다

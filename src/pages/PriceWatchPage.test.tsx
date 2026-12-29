@@ -46,7 +46,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('조건을 확인하고 서명하면 걸리고 검색 결과로 간다', async () => {
+it('조건을 확인하고 서명하면 걸리고 관리 화면으로 간다', async () => {
   readyToPay(AUTO);
   openPay(PATH);
   const sign = await toReview();
@@ -60,7 +60,7 @@ it('조건을 확인하고 서명하면 걸리고 검색 결과로 간다', asyn
   expect(screen.getByLabelText('목표가')).toBeDisabled();
 
   await userEvent.click(sign);
-  expect(await screen.findByText('검색 결과 화면')).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: '멈추기' })).toBeInTheDocument();
   expect(watches()).toHaveLength(1);
 });
 

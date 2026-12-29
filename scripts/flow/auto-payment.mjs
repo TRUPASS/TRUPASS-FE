@@ -561,5 +561,64 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, 
       (await text(RESULT)).includes('이미 확정된 여행'),
     told.join(' | '),
   );
+
+  // 조건부 자동 결제: 결과 화면 → 조건 정하기 → 서명 → 관리 → 내 여행 → 멈추기
+  const offer = 'a:has-text("목표가 정하기")';
+  await go(
+    page,
+    '**/pay/price-watch?searchId=7&versionNo=1',
+    () => page.click(offer),
+    '#pw-target',
+  );
+  const day = new Date(Date.now() + (5 * 24 + 9) * 3_600_000).toISOString().slice(0, 10);
+  await page.fill('#pw-target', '100000');
+  await page.fill('#pw-deadline', day);
+  await page.click('.pnl button:has-text("고르기")');
+  await page.click('.mdl li:has-text("KIM MINSU") .chk', { timeout: 4000 });
+  await page.click('.mdl button:has-text("완료")');
+  await phone('조건 정하기');
+  const registered = () => backend.calls.filter((c) => c.startsWith('POST /price-watches ')).length;
+  await page.locator('.chk:has(#pw-agreed), .chk:has-text("동의합니다")').first().click();
+  await page.click('button:has-text("조건 확인")');
+  const SIGN_WATCH = 'button:has-text("패스키로 서명하고 시작")';
+  await page.waitForSelector(`${SIGN_WATCH}:not([disabled])`, { timeout: 4000 }).catch(() => {});
+  const watchTerms = await text('.two-r');
+  ok(
+    '조건 정하기: 서명하기 전에 서버가 확정한 목표가 · 검색 시각 · 여행자를 보여 준다',
+    ['오사카', '100,000원 이하', '매일 09:17 · 21:17', 'KIM MINSU'].every((t) =>
+      watchTerms.includes(t),
+    ) && registered() === 0,
+    watchTerms,
+  );
+  await page.evaluate(signLikePasskey);
+  const STOP_WATCH = 'main button:has-text("멈추기")';
+  await go(page, '**/price-watches', () => page.click(SIGN_WATCH), STOP_WATCH);
+  const watching = await text('main');
+  ok(
+    '조건부 자동 결제: 서명하면 걸리고 관리 화면에서 목표가와 다음 확인을 보여 준다',
+    registered() === 1 &&
+      ['가격 확인 중', '100,000원', '아직 확인하지 않았습니다', '다음 확인'].every((t) =>
+        watching.includes(t),
+      ),
+    watching,
+  );
+  await phone('조건부 자동 결제 관리');
+  await page.goto(url('/trips'));
+  const watchLine = 'section[aria-label="조건부 자동 결제"]';
+  const lined = await text(watchLine);
+  await phone('내 여행의 조건부 자동 결제');
+  await go(page, '**/price-watches', () => page.click(`${watchLine} a`), STOP_WATCH);
+  await page.click(STOP_WATCH);
+  await page
+    .waitForSelector('main:has-text("화면에서 멈췄습니다.")', { timeout: 4000 })
+    .catch(() => {});
+  const ended = await text('main');
+  ok(
+    '조건부 자동 결제: 내 여행에서 이어지고, 멈추면 지난 내역으로 옮긴다',
+    lined.includes('오사카 합계가 100,000원 이하가 되면 결제합니다') &&
+      ended.includes('지금 걸어 둔 것이 없습니다.') &&
+      ended.includes('화면에서 멈췄습니다.'),
+    `${lined} → ${ended}`,
+  );
   await ctx.close();
 }

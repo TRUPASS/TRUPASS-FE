@@ -3,8 +3,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { mockDb } from '@/mocks/db';
 import { ok } from '@/mocks/fixtures/auth';
-import type { Schemas } from '@/shared/api/client';
 import { readyToPay } from '@/test/payApp';
+import { servePriceWatches } from '@/test/priceWatch';
 import { renderSearchApp } from '@/test/searchApp';
 import { server } from '@/test/server';
 
@@ -14,41 +14,6 @@ const RESULTS = '/results?searchId=1&versionNo=1';
 const AUTO = { document: { approvalMode: 'AUTO_AFTER_NOTICE' } } as const;
 const PANEL = { name: '조건부 자동 결제' };
 const panel = async () => within(await screen.findByRole('region', PANEL));
-
-const WATCH: Schemas['PriceWatch'] = {
-  priceWatchId: 3,
-  status: 'WATCHING',
-  reason: null,
-  sourceSearchId: 1,
-  sourceVersionNo: 1,
-  destination: '도쿄',
-  departureDate: '2026-12-18',
-  returnDate: '2026-12-21',
-  targetAmount: 820_000,
-  currency: 'KRW',
-  deadline: '2026-12-15',
-  intervalHours: 12,
-  checkTimes: ['09:17', '21:17'],
-  waitMinutes: 3,
-  nightPaymentAgreed: false,
-  roundCount: 2,
-  lastAmount: 874_000,
-  lowestAmount: 861_000,
-  lastCheckedAt: '2026-12-03T00:17:20Z',
-  nextCheckAt: '2026-12-03T12:17:00Z',
-  roundSearchId: 9,
-  active: true,
-  createdAt: '2026-12-01T03:00:00Z',
-  finishedAt: null,
-};
-const serve = (changes: Partial<Schemas['PriceWatch']>) =>
-  server.use(
-    http.get('*/price-watches', () =>
-      HttpResponse.json(
-        ok({ serverTime: '2026-12-03T03:00:00Z', priceWatches: [{ ...WATCH, ...changes }] }),
-      ),
-    ),
-  );
 
 it('걸기 전에는 조건을 정하러 가는 버튼을 둔다', async () => {
   readyToPay(AUTO);
@@ -62,7 +27,7 @@ it('걸기 전에는 조건을 정하러 가는 버튼을 둔다', async () => {
 
 it('건 뒤에는 목표가와 최근 · 다음 확인을 한국 시각으로 보여 준다', async () => {
   readyToPay(AUTO);
-  serve({});
+  servePriceWatches({});
   renderSearchApp(RESULTS);
   const p = await panel();
   expect(p.getByText('가격 확인 중')).toBeInTheDocument();
@@ -70,11 +35,12 @@ it('건 뒤에는 목표가와 최근 · 다음 확인을 한국 시각으로 �
   expect(p.getByText(/874,000원/)).toHaveTextContent('874,000원 12.03 09:17');
   expect(p.getByText('12.03 21:17')).toBeInTheDocument();
   expect(p.queryByRole('link', { name: '목표가 정하기' })).toBeNull();
+  expect(p.getByRole('link', { name: '자세히 보기' })).toHaveAttribute('href', '/price-watches');
 });
 
 it('목표가에 닿았으면 그 회차의 남은 시간 화면으로 잇는다', async () => {
   readyToPay(AUTO);
-  serve({ status: 'BUYING', nextCheckAt: null });
+  servePriceWatches({ status: 'BUYING', nextCheckAt: null });
   renderSearchApp(RESULTS);
   expect((await panel()).getByRole('link', { name: '남은 시간 보기' })).toHaveAttribute(
     'href',

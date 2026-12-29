@@ -7,6 +7,7 @@ import { AutoPayPage } from '@/pages/AutoPayPage';
 import { CheckoutPage } from '@/pages/CheckoutPage';
 import { CompletePage } from '@/pages/CompletePage';
 import { PayingPage } from '@/pages/PayingPage';
+import { PriceWatchesPage } from '@/pages/PriceWatchesPage';
 import { PriceWatchPage } from '@/pages/PriceWatchPage';
 import { TripPage } from '@/pages/TripPage';
 import { TripsPage } from '@/pages/TripsPage';
@@ -95,6 +96,7 @@ export function openPay(path: string, client = newQueryClient()) {
       { path: routes.checkout, element: gated(<CheckoutPage />) },
       { path: routes.autoPay, element: gated(<AutoPayPage />) },
       { path: routes.priceWatch, element: gated(<PriceWatchPage />) },
+      { path: routes.priceWatches, element: gated(<PriceWatchesPage />) },
       { path: routes.paying, element: gated(<PayingPage />) },
       { path: routes.complete, element: gated(<CompletePage />) },
       { path: routes.trips, element: gated(<TripsPage />) },

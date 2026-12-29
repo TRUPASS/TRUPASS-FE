@@ -374,6 +374,6 @@ describe('결제 확인: 끝나지 않은 자동 결제가 있을 때', () => {
     await userEvent.click(screen.getByRole('button', QUOTE));
     expect(await quotedApprove()).toBeEnabled();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByText(/자동 결제|서버 오류/)).toBeNull();
+    expect(within(screen.getByRole('main')).queryByText(/자동 결제|서버 오류/)).toBeNull();
   });
 });

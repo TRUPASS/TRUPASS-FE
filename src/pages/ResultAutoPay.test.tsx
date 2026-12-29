@@ -39,7 +39,7 @@ describe('결과 화면의 자동 결제 상태', () => {
     renderSearchApp(RESULTS);
     await ready();
     await waitFor(() => expect(state.asked).toBe(1));
-    expect(screen.queryByText(/자동 결제/)).toBeNull();
+    expect(within(screen.getByRole('main')).queryByText(/자동 결제/)).toBeNull();
   });
 
   it('조회가 실패하면 아무것도 보이지 않고 오류도 알리지 않는다. 결과는 그대로 보인다', async () => {
@@ -57,7 +57,7 @@ describe('결과 화면의 자동 결제 상태', () => {
     // 처음과 한 번 더 시도한 것까지 실패한 뒤 다시 물을 때까지, 실패로 그려진 동안에도 줄곧 보이지 않아야 한다
     while (asked < 3) {
       await after(100);
-      expect(screen.queryByText(/자동 결제|서버 오류/)).toBeNull();
+      expect(within(screen.getByRole('main')).queryByText(/자동 결제|서버 오류/)).toBeNull();
     }
     expect(screen.queryByRole('alert')).toBeNull();
   });
