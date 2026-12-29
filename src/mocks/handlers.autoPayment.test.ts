@@ -1,6 +1,7 @@
 import type { Schemas } from '@/shared/api/client';
 import { session } from '@/shared/auth/session';
 import { env } from '@/shared/lib/env';
+import { fakeAssertion } from '@/test/fakePasskey';
 import { signInMock } from '@/test/mockSession';
 import { readyToPay } from '@/test/payApp';
 import { WAIT_MS } from './autoPaymentEngine';
@@ -29,9 +30,22 @@ const START = {
   staySentence: '',
   experienceSentence: '',
 };
-/** 자동 결제를 켜고 검색을 시작한다 */
-const start = (autoPayment: unknown) =>
-  call<Schemas['SearchStarted']>('POST', '/searches', { ...START, autoPayment });
+type Signing = Schemas['AutoPaymentSigning'];
+const prepare = (terms: object) =>
+  call<Signing>('POST', '/auto-payments/signing-options', { ...START, ...terms });
+/** 서명 준비가 준 값에 패스키로 서명한 것 */
+const signed = ({ signingRequestId, publicKey }: Signing, passkey = 'cred-1') => ({
+  signingRequestId,
+  credential: fakeAssertion(publicKey as { challenge: string }, passkey),
+});
+const search = (autoPayment: unknown, sentences = START) =>
+  call<Schemas['SearchStarted']>('POST', '/searches', { ...sentences, autoPayment });
+/** 자동 결제를 켜고 검색을 시작한다. 서명 준비가 거절하면 그 답을 준다 */
+async function start(terms: object) {
+  const prepared = await prepare(terms);
+  if (prepared.status === 200) return search(signed(prepared.result));
+  return prepared as unknown as Awaited<ReturnType<typeof search>>;
+}
 const both = { travelerIds: [1, 2], personalInfoAgreed: true };
 const AUTO = { document: { approvalMode: 'AUTO_AFTER_NOTICE' } } as const;
 const stateOf = async () =>
@@ -57,7 +71,59 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('POST /auto-payments/signing-options', () => {
+  it('서버가 확정한 조건을 준다. 최대 금액은 결제 권한의 1회 한도이고, 대기 시간은 없으면 3분이다', async () => {
+    readyToPay(AUTO);
+    const { result } = await prepare({ ...both, flightSentence: ` ${START.flightSentence} ` });
+    expect(result.signingRequestId).toMatch(/^aps_/);
+    expect(result.terms).toEqual({
+      ...START,
+      travelerIds: [1, 2],
+      maxAmount: 9_000_000,
+      currency: 'KRW',
+      waitMinutes: 3,
+    });
+    expect(Date.parse(result.expiresAt) - Date.now()).toBe(5 * 60_000);
+    expect(mockDb.findSearch(2, 1)).toBeUndefined();
+  });
+
+  it('대기 시간은 3~7분이고, 패스키가 없으면 PASSKEY403_1 이다', async () => {
+    readyToPay(AUTO);
+    for (const waitMinutes of [2, 8]) {
+      expect(await prepare({ ...both, waitMinutes })).toMatchObject({ code: 'COMMON400_1' });
+    }
+    expect((await prepare({ ...both, waitMinutes: 7 })).result.terms.waitMinutes).toBe(7);
+    mockDb.deletePasskey(1);
+    expect(await prepare(both)).toMatchObject({ status: 403, code: 'PASSKEY403_1' });
+  });
+});
+
 describe('POST /searches 의 autoPayment', () => {
+  it('서명은 한 번만, 5분 안에, 서명한 문장에만 쓸 수 있다', async () => {
+    readyToPay(AUTO);
+    const refused = async (autoPayment: unknown, code: string, sentences = START) => {
+      expect(await search(autoPayment, sentences)).toMatchObject({ code });
+      expect(mockDb.findSearch(2, 1)).toBeUndefined();
+    };
+    // 서명 없이 여행자만 보내던 예전 모양
+    await refused(both, 'COMMON400_1');
+
+    const other = { ...START, staySentence: '역 근처' };
+    const first = signed((await prepare(both)).result);
+    await refused(first, 'AUTOPAY400_1', other);
+    await refused(first, 'AUTOPAY410_1');
+    // 새로 준비하면 앞의 것은 쓸 수 없다
+    const old = signed((await prepare(both)).result);
+    await prepare(both);
+    await refused(old, 'AUTOPAY410_1');
+    await refused(signed((await prepare(both)).result, 'cred-x'), 'AUTOPAY400_1');
+
+    const late = signed((await prepare(both)).result);
+    pass(5 * 60_000);
+    await refused(late, 'AUTOPAY410_1');
+    expect(await search(signed((await prepare(both)).result))).toMatchObject({ status: 200 });
+  });
+
   it('켜지 않으면 자동 결제 번호가 null 이고 상태도 없다', async () => {
     readyToPay(AUTO);
     const { result } = await call<Schemas['SearchStarted']>('POST', '/searches', START);
@@ -132,6 +198,29 @@ describe('자동 결제의 상태', () => {
     });
     pass(60_000);
     expect(await stateOf()).toMatchObject({ status: 'COMPLETED', charge: 'PAID', reason: null });
+  });
+
+  it('고른 시간만큼 기다리고, 확정 금액이 서명한 최대 금액을 넘으면 결제하지 않는다', async () => {
+    const { sign } = readyToPay(AUTO);
+    await start({ ...both, waitMinutes: 5 });
+    endSearch();
+    pass(4000);
+    const waiting = await stateOf();
+    expect(waiting.maxAmount).toBe(9_000_000);
+    expect(Date.parse(waiting.scheduledAt!) - Date.parse(waiting.noticeSentAt!)).toBe(5 * 60_000);
+    await call('POST', '/auto-payments/1/cancel');
+
+    sign({ ...AUTO.document, perPaymentLimit: 1000 });
+    expect((await start(both)).status).toBe(200);
+    // 켠 뒤에 한도를 올려도 서명한 금액이 상한이다
+    sign(AUTO.document);
+    pass(60_000);
+    const { result } = await call<State>('GET', '/searches/3/versions/1/auto-payment');
+    expect(result.autoPayment).toMatchObject({
+      status: 'SKIPPED',
+      reason: 'OVER_PAYMENT_LIMIT',
+      maxAmount: 1000,
+    });
   });
 
   it('고른 여행자가 검색한 인원과 다르면 결제하지 않고 끝난다', async () => {
