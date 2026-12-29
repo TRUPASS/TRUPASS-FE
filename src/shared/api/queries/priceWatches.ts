@@ -1,7 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/browser';
 import { session } from '@/shared/auth/session';
-import { getPriceWatches, registerPriceWatch, type PriceWatch } from '../priceWatch';
+import {
+  cancelPriceWatch,
+  getPriceWatches,
+  registerPriceWatch,
+  type PriceWatch,
+} from '../priceWatch';
 import { queryKeys } from './keys';
 
 /** 다시 검색하는 중이거나 자동 결제로 넘겼으면 곧 바뀐다. 기다리는 동안에는 하루 한두 번만 바뀐다 */
@@ -44,6 +49,21 @@ export function useRegisterPriceWatch(owner: number) {
     onSettled: () => {
       if (session.get()?.user.userId !== owner) return;
       void client.invalidateQueries({ queryKey: queryKeys.priceWatches });
+    },
+  });
+}
+
+/** 멈춘다. 성공해도 실패해도 목록과 자동 결제를 다시 읽는다. 멈췄는지는 읽은 상태로 판단한다 */
+export function useCancelPriceWatch(owner: number) {
+  const client = useQueryClient();
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: (priceWatchId: number) => cancelPriceWatch(owner, priceWatchId),
+    onSettled: async () => {
+      if (session.get()?.user.userId !== owner) return;
+      void client.invalidateQueries({ queryKey: queryKeys.autoPayments });
+      // 다시 읽을 때까지 기다려, 멈춘 뒤에 [멈추기]가 다시 눌리지 않게 한다
+      await client.invalidateQueries({ queryKey: queryKeys.priceWatches });
     },
   });
 }
