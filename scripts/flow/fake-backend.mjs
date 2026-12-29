@@ -12,7 +12,7 @@
 //                       금액은 아래에 미리 적어 둔 값이다 (추가 선택은 두지 않는다)
 //   결제 권한 등록 — GET /payment-methods (카드가 한 장 있다) · POST /mandates/signing-options · POST /mandates · GET /mandates/me · GET · DELETE /mandates/{id}
 //   자동 결제    — GET /auto-payments/me · GET …/versions/{n}/auto-payment · POST /auto-payments/{id}/cancel. POST /searches 의 autoPayment 로 켠다
-//                       실제 서버처럼 처음에는 닫혀 있고, openAutoPayment() 로 연다. 메일을 보낸 뒤 3분을 기다리며, skip(ms) 로 서버의 시각을 앞당긴다
+//                       실제 서버처럼 처음에는 닫혀 있고, openAutoPayment() 로 연다. 메일을 보낸 뒤 고른 시간(3~7분)을 기다리며, skip(ms) 로 서버의 시각을 앞당긴다
 //                       상태를 정하는 규칙은 MSW 와 같은 파일(src/mocks/autoPaymentEngine.ts)이다
 //   패스키       — GET /passkeys (처음부터 하나 있다) · POST /passkeys/registration/options · verify · DELETE /passkeys/{id}. 패스키가 하나도 없는
 //                       사람이 새로 등록하면 남아 있던 카드를 지우고 결제 권한을 폐기한다 (PasskeyService · OldCardRemover)
@@ -742,6 +742,7 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
   const searches = new Map(); // searchId → 그 검색의 버전들 (v1, v2 …)
   const mandates = new Map(); // userId → 등록한 결제 권한 (마지막 것)
   const signings = new Map(); // userId → 서명을 기다리는 권한의 요청 번호와 조건
+  const autoSignings = new Map(); // userId → 자동 결제의 서명 요청 번호와 조건. 한 번 쓰면 지운다
   let signingSeq = 0;
   let mandateSeq = 0;
   let autoPaymentOpen = false;
@@ -1500,7 +1501,20 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
       return fail(404, 'COMMON404', '요청한 리소스를 찾을 수 없습니다.');
     }
 
-    // 자동 결제: 켤 수 있는지와 멈추기. 닫혀 있으면 켤 수 없는 까닭도 AUTOPAY503_1 이다
+    /** 이 여행자들로 자동 결제를 켤 수 없으면 그 까닭을 답한다 */
+    function autoPaymentRefusal(userId, travelerIds) {
+      const blocked = autoPaymentBlock(userId, now());
+      // 코드에 상태가 적혀 있다 (MANDATE404_2 → 404)
+      if (blocked) {
+        return fail(Number(/\d{3}/.exec(blocked.code)[0]), blocked.code, blocked.message);
+      }
+      if (travelerIds.some((id) => !TRAVELERS.find((t) => t.travelerId === id))) {
+        return fail(404, 'TRAVELER404_1', '여행자를 찾을 수 없습니다.');
+      }
+      return null;
+    }
+
+    // 자동 결제: 켤 수 있는지 · 서명 준비 · 멈추기. 닫혀 있으면 켤 수 없는 까닭도 AUTOPAY503_1 이다
     function autoPaymentRoute() {
       // 메일 링크로 멈추기. 로그인하지 않아도 된다
       if (req.method() === 'POST' && path === '/auto-payments/cancel-by-token') {
@@ -1524,6 +1538,42 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
           available: autoPaymentOpen,
           blocked: autoPaymentBlock(userId, at),
           pending: pending ? autoPaymentView(pending) : null,
+        });
+      }
+      // 켤 조건에 서명할 준비. 최대 금액은 결제 권한의 1회 한도다
+      if (req.method() === 'POST' && path === '/auto-payments/signing-options') {
+        const { flightSentence, staySentence, experienceSentence, travelerIds } = body;
+        const { waitMinutes = 3, personalInfoAgreed } = body;
+        const count = travelerIds?.length ?? 0;
+        const valid =
+          flightSentence?.trim() &&
+          count >= 1 &&
+          count <= 10 &&
+          new Set(travelerIds).size === count &&
+          waitMinutes >= 3 &&
+          waitMinutes <= 7 &&
+          personalInfoAgreed === true;
+        if (!valid) return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+        const refused = autoPaymentRefusal(userId, travelerIds);
+        if (refused) return refused;
+        signingSeq += 1;
+        const requestId = `aps_flow_${signingSeq}`;
+        const terms = {
+          flightSentence: flightSentence.trim(),
+          staySentence: staySentence.trim(),
+          experienceSentence: experienceSentence.trim(),
+          travelerIds,
+          maxAmount: mandateOf(userId, at).perPaymentLimit,
+          currency: 'KRW',
+          waitMinutes,
+        };
+        autoSignings.set(userId, { requestId, terms });
+        return ok({
+          signingRequestId: requestId,
+          terms,
+          signedPayload: '{}',
+          publicKey: { challenge: 'Zmxvdw', rpId: '127.0.0.1', allowCredentials: [] },
+          expiresAt: iso(at + 300_000),
         });
       }
       const m = /^\/auto-payments\/(\d+)\/cancel$/.exec(path);
@@ -1707,26 +1757,23 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
           );
         }
         const { autoPayment, ...sentences } = body;
+        let signed = null;
         if (autoPayment) {
-          // 켤 수 없으면 검색도 시작하지 않는다
-          const { travelerIds, personalInfoAgreed } = autoPayment;
-          const distinct = new Set(travelerIds).size;
-          if (
-            distinct < 1 ||
-            distinct > 10 ||
-            distinct !== travelerIds.length ||
-            personalInfoAgreed !== true
-          ) {
-            return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+          // 서명은 한 번만 쓸 수 있고, 서명한 문장으로만 시작한다
+          const signing = autoSignings.get(userId);
+          autoSignings.delete(userId);
+          if (!signing || signing.requestId !== autoPayment.signingRequestId) {
+            return fail(410, 'AUTOPAY410_1', '서명 요청이 만료됐습니다. 다시 시도해 주세요.');
           }
-          const blocked = autoPaymentBlock(userId, now());
-          // 코드에 상태가 적혀 있다 (MANDATE404_2 → 404)
-          if (blocked) {
-            return fail(Number(/\d{3}/.exec(blocked.code)[0]), blocked.code, blocked.message);
+          const same = ['flightSentence', 'staySentence', 'experienceSentence'].every(
+            (k) => signing.terms[k] === sentences[k].trim(),
+          );
+          if (autoPayment.credential?.id !== 'flow' || !same) {
+            return fail(400, 'AUTOPAY400_1', '서명을 확인하지 못했습니다. 다시 서명해 주세요.');
           }
-          if (travelerIds.some((id) => !TRAVELERS.find((t) => t.travelerId === id))) {
-            return fail(404, 'TRAVELER404_1', '여행자를 찾을 수 없습니다.');
-          }
+          const refused = autoPaymentRefusal(userId, signing.terms.travelerIds);
+          if (refused) return refused;
+          signed = signing.terms;
         }
         const search = {
           searchId: searches.size + 1,
@@ -1738,14 +1785,16 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
         };
         searches.set(search.searchId, [search]);
         const reserved =
-          autoPayment &&
+          signed &&
           putAutoPayment({
             autoPaymentId: autoPayments.length + 1,
             ...newAutoPayment({
               userId,
               searchId: search.searchId,
               versionNo: 1,
-              travelerIds: autoPayment.travelerIds,
+              travelerIds: signed.travelerIds,
+              maxAmount: signed.maxAmount,
+              waitMs: signed.waitMinutes * 60_000,
               createdAt: search.startedAt,
             }),
           });
@@ -2005,7 +2054,7 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
     openAutoPayment() {
       autoPaymentOpen = true;
     },
-    /** 서버의 시각을 앞당긴다 (자동 결제의 3분을 실제로 기다리지 않게). 되돌릴 수는 없다 */
+    /** 서버의 시각을 앞당긴다 (자동 결제의 대기 시간을 실제로 기다리지 않게). 되돌릴 수는 없다 */
     skip(ms) {
       ahead += ms;
     },

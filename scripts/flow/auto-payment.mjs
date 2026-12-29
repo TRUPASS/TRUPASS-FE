@@ -34,7 +34,7 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, 
   await go(page, '**/search', () => page.click('.auth-gsi .fake-gsi'), '.ask');
 
   // 결제 권한: 닫힌 서버에서는 고를 것이 두 가지다
-  const AUTO = /3분 뒤 자동 결제/;
+  const AUTO = /3~7분 뒤 자동 결제/;
   const modes = page.getByRole('group', { name: '결제 승인 방식' });
   await page.goto(url('/pay/mandate'));
   await page.waitForSelector('.su-form', { timeout: 4000 }).catch(() => {});
@@ -92,6 +92,12 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, 
   );
 
   // 새 검색의 스위치: 늘 꺼진 채로 시작하고, 켜면 여행자 · 동의 · 카드와 한도를 보여 준다
+  const SIGN = '.mdl button:has-text("서명하고 검색")';
+  /** 켠 채로 시작하면 뜨는 창에서 패스키로 서명한다 */
+  const sign = async () => {
+    await page.evaluate(signLikePasskey);
+    await page.click(SIGN, { timeout: 4000 });
+  };
   const started = () => backend.calls.filter((c) => c.startsWith('POST /searches ')).length;
   const toggle = page.getByRole('switch', { name: 'AI 자동 결제' });
   await page.goto(url('/search'));
@@ -135,7 +141,27 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, 
   await page.click('.mdl li:has-text("KIM MINSU") .chk', { timeout: 4000 });
   await page.click('.mdl button:has-text("완료")');
   await page.locator('.home-ap .chk:has-text("동의합니다")').click();
-  await go(page, '**/search/progress?**', () => last.press('Enter'), '.srch-ap');
+  await page.selectOption('#auto-pay-wait', '5분');
+  await last.press('Enter');
+  const terms = await text('.mdl:has-text("서명할 내용")');
+  ok(
+    '자동 결제 서명: 검색하기 전에 서버가 확정한 문장 · 여행자 · 최대 금액 · 대기 시간을 보여 준다',
+    ['1월 9일 부산에서 오사카, 성인 2명', 'KIM MINSU', '최대 금액', '5분'].every((t) =>
+      terms.includes(t),
+    ) && started() === 0,
+    terms,
+  );
+  await page.setViewportSize({ width: 360, height: 800 });
+  const wideTerms = await spills(page);
+  ok('자동 결제 서명: 360px 폭에서 넘치지 않는다', wideTerms.length === 0, wideTerms.join(' | '));
+  await page.setViewportSize(desktop.viewport);
+  await page.click('.mdl button:has-text("고치기")');
+  ok(
+    '자동 결제 서명: [고치기]를 누르면 검색하지 않고 켠 채로 돌아간다',
+    started() === 0 && (await toggle.isChecked()) && !(await page.isVisible('.mdl')),
+  );
+  await last.press('Enter');
+  await go(page, '**/search/progress?**', sign, '.srch-ap');
   const running = await text('.srch-ap');
   ok(
     '자동 결제 스위치: 켜고 시작하면 검색 중 화면에 "자동 결제 켜짐"이 보인다',
@@ -192,7 +218,8 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, 
     await page.click('.mdl li:has-text("KIM MINSU") .chk', { timeout: 4000 });
     await page.click('.mdl button:has-text("완료")');
     await page.locator('.home-ap .chk:has-text("동의합니다")').click();
-    await go(page, '**/search/progress?**', () => last.press('Enter'), '.srch-ap');
+    await last.press('Enter');
+    await go(page, '**/search/progress?**', sign, '.srch-ap');
     await go(page, '**/results?**', () => backend.skip(20_000), RESULT);
   };
   const paid = () => backend.calls.filter((c) => /^(POST|PUT) \/checkouts/.test(c));
@@ -254,6 +281,7 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, 
       '결제까지 남은 시간',
       '결제할 조합',
       '확정 금액',
+      '서명한 최대 금액',
       '목업카드 ···· 4821',
       '자동 결제 멈추기',
     ].every((t) => counting.includes(t)) && /[23]분 \d\d초/.test(await text('.ap-left')),
