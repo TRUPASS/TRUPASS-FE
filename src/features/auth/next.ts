@@ -40,6 +40,7 @@ const SIGNED_IN_SCREENS: string[] = [routes.searching, routes.results, routes.pl
 const PAY_SCREENS: string[] = [
   routes.checkout,
   routes.autoPay,
+  routes.priceWatch,
   routes.paying,
   routes.complete,
   routes.trips,

@@ -304,7 +304,8 @@
 .inp:has(input[aria-invalid='true']) {
   border-color: var(--bad);
 }
-.inp:has(input:disabled) {
+.inp:has(input:disabled),
+.inp:has(select:disabled) {
   background: var(--surface-sub);
 }
 
