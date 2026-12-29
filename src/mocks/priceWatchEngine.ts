@@ -72,6 +72,19 @@ const amountOf = ({ baseAmount, terms }: MockPriceWatch, n: number) =>
     Math.round((baseAmount * (100 + SWINGS[(n - 1) % SWINGS.length]!)) / 100_00) * 100,
   );
 
+/** 기한이 지나 끝났다는 알림. 사용자가 멈춘 것은 null */
+export function expiredNotice({ terms, cancelledAt }: MockPriceWatch, now: number) {
+  const end = deadlineEnd(terms.deadline);
+  if (cancelledAt !== null || now < end) return null;
+  return {
+    type: 'PRICE_WATCH_ENDED' as const,
+    subject: `${terms.destination} 조건부 자동 결제`,
+    checkoutId: null,
+    searchId: terms.searchId,
+    createdAt: end,
+  };
+}
+
 const iso = (at: number | null) => (at === null ? null : new Date(at).toISOString());
 
 /** API 가 주는 모양. now 까지 일어났어야 할 회차를 모두 적는다 */

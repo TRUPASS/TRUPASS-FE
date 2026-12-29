@@ -426,9 +426,13 @@ function noticesOf({ userId }: MockUser): MockNotification[] {
   const known = mockDb.notificationsOf(userId);
   const now = Date.now();
   settleAutoPayments(userId, now);
-  newNotices(mockDb.checkoutsOf(userId), mockDb.autoPaymentsOf(userId), known, now).forEach(
-    mockDb.addNotification,
-  );
+  newNotices(
+    mockDb.checkoutsOf(userId),
+    mockDb.autoPaymentsOf(userId),
+    mockDb.priceWatchesOf(userId),
+    known,
+    now,
+  ).forEach(mockDb.addNotification);
   return mockDb.notificationsOf(userId);
 }
 const unreadIn = (list: MockNotification[]) => list.filter((n) => !n.read).length;
@@ -1472,6 +1476,19 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         createdAt: now,
       });
       return json(ok(priceWatchView(watch, now)));
+    }),
+
+    http.post(api('/price-watches/:priceWatchId/cancel'), ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const now = Date.now();
+      const watch = mockDb
+        .priceWatchesOf(user.userId)
+        .find((w) => w.priceWatchId === Number(params.priceWatchId));
+      if (!watch) return autoPaymentFailure('AUTOPAY404_3');
+      const stopped = priceWatchView(watch, now).active ? { ...watch, cancelledAt: now } : watch;
+      mockDb.savePriceWatch(stopped);
+      return json(ok(priceWatchView(stopped, now)));
     }),
 
     http.get(api('/price-watches'), ({ request }) => {

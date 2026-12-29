@@ -16,6 +16,7 @@ export const AUTO_PAYMENT_ERRORS = {
   AUTOPAY400_1: { status: 400, message: '서명을 확인하지 못했습니다. 다시 서명해 주세요.' },
   AUTOPAY404_1: { status: 404, message: '자동 결제를 찾을 수 없습니다.' },
   AUTOPAY404_2: { status: 404, message: '쓸 수 없는 링크입니다.' },
+  AUTOPAY404_3: { status: 404, message: '조건부 자동 결제를 찾을 수 없습니다.' },
   AUTOPAY409_1: {
     status: 409,
     message: '이미 기다리는 자동 결제가 있습니다. 먼저 멈춘 뒤 다시 켜 주세요.',
