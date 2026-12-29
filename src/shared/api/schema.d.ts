@@ -1664,7 +1664,7 @@ export interface components {
          */
         MandateTermType: "SIX_MONTHS" | "ONE_YEAR" | "CUSTOM";
         /**
-         * @description 결제할 때의 승인 방식. PASSKEY_EVERY_PAYMENT(결제마다 패스키로 확인) · AUTO_WITHIN_LIMIT(한도 안이면 확인 없이 진행. 자동 결제에 동의한 것은 아니다) · AUTO_AFTER_NOTICE(조합을 메일로 알리고 3분 뒤 자동 결제. 직접 결제할 때는 패스키로 확인한다)
+         * @description 결제할 때의 승인 방식. PASSKEY_EVERY_PAYMENT(결제마다 패스키로 확인) · AUTO_WITHIN_LIMIT(한도 안이면 확인 없이 진행. 자동 결제에 동의한 것은 아니다) · AUTO_AFTER_NOTICE(조합을 메일로 알리고 고른 시간(3~7분) 뒤 자동 결제. 직접 결제할 때는 패스키로 확인한다)
          * @enum {string}
          */
         MandateApprovalMode: "PASSKEY_EVERY_PAYMENT" | "AUTO_WITHIN_LIMIT" | "AUTO_AFTER_NOTICE";

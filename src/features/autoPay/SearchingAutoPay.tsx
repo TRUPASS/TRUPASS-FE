@@ -26,7 +26,7 @@ export function SearchingAutoPay({ searchKey }: { searchKey: SearchKey }) {
 
   const waiting = auto.status === 'PREPARING' || auto.status === 'SCHEDULED';
   const text = waiting
-    ? '검색이 끝나면 1순위 조합을 메일로 알리고 3분 뒤 결제합니다.'
+    ? '검색이 끝나면 1순위 조합을 메일로 알리고, 고른 시간만큼 기다린 뒤 결제합니다.'
     : auto.status === 'CANCELLED'
       ? '자동 결제를 멈췄습니다. 검색은 계속됩니다.'
       : auto.status === 'SKIPPED'

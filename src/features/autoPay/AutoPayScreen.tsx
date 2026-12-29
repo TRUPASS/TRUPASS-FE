@@ -145,6 +145,12 @@ function Amount({ auto }: { auto: AutoPayment }) {
             )}
           </>
         )}
+        {auto.maxAmount !== null && (
+          <div className="row jb">
+            <span className="t-sm c2">서명한 최대 금액</span>
+            <span className="t-sm w5 num">{autoPayMoney(auto, auto.maxAmount)}</span>
+          </div>
+        )}
         {card && (
           <div className="row jb">
             <span className="t-sm c2">결제 카드</span>
@@ -257,7 +263,7 @@ export function AutoPayScreen({ searchKey }: { searchKey: SearchKey }) {
   );
 }
 
-/** 아직 끝나지 않았다: 준비 중 · 3분을 세는 중 · 이 화면이 모르는 상태 */
+/** 아직 끝나지 않았다: 준비 중 · 남은 시간을 세는 중 · 이 화면이 모르는 상태 */
 function Waiting({
   auto,
   clock,
@@ -278,7 +284,7 @@ function Waiting({
                 <span className="t-h3">{preparingText(auto)}</span>
               </div>
               <p className="t-sm c2">
-                아직 시간을 세지 않습니다. 조합 안내 메일을 보낸 뒤부터 3분을 셉니다.
+                아직 시간을 세지 않습니다. 조합 안내 메일을 보낸 뒤부터 고른 시간을 셉니다.
               </p>
             </div>
           ) : auto.status === 'SCHEDULED' && auto.scheduledAt !== null ? (

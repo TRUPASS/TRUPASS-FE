@@ -501,7 +501,7 @@ describe('결제 권한 등록', () => {
   });
 
   describe('자동 결제 승인 방식', () => {
-    const AUTO = { name: /3분 뒤 자동 결제/ };
+    const AUTO = { name: /3~7분 뒤 자동 결제/ };
 
     it('서버가 연 회원에게만 보이고, 기본 선택은 패스키다', async () => {
       ready('4821');
@@ -543,7 +543,9 @@ describe('결제 권한 등록', () => {
       await user.click(await screen.findByRole('radio', AUTO));
       const note = await screen.findByText(/검색할 때 자동 결제를 켠 경우에만/);
       expect(note).toHaveTextContent('버튼을 누르지 않아도 등록한 카드로 결제됩니다.');
-      expect(note).toHaveTextContent('3분 안에 화면이나 메일에서 멈출 수 있습니다');
+      expect(note).toHaveTextContent(
+        '3~7분(검색할 때 고릅니다) 안에 화면이나 메일에서 멈출 수 있습니다',
+      );
       expect(note).toHaveTextContent('직접 결제할 때는 패스키로 본인을 확인합니다');
       expect(
         screen.getByText(
@@ -554,7 +556,7 @@ describe('결제 권한 등록', () => {
       await user.click(await reviewButton());
       await signButton();
       expect(bodies).toEqual([expect.objectContaining({ approvalMode: 'AUTO_AFTER_NOTICE' })]);
-      expect(side().getByText(/3분 뒤 자동 결제/)).toBeInTheDocument();
+      expect(side().getByText(/3~7분 뒤 자동 결제/)).toBeInTheDocument();
     });
 
     it('서명하기 전에 자동 결제가 닫히면 받아 둔 증명서를 버리고, 되돌린 승인 방식을 알린다', async () => {
