@@ -131,6 +131,9 @@ export function autoPayResult(auto: AutoPayment): AutoPayResult {
     };
   }
   const first = firstStep(auto);
+  // 1회 한도와 서명한 최대 금액 중 무엇을 넘었는지 모른다. 이미 한도를 올렸으면 다시 등록해도 소용없으므로 직접 결제를 먼저 권한다.
+  // 결제 확인 화면이 지금의 한도를 보고, 넘으면 다시 등록하게 한다
+  const directFirst = reason === 'OVER_PAYMENT_LIMIT';
   // 자동 결제가 만든 초안은 이어받지 않는다. 동의와 여행자를 직접 확인하고 새 주문으로 시작한다
   const direct: AutoPayStep[] =
     reason === 'SEARCH_FAILED' || reason === 'SEARCH_CANCELED'
@@ -146,7 +149,10 @@ export function autoPayResult(auto: AutoPayment): AutoPayResult {
       charge === 'REFUNDED'
         ? '결제한 금액은 모두 환불했습니다. 카드사에 따라 며칠 걸릴 수 있습니다.'
         : '카드에서 돈이 빠지지 않았습니다.',
-    steps: [...(first ? [first] : []), ...direct],
+    steps:
+      directFirst && first
+        ? [direct[0]!, first, ...direct.slice(1)]
+        : [...(first ? [first] : []), ...direct],
   };
 }
 
