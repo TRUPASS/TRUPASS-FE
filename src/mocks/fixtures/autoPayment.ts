@@ -52,7 +52,8 @@ export function autoPaymentTermsErrors(value: unknown): Record<string, string> {
   else if (new Set(ids).size !== ids.length) {
     errors.travelersDistinct = '같은 여행자를 두 번 넣을 수 없습니다.';
   }
-  if (waitMinutes != null && !(Number(waitMinutes) >= 3 && Number(waitMinutes) <= 7)) {
+  const minutes = Number.isInteger(waitMinutes) ? Number(waitMinutes) : 0;
+  if (waitMinutes != null && !(minutes >= 3 && minutes <= 7)) {
     errors.waitMinutes = '3에서 7 사이여야 합니다';
   }
   if (personalInfoAgreed !== true) {

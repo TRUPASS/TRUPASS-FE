@@ -254,6 +254,14 @@ function autoPaymentRefused(request: Request, user: MockUser, travelerIds: numbe
   return null;
 }
 
+/** 서명한 패스키가 이 사람 것인가. 맞으면 백엔드처럼 쓴 시각을 남기고 초기화 요청을 취소한다 */
+function confirmOwnPasskey(userId: number, credentialId: string): boolean {
+  const passkey = mockDb.findPasskeyByCredential(credentialId);
+  if (passkey?.userId !== userId) return false;
+  mockDb.touchPasskey(passkey.passkeyId);
+  return true;
+}
+
 /** 패스키 · 재확인 에러 응답 (백엔드 PasskeyErrorCode 와 같은 상태 · 문구) */
 function passkeyFailure(code: PasskeyErrorCode): Response {
   const { status, message } = passkeyError(code);
@@ -1520,7 +1528,7 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         const signed = signedTerms(
           asked,
           () => mockDb.takeTermsSigning('autoPayment', user.userId),
-          (id) => mockDb.findPasskeyByCredential(id)?.userId === user.userId,
+          (id) => confirmOwnPasskey(user.userId, id),
           Date.now(),
         );
         if (typeof signed === 'string') return autoPaymentFailure(signed);
