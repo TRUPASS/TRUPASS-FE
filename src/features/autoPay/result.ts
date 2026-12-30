@@ -18,6 +18,7 @@ export const autoPayMoney = ({ currency }: AutoPayment, amount: number) =>
   formatMoney(amount, currency ?? 'KRW');
 
 // 결제하지 않은 까닭. 메일과 같은 문장이다 (백엔드 AutoPaymentResultMailer.sentence).
+// OVER_PAYMENT_LIMIT 는 서명한 뒤 한도를 올렸어도 오므로(둘 중 작은 쪽을 본다) 서명한 금액도 함께 적는다.
 // 사용자가 멈춘 경우에는 메일이 가지 않아 화면이 정한다
 const SENTENCE: Record<AutoPaymentReason, string> = {
   SEARCH_FAILED: '검색을 끝내지 못했습니다.',
@@ -28,7 +29,7 @@ const SENTENCE: Record<AutoPaymentReason, string> = {
   OVER_TARGET: '확정 금액이 정해 두신 목표가를 넘습니다.',
   NIGHT_NOT_AGREED: '밤에 결제하는 데 동의하지 않으셨습니다.',
   TERMS_NOT_SIGNED: '서명하신 조건과 결제할 내용이 맞는지 확인하지 못했습니다.',
-  OVER_PAYMENT_LIMIT: '확정 금액이 결제 권한의 1회 한도를 넘습니다.',
+  OVER_PAYMENT_LIMIT: '확정 금액이 결제 권한의 1회 한도나 서명하신 최대 금액을 넘습니다.',
   OVER_MONTHLY_LIMIT: '확정 금액이 결제 권한의 남은 월 한도를 넘습니다.',
   MANDATE_UNAVAILABLE: '결제 권한이 폐기되거나 만료됐거나, 자동 결제를 허락하지 않습니다.',
   CARD_UNAVAILABLE: '결제할 카드를 쓸 수 없습니다.',
