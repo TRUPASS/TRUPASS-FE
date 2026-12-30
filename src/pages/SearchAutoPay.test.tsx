@@ -357,6 +357,29 @@ describe('새 검색: 자동 결제를 켜고 시작하기', () => {
     expect(where(router)).toBe('/login');
   });
 
+  it('서명할 내용을 받는 사이 화면을 떠났으면, 로그인이 풀려 있어도 로그인 화면으로 데려가지 않는다', async () => {
+    readyToPay(AUTO);
+    const router = await turnOn();
+    await fillIn();
+    let answer = () => {};
+    server.use(
+      http.post('*/auto-payments/signing-options', async () => {
+        await new Promise<void>((done) => {
+          answer = done;
+        });
+        return HttpResponse.json(failure('COMMON401_1', '로그인'), { status: 401 });
+      }),
+    );
+    await submit();
+    await act(() => router.navigate('/results?searchId=1&versionNo=1'));
+    await act(async () => {
+      session.clear();
+      answer();
+      await new Promise((done) => setTimeout(done, 900));
+    });
+    expect(where(router)).toBe('/results?searchId=1&versionNo=1');
+  });
+
   it('등록한 패스키가 없으면 등록 화면으로 안내한다', async () => {
     readyToPay(AUTO);
     mockDb.deletePasskey(1);

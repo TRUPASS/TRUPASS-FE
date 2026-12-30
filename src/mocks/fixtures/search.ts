@@ -148,7 +148,7 @@ export function searchPhase(s: MockSearch, now: number): Phase {
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 // 문장 해석이 끝나면 알게 되는 여행 조건 (목은 늘 같은 여행: 서울(인천) → 도쿄, 성인 2명 3박)
-const TRIP = {
+export const TRIP = {
   originCountry: '대한민국',
   destinationCountry: '일본',
   originCountryCode: 'KR',

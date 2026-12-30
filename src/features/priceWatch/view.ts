@@ -5,6 +5,7 @@ import { stampText } from '@/features/search/progressText';
 import { searchPaths } from '@/features/search/searchRef';
 import type { PriceWatch, PriceWatchStatus, PriceWatchTerms } from '@/shared/api/priceWatch';
 import { formatMoney } from '@/shared/lib/format';
+import { seoulDate } from '@/shared/lib/seoulDate';
 
 export const WATCH_NAME = '조건부 자동 결제';
 
@@ -36,9 +37,16 @@ export const timesText = ({ checkTimes }: Pick<PriceWatchTerms, 'checkTimes'>) =
 /** 한국 시각 "01.03 21:17" */
 export const shortStamp = (iso: string | null) => stampText(iso)?.slice(5);
 
-/** 다음 확인: 검색하는 중이거나 결제로 넘겼으면 시각이 없다 */
-export const nextText = ({ status, nextCheckAt }: PriceWatch) =>
-  status === 'SEARCHING' ? '지금 확인하는 중' : (shortStamp(nextCheckAt) ?? '곧 확인');
+/** 다음 확인. 기한 안에 남은 회차가 없으면 서버는 기한이 끝나는 때(다음 날 0시)를 준다. 그때는 검색하지 않고 끝낸다 */
+export function nextText({
+  status,
+  nextCheckAt,
+  deadline,
+}: Pick<PriceWatch, 'status' | 'nextCheckAt' | 'deadline'>): string {
+  if (status === 'SEARCHING') return '지금 확인하는 중';
+  if (nextCheckAt === null || seoulDate(Date.parse(nextCheckAt)) > deadline) return '없음';
+  return shortStamp(nextCheckAt) ?? '없음';
+}
 
 /** 목표가에 닿은 회차의 남은 시간 화면. 자동 결제는 그 회차 검색의 1버전에 걸린다 */
 export const buyingPath = (roundSearchId: number) =>

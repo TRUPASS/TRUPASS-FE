@@ -33,7 +33,7 @@ export function usePriceWatchSigning(
     look,
   }: {
     onDone: () => void;
-    /** 지금 걸려 있는 것. 읽지 못했으면 던진다 */
+    /** 방금 보낸 것이 걸렸으면 그것. 그사이 끝났어도 준다. 읽지 못했으면 던진다 */
     look: () => Promise<PriceWatch | undefined>;
   },
 ) {
@@ -46,7 +46,7 @@ export function usePriceWatchSigning(
   /** 패스키 창을 닫아 멈췄다. 같은 내용에 다시 서명할 수 있다 */
   const [failure, setFailure] = useState<string | null>(null);
   const working = useRef(false);
-  // 패스키 창이 떠 있는 사이 이 화면을 떠났으면 걸지 않고, 거는 사이 떠났으면 다음 화면으로 데려가지 않는다
+  // 조건을 확인하거나 패스키 창이 떠 있는 사이 이 화면을 떠났으면 아무것도 하지 않고, 거는 사이 떠났으면 다음 화면으로 데려가지 않는다
   const here = useRef(false);
   useEffect(() => {
     here.current = true;
@@ -74,6 +74,7 @@ export function usePriceWatchSigning(
       setSigning(await preparePriceWatchSigning(owner, body));
       setStep('review');
     } catch (error) {
+      if (!here.current) return;
       if (error instanceof ApiError && error.status === 401 && !session.get()) leave(routes.login);
       else back(prepareFailure(error));
     } finally {

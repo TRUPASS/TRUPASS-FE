@@ -1,13 +1,15 @@
 // 조건부 자동 결제 걸기 (/pay/price-watch)
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { mockDb } from '@/mocks/db';
-import { failure } from '@/mocks/fixtures/auth';
+import { failure, ok } from '@/mocks/fixtures/auth';
+import { priceWatchView } from '@/mocks/priceWatchEngine';
 import { ceremonyError, installFakePasskey } from '@/test/fakePasskey';
 import { openPay, readyToPay } from '@/test/payApp';
 import { server } from '@/test/server';
 import { startAuthentication } from '@simplewebauthn/browser';
+import { session } from '@/shared/auth/session';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
 vi.mock('@simplewebauthn/browser');
@@ -20,9 +22,9 @@ const watches = () => mockDb.priceWatchesOf(1);
 const button = (options: { name: string }) => screen.findByRole('button', options);
 
 /** 두 번째 여행자를 고르고, 목표가 · 기한 · 동의를 채운다 */
-async function fillIn() {
+async function fillIn(deadline = '2026-12-10') {
   await userEvent.type(await screen.findByLabelText('목표가'), '500000');
-  await userEvent.type(screen.getByLabelText('기한'), '2026-12-10');
+  await userEvent.type(screen.getByLabelText('기한'), deadline);
   await userEvent.click(await button({ name: '고르기 · 수정' }));
   await userEvent.click(await screen.findByRole('checkbox', { name: 'KIM MINSU 선택' }));
   await userEvent.click(screen.getByRole('button', { name: '완료' }));
@@ -32,17 +34,25 @@ async function fillIn() {
     }),
   );
 }
-const toReview = async () => {
-  await fillIn();
+const toReview = async (deadline?: string) => {
+  await fillIn(deadline);
   await userEvent.click(await button(CHECK));
   return button(SIGN);
 };
 
+/** 날이 바뀌었는지 1분마다 보는 타이머를 바로 돌린다 */
+let newDay = () => {};
 beforeEach(() => {
+  const real = window.setInterval.bind(window);
+  vi.spyOn(window, 'setInterval').mockImplementation(((run: () => void, ms?: number) => {
+    if (ms === 60_000) newDay = run;
+    return real(run, ms);
+  }) as typeof window.setInterval);
   vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-01T03:00:00Z') });
   installFakePasskey();
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -166,6 +176,137 @@ it('응답을 받지 못하면 다시 보내지 않고 목록을 본다. 목록�
   expect(await screen.findByText(/걸린 것이 없습니다/)).toBeInTheDocument();
   expect(await button(CHECK)).toBeEnabled();
   expect(sent).toBe(1);
+});
+
+it('응답을 받지 못한 사이 걸리고 끝났어도, 걸린 것으로 보고 넘어간다', async () => {
+  readyToPay(AUTO);
+  openPay(PATH);
+  const sign = await toReview();
+  server.use(
+    http.post('*/price-watches', () => {
+      const now = Date.now();
+      const { userId } = session.get()!.user;
+      mockDb.addPriceWatch({
+        userId,
+        baseAmount: 900_000,
+        createdAt: now,
+        terms: {
+          searchId: 1,
+          versionNo: 1,
+          destination: '도쿄',
+          departureDate: '2026-12-18',
+          returnDate: '2026-12-21',
+          targetAmount: 500_000,
+          currency: 'KRW',
+          deadline: '2026-12-10',
+          travelerIds: [1, 2],
+          intervalHours: 12,
+          checkTimes: ['09:17', '21:17'],
+          waitMinutes: 3,
+          nightPaymentAgreed: false,
+        },
+      });
+      return HttpResponse.error();
+    }),
+    http.get('*/price-watches', () =>
+      HttpResponse.json(
+        ok({
+          serverTime: new Date().toISOString(),
+          priceWatches: watches().map((w) => ({
+            ...priceWatchView(w, Date.now()),
+            status: 'COMPLETED',
+            active: false,
+            nextCheckAt: null,
+            finishedAt: new Date().toISOString(),
+          })),
+        }),
+      ),
+    ),
+  );
+  await userEvent.click(sign);
+  expect(await screen.findByText('결제 완료')).toBeInTheDocument();
+  expect(screen.queryByText(/걸린 것이 없습니다/)).toBeNull();
+});
+
+it('보낸 뒤 날이 바뀌어 고를 기한이 없어져도, 걸렸는지 확인하게 한다', async () => {
+  vi.setSystemTime(Date.parse('2026-12-16T14:59:00Z'));
+  readyToPay(AUTO);
+  openPay(PATH);
+  const sign = await toReview('2026-12-17');
+  server.use(
+    http.post('*/price-watches', () => HttpResponse.error()),
+    http.get('*/price-watches', () => HttpResponse.error()),
+  );
+  await userEvent.click(sign);
+  await button({ name: '걸렸는지 확인' });
+  vi.setSystemTime(Date.parse('2026-12-16T15:01:00Z'));
+  act(() => newDay());
+  expect(screen.queryByLabelText('목표가')).toBeNull();
+  expect(screen.queryByText(/출발일이 가까워/)).toBeNull();
+  server.resetHandlers();
+  await userEvent.click(await button({ name: '걸렸는지 확인' }));
+  expect(await screen.findByText(/출발일이 가까워/)).toBeInTheDocument();
+});
+
+it('여행자 창에서 [저장]해도 조건 확인을 시작하지 않는다', async () => {
+  readyToPay(AUTO);
+  openPay(PATH);
+  await fillIn();
+  let asked = 0;
+  server.use(
+    http.post('*/price-watches/signing-options', () => {
+      asked += 1;
+      return HttpResponse.error();
+    }),
+  );
+  await userEvent.click(await button({ name: '고르기 · 수정' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await userEvent.click((await dialog.findAllByRole('button', { name: /수정/ }))[0]!);
+  await userEvent.click(await dialog.findByRole('button', { name: '저장' }));
+  await waitFor(() => expect(dialog.queryByRole('button', { name: '저장' })).toBeNull());
+  expect(asked).toBe(0);
+  expect(dialog.getByRole('button', { name: '완료' })).toBeEnabled();
+});
+
+it('조건을 확인하는 사이 화면을 떠났으면, 로그인이 풀려 있어도 로그인 화면으로 데려가지 않는다', async () => {
+  readyToPay(AUTO);
+  const { router } = openPay(PATH);
+  await fillIn();
+  let answer = () => {};
+  server.use(
+    http.post('*/price-watches/signing-options', async () => {
+      await new Promise<void>((done) => {
+        answer = done;
+      });
+      return HttpResponse.json(failure('COMMON401_1', '로그인'), { status: 401 });
+    }),
+    http.post('*/auth/refresh', () =>
+      HttpResponse.json(failure('COMMON401_1', '로그인'), { status: 401 }),
+    ),
+  );
+  await userEvent.click(await button(CHECK));
+  await act(() => router.navigate('/results?searchId=1&versionNo=1'));
+  await act(async () => {
+    session.clear();
+    answer();
+    await new Promise((done) => setTimeout(done, 900));
+  });
+  expect(screen.getByText('검색 결과 화면')).toBeInTheDocument();
+});
+
+it('날짜를 바꾼 대안을 골랐어도 걸 수 있고, 처음 검색한 날짜로 찾는다고 적는다', async () => {
+  readyToPay({
+    ...AUTO,
+    search: {
+      scenario: 'alternatives',
+      selection: { flightOfferId: 152, stayOfferId: 411, addonIds: [] },
+    },
+  });
+  openPay(PATH);
+  await toReview();
+  const side = within(screen.getByRole('region', { name: '서명할 내용' }));
+  expect(side.getByText('2026.12.18 ~ 12.21')).toBeInTheDocument();
+  expect(screen.getByText(/2026\.12\.18 ~ 12\.21 · /)).toBeInTheDocument();
 });
 
 it('걸 수 없으면 까닭과 갈 곳을 보여 준다', async () => {

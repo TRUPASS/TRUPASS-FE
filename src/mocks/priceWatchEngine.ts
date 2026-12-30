@@ -133,7 +133,8 @@ export function priceWatchView(watch: MockPriceWatch, now: number): View {
     lastAmount: amounts.at(-1) ?? null,
     lowestAmount: amounts.length ? Math.min(...amounts) : null,
     lastCheckedAt: iso(checkedAt === null ? null : checkedAt + ROUND_MS),
-    nextCheckAt: active ? iso(running ? last! + ROUND_MS : next) : null,
+    // 백엔드처럼 기다리는 동안에만 주고, 기한보다 늦추지 않는다
+    nextCheckAt: status === 'WATCHING' ? iso(Math.min(next, end)) : null,
     roundSearchId: null,
     active,
     createdAt: new Date(createdAt).toISOString(),
