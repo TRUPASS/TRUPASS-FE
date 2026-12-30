@@ -1665,22 +1665,25 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
         };
         const refused = refusal(terms, baseAmount);
         if (refused) return refused;
+        if (passkeysOf(userId).length === 0) return noPasskey();
         signingSeq += 1;
         const requestId = `pws_flow_${signingSeq}`;
-        watchSignings.set(userId, { requestId, terms, baseAmount });
+        const expiresAt = at + 300_000;
+        watchSignings.set(userId, { requestId, terms, baseAmount, expiresAt });
         return ok({
           signingRequestId: requestId,
           terms,
           signedPayload: '{}',
           publicKey: { challenge: 'Zmxvdw', rpId: '127.0.0.1', allowCredentials: [] },
-          expiresAt: iso(at + 300_000),
+          expiresAt: iso(expiresAt),
         });
       }
       if (req.method() === 'POST' && path === '/price-watches') {
         // 서명은 한 번만 쓸 수 있다
         const signing = watchSignings.get(userId);
         watchSignings.delete(userId);
-        if (!signing || signing.requestId !== body.signingRequestId) {
+        const known = signing?.requestId === body.signingRequestId;
+        if (!known || signing.expiresAt <= at) {
           return fail(410, 'AUTOPAY410_1', '서명 요청이 만료됐습니다. 다시 시도해 주세요.');
         }
         if (body.credential?.id !== 'flow') {
