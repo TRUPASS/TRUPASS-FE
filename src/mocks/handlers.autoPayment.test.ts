@@ -71,6 +71,28 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('서명에 쓴 패스키', () => {
+  it('서명이 확인되면 쓴 시각을 남기고 초기화 요청을 취소한다. 확인되지 않은 서명으로는 바꾸지 않는다', async () => {
+    readyToPay(AUTO);
+    const now = Date.now();
+    mockDb.addPasskeyReset({
+      userId: 1,
+      requestedAt: now,
+      availableAt: now + 86_400_000,
+      expiresAt: now + 2 * 86_400_000,
+    });
+    const lastUsedAt = () => mockDb.passkeysOf(1)[0]!.lastUsedAt;
+    const bad = await search(signed((await prepare(both)).result, 'cred-9'));
+    expect(bad.code).toBe('AUTOPAY400_1');
+    expect(lastUsedAt()).toBeNull();
+    expect(mockDb.openPasskeyReset(1, now)).toBeDefined();
+
+    expect((await start(both)).status).toBe(200);
+    expect(lastUsedAt()).toBe(new Date(now).toISOString());
+    expect(mockDb.openPasskeyReset(1, now)).toBeUndefined();
+  });
+});
+
 describe('POST /auto-payments/signing-options', () => {
   it('서버가 확정한 조건을 준다. 최대 금액은 결제 권한의 1회 한도이고, 대기 시간은 없으면 3분이다', async () => {
     readyToPay(AUTO);
@@ -89,7 +111,7 @@ describe('POST /auto-payments/signing-options', () => {
 
   it('대기 시간은 3~7분이고, 패스키가 없으면 PASSKEY403_1 이다', async () => {
     readyToPay(AUTO);
-    for (const waitMinutes of [2, 8]) {
+    for (const waitMinutes of [2, 8, 3.5, '5']) {
       expect(await prepare({ ...both, waitMinutes })).toMatchObject({ code: 'COMMON400_1' });
     }
     expect((await prepare({ ...both, waitMinutes: 7 })).result.terms.waitMinutes).toBe(7);

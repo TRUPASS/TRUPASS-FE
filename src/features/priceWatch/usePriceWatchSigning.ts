@@ -46,7 +46,7 @@ export function usePriceWatchSigning(
   /** 패스키 창을 닫아 멈췄다. 같은 내용에 다시 서명할 수 있다 */
   const [failure, setFailure] = useState<string | null>(null);
   const working = useRef(false);
-  // 거는 사이 이 화면을 떠났으면 결과 화면으로 데려가지 않는다
+  // 패스키 창이 떠 있는 사이 이 화면을 떠났으면 걸지 않고, 거는 사이 떠났으면 다음 화면으로 데려가지 않는다
   const here = useRef(false);
   useEffect(() => {
     here.current = true;
@@ -110,6 +110,7 @@ export function usePriceWatchSigning(
         } else back({ text });
         return;
       }
+      if (!here.current) return;
       try {
         await register.mutateAsync({ signingRequestId: signing.signingRequestId, credential });
         done();

@@ -1572,6 +1572,7 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
         if (!valid) return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
         const refused = autoPaymentRefusal(userId, travelerIds);
         if (refused) return refused;
+        if (passkeysOf(userId).length === 0) return noPasskey();
         signingSeq += 1;
         const requestId = `aps_flow_${signingSeq}`;
         const terms = {
@@ -1583,13 +1584,14 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
           currency: 'KRW',
           waitMinutes,
         };
-        autoSignings.set(userId, { requestId, terms });
+        const expiresAt = at + 300_000;
+        autoSignings.set(userId, { requestId, terms, expiresAt });
         return ok({
           signingRequestId: requestId,
           terms,
           signedPayload: '{}',
           publicKey: { challenge: 'Zmxvdw', rpId: '127.0.0.1', allowCredentials: [] },
-          expiresAt: iso(at + 300_000),
+          expiresAt: iso(expiresAt),
         });
       }
       const m = /^\/auto-payments\/(\d+)\/cancel$/.exec(path);
@@ -1883,7 +1885,8 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
           // 서명은 한 번만 쓸 수 있고, 서명한 문장으로만 시작한다
           const signing = autoSignings.get(userId);
           autoSignings.delete(userId);
-          if (!signing || signing.requestId !== autoPayment.signingRequestId) {
+          const known = signing?.requestId === autoPayment.signingRequestId;
+          if (!known || signing.expiresAt <= now()) {
             return fail(410, 'AUTOPAY410_1', '서명 요청이 만료됐습니다. 다시 시도해 주세요.');
           }
           const same = ['flightSentence', 'staySentence', 'experienceSentence'].every(
