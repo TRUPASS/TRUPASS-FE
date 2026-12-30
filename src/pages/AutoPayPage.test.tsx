@@ -434,9 +434,9 @@ describe('결제가 시작됐거나 끝났다', () => {
     [
       'SKIPPED',
       'OVER_PAYMENT_LIMIT',
-      '1회 한도',
-      '결제 권한 다시 등록',
-      '/pay/mandate?searchId=1&versionNo=1',
+      '1회 한도나 서명하신 최대 금액',
+      DIRECT,
+      '/pay/checkout?searchId=1&versionNo=1',
     ],
     [
       'FAILED',
