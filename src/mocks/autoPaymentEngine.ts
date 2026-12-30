@@ -30,6 +30,8 @@ export interface MockAutoPayment {
   finishedAt: number | null;
   /** 메일을 보낸 뒤 결제까지 기다리는 시간. 없으면 3분 */
   waitMs?: number;
+  /** 서명한 최대 금액. 확정 금액이 넘으면 결제하지 않는다 */
+  maxAmount?: number;
 }
 
 /** 견적을 받아 적는 값 */
@@ -74,7 +76,7 @@ export const WAIT_MS = 180_000;
 export const newAutoPayment = (
   request: Pick<
     MockAutoPayment,
-    'userId' | 'searchId' | 'versionNo' | 'travelerIds' | 'createdAt' | 'waitMs'
+    'userId' | 'searchId' | 'versionNo' | 'travelerIds' | 'createdAt' | 'waitMs' | 'maxAmount'
   >,
 ): Omit<MockAutoPayment, 'autoPaymentId'> => ({
   ...request,
@@ -189,6 +191,7 @@ export function autoPaymentView(p: MockAutoPayment): View {
     noticeSentAt: iso(p.noticeSentAt),
     scheduledAt: iso(p.scheduledAt),
     cancellable: waiting(p),
+    maxAmount: p.maxAmount ?? null,
     createdAt: new Date(p.createdAt).toISOString(),
     finishedAt: iso(p.finishedAt),
   };

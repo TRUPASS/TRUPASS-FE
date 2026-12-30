@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useLeave } from '@/app/layout/useLeave';
 import { routes } from '@/app/routes';
+import { signatureRefused } from '@/features/autoPay/signMessages';
 import { ApiError } from '@/shared/api/client';
 import { useCreateSearch, type AutoPaymentRequest } from '@/shared/api/queries/searches';
 import { AccountChangedError } from '@/shared/auth/accountChanged';
@@ -35,13 +36,15 @@ export function sentenceProblem(sentences: Sentences): string | null {
   return null;
 }
 
-/** 자동 결제를 켜고 시작할 때 함께 보내는 값과 켠 사람 */
+/** 자동 결제를 켜고 시작할 때 함께 보내는 서명과 켠 사람 */
 export interface AutoPayStart {
   owner: number;
   autoPayment: AutoPaymentRequest;
 }
 
 const NOT_STARTED = '검색을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+/** 서명이 거절됐다. 한 번 보낸 서명은 다시 쓸 수 없다 */
+const SIGN_AGAIN = '다시 검색을 눌러 조건을 확인하고 서명해 주세요.';
 /** 자동 결제를 켠 요청의 응답을 받지 못했다. 서버에서는 시작됐을 수 있다 */
 const UNSURE =
   '검색을 시작했는지 확인하지 못했습니다. 최근 검색과 자동 결제 상태를 확인한 뒤 다시 시도해 주세요.';
@@ -52,7 +55,7 @@ const UNSURE =
  * - 로그인 전이면 적은 문장은 저장소(sessionStorage)에 둔 채 로그인으로 보낸다. 로그인하면 새 검색 화면이 이어서 보낸다.
  *   401 도 같다. 다만 로그인이 그대로 남아 있는데 401 이면(토큰을 바꿔 다시 보내도 거절) 오가며 돌지 않게 문구만 보인다.
  * - 그 밖의 실패(400 · 429 등)는 백엔드가 보낸 문장을 error 로 돌려준다. 적은 문장은 그대로 둔다.
- * - 자동 결제를 켰으면(autoPay) 함께 보낸다. 로그인이 풀렸으면 로그인만 하고 돌아오게 한다: 돌아와서 이어 보내면 자동 결제가 빠진
+ * - 자동 결제를 켰으면(autoPay) 패스키로 서명한 결과를 함께 보낸다. 서명은 한 번만 쓸 수 있어 실패해도 다시 보내지 않는다. 로그인이 풀렸으면 로그인만 하고 돌아오게 한다: 돌아와서 이어 보내면 자동 결제가 빠진
  *   검색이 되므로, 사용자가 다시 켜고 시작하게 둔다.
  */
 export function useStartSearch() {
@@ -97,7 +100,10 @@ export function useStartSearch() {
               setError(e.message);
               return;
             }
-            setError(apiErrorText(e, autoPay ? UNSURE : NOT_STARTED));
+            setError(
+              (autoPay && signatureRefused(e, SIGN_AGAIN)) ||
+                apiErrorText(e, autoPay ? UNSURE : NOT_STARTED),
+            );
           },
           onSettled: () => {
             sending.current = false;
@@ -108,5 +114,8 @@ export function useStartSearch() {
     [leave, mutate, navigate],
   );
 
-  return { start, busy: isPending, error };
+  /** 앞서 알린 실패를 지운다 */
+  const clear = useCallback(() => setError(''), []);
+
+  return { start, busy: isPending, error, clear };
 }

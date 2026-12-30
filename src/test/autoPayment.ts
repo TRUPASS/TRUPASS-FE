@@ -24,6 +24,7 @@ export const SCHEDULED: View = {
   cancellable: true,
   createdAt: '2026-12-01T02:59:00Z',
   finishedAt: null,
+  maxAmount: 2_000_000,
 };
 export const SERVER_TIME = '2026-12-01T03:00:00Z';
 

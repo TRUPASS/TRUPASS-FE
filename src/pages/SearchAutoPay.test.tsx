@@ -1,6 +1,7 @@
 // 새 검색의 자동 결제 스위치와, 켜고 시작한 검색의 검색 중 화면
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { startAuthentication } from '@simplewebauthn/browser';
 import { http, HttpResponse } from 'msw';
 import { mockDb } from '@/mocks/db';
 import { failure, ok } from '@/mocks/fixtures/auth';
@@ -11,18 +12,24 @@ import { session } from '@/shared/auth/session';
 import { prompts } from '@/shared/lib/prompts';
 import { PROMPTS } from '@/shared/sample/data';
 import { SCHEDULED } from '@/test/autoPayment';
+import { ceremonyError, installFakePasskey, type FakePasskey } from '@/test/fakePasskey';
 import { signInMockElsewhere } from '@/test/mockSession';
 import { readyToPay } from '@/test/payApp';
 import { renderSearchApp, where } from '@/test/searchApp';
 import { server } from '@/test/server';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
+vi.mock('@simplewebauthn/browser');
 // 검색 중 화면의 지구본(canvas)은 이 테스트에서 보지 않는다
 vi.mock('@/features/search/SearchGlobe', () => ({
   Globe: () => null,
   LiveSearchGlobe: () => null,
 }));
 
+let passkey: FakePasskey;
+beforeEach(() => {
+  passkey = installFakePasskey();
+});
 afterEach(() => {
   for (const k of ['flight', 'stay', 'exp'] as const) prompts.put(k, '');
   server.events.removeAllListeners();
@@ -38,6 +45,16 @@ const submit = () =>
   userEvent.type(screen.getByRole('textbox', { name: PROMPTS[2]!.q }), '{Enter}');
 const agree = () =>
   userEvent.click(panel().getByRole('checkbox', { name: /여행자 정보를 항공사와 숙소에 제공/ }));
+
+/** 서명할 내용을 보여 주는 창 */
+const terms = async () => within(await screen.findByRole('dialog', { name: '서명할 내용' }));
+const sign = async () =>
+  userEvent.click((await terms()).getByRole('button', { name: '서명하고 검색' }));
+/** 켠 채로 시작하고, 뜬 창에서 서명한다 */
+const submitSigned = async () => {
+  await submit();
+  await sign();
+};
 
 /** 보낸 요청: 'POST /searches' 처럼. POST /searches 는 본문도 남긴다 */
 function spy() {
@@ -127,7 +144,11 @@ describe('새 검색: 자동 결제 스위치', () => {
 
     await userEvent.click(await toggle());
     expect(
-      screen.getByText('검색이 끝나면 1순위 조합을 메일로 알리고 3분 뒤 등록한 카드로 결제합니다.'),
+      screen.getByText(/패스키로 서명한 뒤 검색을 시작합니다.*3분 뒤 등록한 카드로 결제합니다/),
+    ).toBeInTheDocument();
+    expect(panel().getByRole('combobox', { name: '결제 전 대기' })).toHaveValue('3분');
+    expect(
+      panel().getByText('확정 금액이 1회 한도를 넘으면 결제하지 않습니다.'),
     ).toBeInTheDocument();
     expect(
       panel().getByText('문장에 적은 인원만큼 골라 주세요. 다르면 자동 결제하지 않습니다.'),
@@ -269,16 +290,121 @@ describe('새 검색: 자동 결제를 켜고 시작하기', () => {
       await panel().findByText(/유효기간이 지난 여행자가 있습니다. 해외 여행이면/),
     ).toBeInTheDocument();
     await fillIn();
-    await submit();
+    await submitSigned();
     await waitFor(() => expect(where(router)).toBe(PROGRESS));
   });
 
-  it('고른 여행자와 동의를 함께 보내고, 검색 중 화면에 켜진 것을 보여 준다', async () => {
+  it('서명하기 전에 서버가 확정한 조건을 보여 주고, [고치기]를 누르면 검색하지 않고 돌아간다', async () => {
+    readyToPay(AUTO);
+    const { count } = spy();
+    await turnOn();
+    await fillIn();
+    await userEvent.selectOptions(panel().getByRole('combobox', { name: '결제 전 대기' }), '5분');
+    expect(screen.getByText(/5분 뒤 등록한 카드로 결제합니다/)).toBeInTheDocument();
+    await submit();
+    const shown = await terms();
+    for (const text of [FLIGHT, 'HONG GILDONG, KIM MINSU', '9,000,000원']) {
+      expect(shown.getByText(text)).toBeInTheDocument();
+    }
+    expect(shown.getAllByText('적지 않음')).toHaveLength(2);
+    expect(shown.getByText('결제 전 대기').parentElement).toHaveTextContent('5분');
+
+    await userEvent.click(shown.getByRole('button', { name: '고치기' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(passkey.asserted).toBe(0);
+    expect(count('POST /searches')).toBe(0);
+    expect(await toggle()).toBeChecked();
+    expect(panel().getByText('KIM MINSU')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: PROMPTS[0]!.q })).toHaveValue(FLIGHT);
+  });
+
+  it('패스키 창을 닫으면 검색하지 않고, 같은 내용에 다시 서명할 수 있다', async () => {
+    readyToPay(AUTO);
+    const { count } = spy();
+    const router = await turnOn();
+    await fillIn();
+    vi.mocked(startAuthentication).mockRejectedValueOnce(ceremonyError('NotAllowedError'));
+    await submitSigned();
+    expect(await (await terms()).findByRole('alert')).toHaveTextContent('취소했습니다.');
+    expect(count('POST /searches')).toBe(0);
+    await sign();
+    await waitFor(() => expect(where(router)).toBe(PROGRESS));
+    expect(count('/auto-payments/signing-options')).toBe(1);
+  });
+
+  it('패스키 창이 떠 있는 사이 화면을 떠났으면, 서명이 끝나도 검색을 시작하지 않는다', async () => {
+    readyToPay(AUTO);
+    const { count } = spy();
+    const router = await turnOn();
+    await fillIn();
+    const real = vi.mocked(startAuthentication).getMockImplementation()!;
+    let finish = () => {};
+    vi.mocked(startAuthentication).mockImplementationOnce(async (options) => {
+      await new Promise<void>((done) => {
+        finish = done;
+      });
+      return real(options);
+    });
+    await submitSigned();
+    await act(() => router.navigate('/login'));
+    expect(screen.getByText('로그인 화면')).toBeInTheDocument();
+    await act(async () => {
+      finish();
+      await new Promise((done) => setTimeout(done, 50));
+    });
+    expect(passkey.asserted).toBe(1);
+    expect(count('POST /searches')).toBe(0);
+    expect(where(router)).toBe('/login');
+  });
+
+  it('등록한 패스키가 없으면 등록 화면으로 안내한다', async () => {
+    readyToPay(AUTO);
+    mockDb.deletePasskey(1);
+    const { count } = spy();
+    await turnOn();
+    await fillIn();
+    await submit();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('등록된 패스키가 없습니다');
+    expect(within(alert).getByRole('link', { name: '패스키 등록' })).toHaveAttribute(
+      'href',
+      '/account/passkeys',
+    );
+    expect(count('POST /searches')).toBe(0);
+  });
+
+  it.each([
+    ['AUTOPAY400_1', 400, '서명을 확인하지 못했습니다'],
+    ['AUTOPAY410_1', 410, '서명할 수 있는 시간이 지났거나'],
+    ['MANDATE500_1', 500, '자동 결제를 켜지 않았습니다'],
+  ])(
+    '서명이 %s 로 거절되면 다시 보내지 않고, 문장을 둔 채 조건 확인부터 다시 하게 한다',
+    async (code, status, text) => {
+      readyToPay(AUTO);
+      const { count } = spy();
+      server.use(
+        http.post('*/searches', () => HttpResponse.json(failure(code, '서버 문장'), { status }), {
+          once: true,
+        }),
+      );
+      const router = await turnOn();
+      await fillIn();
+      await submitSigned();
+      expect(await screen.findByRole('alert')).toHaveTextContent(text);
+      expect(count('POST /searches')).toBe(1);
+      expect(screen.getByRole('textbox', { name: PROMPTS[0]!.q })).toHaveValue(FLIGHT);
+      await submitSigned();
+      await waitFor(() => expect(where(router)).toBe(PROGRESS));
+      expect(count('/auto-payments/signing-options')).toBe(2);
+    },
+  );
+
+  it('서명한 결과를 함께 보내고, 검색 중 화면에 켜진 것을 보여 준다', async () => {
     readyToPay(AUTO);
     const { bodies } = spy();
     const router = await turnOn();
     await fillIn();
-    await submit();
+    await submitSigned();
     await waitFor(() => expect(where(router)).toBe(PROGRESS));
     expect(bodies).toEqual([
       {
@@ -286,7 +412,10 @@ describe('새 검색: 자동 결제를 켜고 시작하기', () => {
         staySentence: '',
         experienceSentence: '',
         askBack: true,
-        autoPayment: { travelerIds: [1, 2], personalInfoAgreed: true },
+        autoPayment: {
+          signingRequestId: expect.stringMatching(/^aps_/) as string,
+          credential: expect.objectContaining({ id: 'cred-1' }) as object,
+        },
       },
     ]);
     expect(await screen.findByText('자동 결제 켜짐')).toBeInTheDocument();
@@ -315,7 +444,7 @@ describe('새 검색: 자동 결제를 켜고 시작하기', () => {
     const router = await turnOn();
     await fillIn();
     const before = count('/auto-payments/me');
-    await submit();
+    await submitSigned();
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
     await waitFor(() => expect(count('/auto-payments/me')).toBeGreaterThan(before));
     expect(count('POST /searches')).toBe(1);
@@ -332,7 +461,7 @@ describe('새 검색: 자동 결제를 켜고 시작하기', () => {
     await turnOn();
     await fillIn();
     const before = [count('/auto-payments/me'), count('GET /searches')] as const;
-    await submit();
+    await submitSigned();
     expect(await screen.findByRole('alert')).toHaveTextContent('시작했는지 확인하지 못했습니다');
     await waitFor(() => {
       expect(count('/auto-payments/me')).toBeGreaterThan(before[0]);
@@ -368,7 +497,7 @@ describe('새 검색: 자동 결제를 켜고 시작하기', () => {
     );
     const router = await turnOn();
     await fillIn();
-    await submit();
+    await submitSigned();
     expect(await screen.findByText(/스위치를 껐습니다/)).toHaveTextContent(
       '자동 결제 없이 검색하려면 다시 검색해 주세요.',
     );
@@ -390,7 +519,7 @@ describe('새 검색: 자동 결제를 켜고 시작하기', () => {
         return HttpResponse.json(failure('COMMON401_1', '만료'), { status: 401 });
       }),
     );
-    await submit();
+    await submitSigned();
     expect(await screen.findByText('로그인 화면', {}, { timeout: 2000 })).toBeInTheDocument();
     expect(where(router)).toBe('/login');
   });
@@ -426,7 +555,7 @@ describe('검색 중: 자동 결제', () => {
     readyToPay(AUTO);
     const router = await turnOn();
     await fillIn();
-    await submit();
+    await submitSigned();
     await waitFor(() => expect(where(router)).toBe(PROGRESS));
     return { router, stop: await screen.findByRole('button', { name: '자동 결제 멈추기' }) };
   }

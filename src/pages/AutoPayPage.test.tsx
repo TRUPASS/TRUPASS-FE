@@ -67,6 +67,7 @@ describe('남은 시간', () => {
     expect(await screen.findByRole('heading', { name: '결제할 조합' })).toBeInTheDocument();
     const amount = within(screen.getByRole('region', { name: '결제 금액' }));
     expect(amount.getByText('912,000원')).toBeInTheDocument();
+    expect(amount.getByText('서명한 최대 금액').parentElement).toHaveTextContent('2,000,000원');
     expect(amount.getByText('목업카드 ···· 4821')).toBeInTheDocument();
     expect(amount.queryByText(/검색에서 본 금액/)).toBeNull();
     expect(screen.getByRole('button', STOP)).toBeEnabled();
@@ -433,9 +434,9 @@ describe('결제가 시작됐거나 끝났다', () => {
     [
       'SKIPPED',
       'OVER_PAYMENT_LIMIT',
-      '1회 한도',
-      '결제 권한 다시 등록',
-      '/pay/mandate?searchId=1&versionNo=1',
+      '1회 한도나 서명하신 최대 금액',
+      DIRECT,
+      '/pay/checkout?searchId=1&versionNo=1',
     ],
     [
       'FAILED',

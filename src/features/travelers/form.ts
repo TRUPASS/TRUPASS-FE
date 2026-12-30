@@ -265,6 +265,13 @@ export function travelerFailure(error: unknown, prefix = ''): TravelerFailure {
 export const travelerName = (t: Traveler) =>
   t.nameKo ? `${t.nameKo} (${t.familyName} ${t.givenName})` : `${t.familyName} ${t.givenName}`;
 
+/** 이 번호의 여행자들 이름. 목록에 없는 사람은 없다고 적는다 (서명할 조건에서 조용히 빠뜨리지 않는다) */
+export const travelerNames = (ids: readonly number[], travelers: readonly Traveler[]) =>
+  ids
+    .map((id) => travelers.find((t) => t.travelerId === id))
+    .map((t) => (t ? travelerName(t) : '이름을 확인하지 못한 여행자'))
+    .join(', ');
+
 /** 목록 한 줄의 설명: 본인 여부 · 생년월일 · 성별 */
 export const travelerFacts = (t: Traveler) =>
   `${t.self ? '본인' : '동반'}, ${t.birthDate.replaceAll('-', '.')}, ${t.gender === 'FEMALE' ? '여' : '남'}`;

@@ -18,6 +18,7 @@ export const autoPayMoney = ({ currency }: AutoPayment, amount: number) =>
   formatMoney(amount, currency ?? 'KRW');
 
 // 결제하지 않은 까닭. 메일과 같은 문장이다 (백엔드 AutoPaymentResultMailer.sentence).
+// OVER_PAYMENT_LIMIT 는 서명한 뒤 한도를 올렸어도 오므로(둘 중 작은 쪽을 본다) 서명한 금액도 함께 적는다.
 // 사용자가 멈춘 경우에는 메일이 가지 않아 화면이 정한다
 const SENTENCE: Record<AutoPaymentReason, string> = {
   SEARCH_FAILED: '검색을 끝내지 못했습니다.',
@@ -25,7 +26,10 @@ const SENTENCE: Record<AutoPaymentReason, string> = {
   TRAVELER_CHANGED: '고른 여행자나 여권 정보가 지워졌습니다.',
   PASSPORT_EXPIRES: '여행이 끝나기 전에 만료되는 여권이 있습니다.',
   OVER_BUDGET: '확정 금액이 적어 주신 예산을 넘습니다.',
-  OVER_PAYMENT_LIMIT: '확정 금액이 결제 권한의 1회 한도를 넘습니다.',
+  OVER_TARGET: '확정 금액이 정해 두신 목표가를 넘습니다.',
+  NIGHT_NOT_AGREED: '밤에 결제하는 데 동의하지 않으셨습니다.',
+  TERMS_NOT_SIGNED: '서명하신 조건과 결제할 내용이 맞는지 확인하지 못했습니다.',
+  OVER_PAYMENT_LIMIT: '확정 금액이 결제 권한의 1회 한도나 서명하신 최대 금액을 넘습니다.',
   OVER_MONTHLY_LIMIT: '확정 금액이 결제 권한의 남은 월 한도를 넘습니다.',
   MANDATE_UNAVAILABLE: '결제 권한이 폐기되거나 만료됐거나, 자동 결제를 허락하지 않습니다.',
   CARD_UNAVAILABLE: '결제할 카드를 쓸 수 없습니다.',
@@ -127,6 +131,9 @@ export function autoPayResult(auto: AutoPayment): AutoPayResult {
     };
   }
   const first = firstStep(auto);
+  // 1회 한도와 서명한 최대 금액 중 무엇을 넘었는지 모른다. 이미 한도를 올렸으면 다시 등록해도 소용없으므로 직접 결제를 먼저 권한다.
+  // 결제 확인 화면이 지금의 한도를 보고, 넘으면 다시 등록하게 한다
+  const directFirst = reason === 'OVER_PAYMENT_LIMIT';
   // 자동 결제가 만든 초안은 이어받지 않는다. 동의와 여행자를 직접 확인하고 새 주문으로 시작한다
   const direct: AutoPayStep[] =
     reason === 'SEARCH_FAILED' || reason === 'SEARCH_CANCELED'
@@ -142,7 +149,10 @@ export function autoPayResult(auto: AutoPayment): AutoPayResult {
       charge === 'REFUNDED'
         ? '결제한 금액은 모두 환불했습니다. 카드사에 따라 며칠 걸릴 수 있습니다.'
         : '카드에서 돈이 빠지지 않았습니다.',
-    steps: [...(first ? [first] : []), ...direct],
+    steps:
+      directFirst && first
+        ? [direct[0]!, first, ...direct.slice(1)]
+        : [...(first ? [first] : []), ...direct],
   };
 }
 
