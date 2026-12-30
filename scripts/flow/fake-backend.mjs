@@ -1642,7 +1642,9 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
         const { intervalHours = 12, checkHour = 9, waitMinutes = 3 } = body;
         const { nightPaymentAgreed = false, personalInfoAgreed, travelerIds = [] } = body;
         const baseAmount = source(body);
-        if (!personalInfoAgreed || travelerIds.length !== TRIP.adultCount || baseAmount === null) {
+        const waitOk = Number.isInteger(waitMinutes) && waitMinutes >= 3 && waitMinutes <= 7;
+        const travelersOk = travelerIds.length === TRIP.adultCount;
+        if (!personalInfoAgreed || !travelersOk || !waitOk || baseAmount === null) {
           return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
         }
         const checkTimes = checkTimesOf(intervalHours, checkHour, 17);
@@ -1680,10 +1682,13 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
         });
       }
       if (req.method() === 'POST' && path === '/price-watches') {
+        if (!body?.signingRequestId || !body.credential) {
+          return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+        }
         // 서명은 한 번만 쓸 수 있다
         const signing = watchSignings.get(userId);
         watchSignings.delete(userId);
-        const known = signing?.requestId === body.signingRequestId;
+        const known = signing && signing.requestId === body.signingRequestId;
         if (!known || signing.expiresAt <= at) {
           return fail(410, 'AUTOPAY410_1', '서명 요청이 만료됐습니다. 다시 시도해 주세요.');
         }
