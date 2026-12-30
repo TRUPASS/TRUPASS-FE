@@ -1464,7 +1464,7 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
       const terms = signedTerms(
         raw as Schemas['RegisterPriceWatchBody'],
         () => mockDb.takeTermsSigning('priceWatch', user.userId),
-        (id) => mockDb.findPasskeyByCredential(id)?.userId === user.userId,
+        (id) => confirmOwnPasskey(user.userId, id),
         Date.now(),
       );
       if (typeof terms === 'string') return autoPaymentFailure(terms);

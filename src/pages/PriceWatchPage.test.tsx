@@ -1,5 +1,5 @@
 // 조건부 자동 결제 걸기 (/pay/price-watch)
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { mockDb } from '@/mocks/db';
@@ -103,6 +103,28 @@ it('패스키 창을 닫으면 같은 내용에 다시 서명할 수 있고, 고
   await userEvent.click(await button({ name: '조건 고치기' }));
   expect(screen.getByLabelText('목표가')).toHaveValue('500,000');
   expect(screen.queryByRole('button', SIGN)).toBeNull();
+  expect(watches()).toEqual([]);
+});
+
+it('패스키 창이 떠 있는 사이 화면을 떠났으면, 서명이 끝나도 걸지 않는다', async () => {
+  readyToPay(AUTO);
+  const { router } = openPay(PATH);
+  const sign = await toReview();
+  const real = vi.mocked(startAuthentication).getMockImplementation()!;
+  let finish = () => {};
+  vi.mocked(startAuthentication).mockImplementationOnce(async (options) => {
+    await new Promise<void>((done) => {
+      finish = done;
+    });
+    return real(options);
+  });
+  await userEvent.click(sign);
+  await act(() => router.navigate('/login'));
+  expect(screen.getByText('로그인 화면')).toBeInTheDocument();
+  await act(async () => {
+    finish();
+    await new Promise((done) => setTimeout(done, 50));
+  });
   expect(watches()).toEqual([]);
 });
 
