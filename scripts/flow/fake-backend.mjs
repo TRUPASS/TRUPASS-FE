@@ -1566,6 +1566,7 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
           count >= 1 &&
           count <= 10 &&
           new Set(travelerIds).size === count &&
+          Number.isInteger(waitMinutes) &&
           waitMinutes >= 3 &&
           waitMinutes <= 7 &&
           personalInfoAgreed === true;
@@ -1885,10 +1886,13 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
         const { autoPayment, ...sentences } = body;
         let signed = null;
         if (autoPayment) {
+          if (!autoPayment.signingRequestId || !autoPayment.credential) {
+            return fail(400, 'COMMON400_1', '입력값이 올바르지 않습니다.');
+          }
           // 서명은 한 번만 쓸 수 있고, 서명한 문장으로만 시작한다
           const signing = autoSignings.get(userId);
           autoSignings.delete(userId);
-          const known = signing?.requestId === autoPayment.signingRequestId;
+          const known = signing && signing.requestId === autoPayment.signingRequestId;
           if (!known || signing.expiresAt <= now()) {
             return fail(410, 'AUTOPAY410_1', '서명 요청이 만료됐습니다. 다시 시도해 주세요.');
           }
