@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLeave } from '@/app/layout/useLeave';
 import { routes } from '@/app/routes';
 import type { AutoPayStart, Sentences } from '@/features/search/useStartSearch';
@@ -36,6 +36,14 @@ export function useAutoPaySigning(
   const [preparing, setPreparing] = useState(false);
   const [problem, setProblem] = useState<BlockGuide | null>(null);
   const working = useRef(false);
+  // 패스키 창이 떠 있는 사이 화면을 떠났거나 owner 가 바뀌었으면, 서명이 끝나도 검색을 시작하지 않는다
+  const attempt = useRef(0);
+  useEffect(
+    () => () => {
+      attempt.current += 1;
+    },
+    [owner],
+  );
   if (review && review.owner !== owner) setReview(null);
 
   const prepare = async (sentences: Sentences, { owner: startedBy, terms }: AutoPayRequest) => {
@@ -65,16 +73,19 @@ export function useAutoPaySigning(
     if (!review || working.current) return;
     working.current = true;
     const { signing } = review;
+    const mine = attempt.current;
     const { signingRequestId, terms, publicKey } = signing;
     setReview({ ...review, asserting: true, failure: null });
     try {
       const credential = await assertPasskey(publicKey);
+      if (mine !== attempt.current) return;
       setReview(null);
       onSigned(
         { flight: terms.flightSentence, stay: terms.staySentence, exp: terms.experienceSentence },
         { owner: review.owner, autoPayment: { signingRequestId, credential: { ...credential } } },
       );
     } catch (error) {
+      if (mine !== attempt.current) return;
       const { again, text } = ceremonyFailure(error);
       setReview(again ? { ...review, asserting: false, failure: text } : null);
       if (!again) setProblem({ text });

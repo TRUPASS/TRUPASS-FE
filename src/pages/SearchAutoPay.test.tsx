@@ -332,6 +332,31 @@ describe('새 검색: 자동 결제를 켜고 시작하기', () => {
     expect(count('/auto-payments/signing-options')).toBe(1);
   });
 
+  it('패스키 창이 떠 있는 사이 화면을 떠났으면, 서명이 끝나도 검색을 시작하지 않는다', async () => {
+    readyToPay(AUTO);
+    const { count } = spy();
+    const router = await turnOn();
+    await fillIn();
+    const real = vi.mocked(startAuthentication).getMockImplementation()!;
+    let finish = () => {};
+    vi.mocked(startAuthentication).mockImplementationOnce(async (options) => {
+      await new Promise<void>((done) => {
+        finish = done;
+      });
+      return real(options);
+    });
+    await submitSigned();
+    await act(() => router.navigate('/login'));
+    expect(screen.getByText('로그인 화면')).toBeInTheDocument();
+    await act(async () => {
+      finish();
+      await new Promise((done) => setTimeout(done, 50));
+    });
+    expect(passkey.asserted).toBe(1);
+    expect(count('POST /searches')).toBe(0);
+    expect(where(router)).toBe('/login');
+  });
+
   it('등록한 패스키가 없으면 등록 화면으로 안내한다', async () => {
     readyToPay(AUTO);
     mockDb.deletePasskey(1);
