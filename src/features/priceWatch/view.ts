@@ -3,6 +3,7 @@ import { dotted } from '@/features/mandate/labels';
 import { reasonText } from '@/features/autoPay/result';
 import { stampText } from '@/features/search/progressText';
 import { searchPaths } from '@/features/search/searchRef';
+import type { Schemas } from '@/shared/api/client';
 import type { PriceWatch, PriceWatchStatus, PriceWatchTerms } from '@/shared/api/priceWatch';
 import { formatMoney } from '@/shared/lib/format';
 import { seoulDate } from '@/shared/lib/seoulDate';
@@ -28,6 +29,14 @@ export const WATCH_STATUS: Record<
 export function tripDates(from: string, to: string | null): string {
   if (!to || to === from) return dotted(from);
   return `${dotted(from)} ~ ${dotted(from.slice(0, 4) === to.slice(0, 4) ? to.slice(5) : to)}`;
+}
+
+/** 검색 조건의 구간 "인천, 김포 → 도쿄 (나리타, 하네다)" 에서 목적지 "도쿄". 구간이 없거나 모양이 다르면 null */
+export function destinationOf(
+  conditions: readonly Pick<Schemas['SearchCondition'], 'label' | 'value'>[] | undefined,
+): string | null {
+  const to = conditions?.find((c) => c.label === '구간')?.value.split('→')[1];
+  return to?.replace(/\(.*$/, '').trim() || null;
 }
 
 /** "매일 09:17 · 21:17" */

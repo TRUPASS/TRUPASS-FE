@@ -2075,8 +2075,7 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
             changeSummary: search.revisionRequest ? '숙소를 요청에 맞춰 다시 찾았습니다.' : null,
             conditions: parsed
               ? [
-                  ['FLIGHT', '출발지', '부산(PUS)'],
-                  ['FLIGHT', '도착지', '오사카(OSA)'],
+                  ['FLIGHT', '구간', '부산 → 오사카 (간사이, 이타미)'],
                   ['FLIGHT', '가는 날', dayText(DEPART)],
                   ['FLIGHT', '오는 날', dayText(RETURN)],
                   ['FLIGHT', '출발 시간대', '저녁 18:00–23:59'],

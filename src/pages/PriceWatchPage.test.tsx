@@ -59,7 +59,14 @@ afterEach(() => {
 it('조건을 확인하고 서명하면 걸리고 관리 화면으로 간다', async () => {
   readyToPay(AUTO);
   openPay(PATH);
-  const sign = await toReview();
+  await fillIn();
+  // 조건을 확인하기 전에도 검색한 목적지를 적는다
+  expect(screen.getByText(/^도쿄 · 2026\.12\.18 ~ 12\.21 · 성인 2명/)).toBeInTheDocument();
+  expect(
+    within(screen.getByRole('region', { name: '서명할 내용' })).getByText('도쿄'),
+  ).toBeInTheDocument();
+  await userEvent.click(await button(CHECK));
+  const sign = await button(SIGN);
   expect(watches()).toEqual([]);
   const side = within(screen.getByRole('region', { name: '서명할 내용' }));
   expect(side.getByText('조건 확인됨')).toBeInTheDocument();
