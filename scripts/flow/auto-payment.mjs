@@ -161,11 +161,21 @@ export async function autoPaymentFlow({ open, url, ok, go, at, spills, desktop, 
     started() === 0 && (await toggle.isChecked()) && !(await page.isVisible('.mdl')),
   );
   await last.press('Enter');
+  await page.waitForSelector(SIGN, { timeout: 4000 });
+  backend.skip(300_000);
+  await sign();
+  const late = await text('main [role="alert"]:has-text("서명할 수 있는 시간이 지났")');
+  ok(
+    '자동 결제 서명: 5분이 지난 서명은 거절되고, 검색하지 않은 채 다시 하라고 알린다',
+    late.includes('다시') && started() === 1 && at(page, '/search') && (await toggle.isChecked()),
+    late,
+  );
+  await last.press('Enter');
   await go(page, '**/search/progress?**', sign, '.srch-ap');
   const running = await text('.srch-ap');
   ok(
     '자동 결제 스위치: 켜고 시작하면 검색 중 화면에 "자동 결제 켜짐"이 보인다',
-    started() === 1 && running.includes('자동 결제 켜짐') && running.includes('멈추기'),
+    started() === 2 && running.includes('자동 결제 켜짐') && running.includes('멈추기'),
     running,
   );
   await page.setViewportSize({ width: 360, height: 800 });
