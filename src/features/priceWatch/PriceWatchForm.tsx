@@ -64,7 +64,8 @@ export function PriceWatchForm({
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        onSubmit();
+        // 이 폼 안에서 연 여행자 창의 [저장]도 여기까지 올라온다
+        if (e.target === e.currentTarget) onSubmit();
       }}
     >
       <fieldset className="pnl-b g24" disabled={locked}>

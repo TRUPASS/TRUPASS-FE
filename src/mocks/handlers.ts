@@ -132,6 +132,7 @@ import {
   recentSearchesOf,
   searchPhase,
   searchRunning,
+  TRIP,
   versionOf,
   versionSummaryOf,
   type MockSearch,
@@ -314,14 +315,14 @@ function watchSource(request: Request, key: { searchId: number; versionNo: numbe
     return json(failure('COMBINATION409_1', '검색이 끝난 뒤에 조합을 바꿀 수 있습니다.'), 409);
   }
   const trip = tripOf(search, combination, { cardCompany: '', cardLast4: '' }, now);
-  const returnDate = trip.flight.inbound?.arrivingAt.slice(0, 10) ?? null;
   return {
     baseAmount: combination.totalAmount,
     adults: combination.flight.passengerCount,
     destination: trip.destinationName ?? '도쿄',
-    departureDate: trip.flight.outbound.departingAt.slice(0, 10),
-    returnDate,
-    endsOn: returnDate ?? trip.stay.checkOut,
+    // 고른 항공권이 날짜를 바꾼 대안이어도 처음 검색한 날짜로 다시 검색한다
+    departureDate: TRIP.departDateFrom,
+    returnDate: TRIP.returnDate,
+    endsOn: trip.flight.inbound?.arrivingAt.slice(0, 10) ?? trip.stay.checkOut,
   };
 }
 

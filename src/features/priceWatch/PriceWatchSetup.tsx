@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { BlockNote } from '@/features/autoPay/BlockNote';
 import { blockGuide, type BlockGuide } from '@/features/autoPay/blocked';
@@ -6,6 +6,7 @@ import { TestPaymentNote } from '@/features/autoPay/TestPaymentNote';
 import { DEFAULT_WAIT } from '@/features/autoPay/WaitField';
 import { UNSUPPORTED_MESSAGE } from '@/features/passkey/messages';
 import { usePickTravelers } from '@/features/pay/usePickTravelers';
+import { findChosen } from '@/features/results/view';
 import { apiErrorText } from '@/features/search/progressText';
 import { searchPaths } from '@/features/search/searchRef';
 import { useMyAutoPayment } from '@/shared/api/queries/autoPayments';
@@ -56,20 +57,34 @@ export function PriceWatchSetup({ owner, searchKey }: { owner: number; searchKey
   const [draft, setDraft] = useState(INITIAL);
   /** 한 번이라도 제출했다. 그때부터 칸별 에러를 보여 주고, 고치는 대로 지운다 */
   const [tried, setTried] = useState(false);
+  /** 서명하기 전에 있던 것들. 응답을 받지 못했을 때 새로 걸린 것을 가려낸다 */
+  const before = useRef<ReadonlySet<number>>(new Set());
   const flow = usePriceWatchSigning(owner, {
     onDone: () => void navigate(results, { replace: true }),
     look: async () => {
       const { data, error } = await watches.refetch();
       if (error || !data) throw error ?? new Error('목록을 읽지 못했습니다');
-      return activeWatch(data);
+      // 확인하기 전에 이미 결제했거나 끝났을 수 있으므로 끝난 것도 본다
+      return (
+        activeWatch(data) ??
+        data.find(
+          (w) =>
+            !before.current.has(w.priceWatchId) &&
+            w.sourceSearchId === searchKey.searchId &&
+            w.sourceVersionNo === searchKey.versionNo,
+        )
+      );
     },
   });
 
   const c = combination.data;
   const o = offers.data;
-  const flight = [...(o?.flights ?? []), ...(o?.moreFlights ?? [])].find(
-    (f) => f.flightOfferId === c?.flight.flightOfferId,
-  );
+  // 서버는 처음 검색한 날짜로 다시 검색한다. 날짜를 바꾼 대안을 골랐으면 그 항공권이 아니라 목록의 항공권에서 날짜를 읽는다
+  const listed = [...(o?.flights ?? []), ...(o?.moreFlights ?? [])];
+  const flight =
+    listed.find((f) => f.flightOfferId === c?.flight.flightOfferId) ??
+    listed[0] ??
+    (c && findChosen(o, c.flight.flightOfferId, c.stay.stayOfferId).flight);
   const version = selection.version.data;
   const arrival = version?.conditions.find(
     (x) => x.category === 'FLIGHT' && x.label.startsWith('도착'),
@@ -151,8 +166,32 @@ export function PriceWatchSetup({ owner, searchKey }: { owner: number; searchKey
     }
     if (!isPasskeySupported()) return stop({ text: UNSUPPORTED_MESSAGE, link: toResults });
   }
+  const unknown = flow.step === 'unknown' && (
+    <div role="alert">
+      <Note tone="y" icon="warning--alt">
+        <div className="g8">
+          <span>응답을 받지 못해 걸렸는지 알 수 없습니다. 다시 걸기 전에 먼저 확인해 주세요.</span>
+          <div className="row">
+            <Button size="sm" icon="renew" onClick={flow.check}>
+              걸렸는지 확인
+            </Button>
+          </div>
+        </div>
+      </Note>
+    </div>
+  );
   const range = departure ? deadlineRange(today, departure) : null;
   if (!range) {
+    // 서명을 보낸 뒤 날이 바뀌어 기한이 없어졌어도, 이미 보낸 것의 결과는 확인하게 한다
+    if (unknown) return shell(unknown);
+    if (flow.step === 'signing' || flow.step === 'checking') {
+      return shell(
+        <div className="row g8" role="status">
+          <Spinner />
+          <span className="t-md c2">걸렸는지 확인하는 중입니다</span>
+        </div>,
+      );
+    }
     return stop({
       text: departure
         ? '출발일이 가까워 조건부 자동 결제를 걸 수 없습니다. 기한은 출발 전날까지 정할 수 있습니다.'
@@ -184,22 +223,7 @@ export function PriceWatchSetup({ owner, searchKey }: { owner: number; searchKey
           <BlockNote {...flow.problem} />
         </div>
       )}
-      {flow.step === 'unknown' && (
-        <div role="alert">
-          <Note tone="y" icon="warning--alt">
-            <div className="g8">
-              <span>
-                응답을 받지 못해 걸렸는지 알 수 없습니다. 다시 걸기 전에 먼저 확인해 주세요.
-              </span>
-              <div className="row">
-                <Button size="sm" icon="renew" onClick={flow.check}>
-                  걸렸는지 확인
-                </Button>
-              </div>
-            </div>
-          </Note>
-        </div>
-      )}
+      {unknown}
       <div className="two">
         <PriceWatchForm
           draft={draft}
@@ -221,7 +245,10 @@ export function PriceWatchSetup({ owner, searchKey }: { owner: number; searchKey
           picked={selection.ids}
           step={flow.step}
           failure={flow.failure}
-          onSign={() => void flow.sign()}
+          onSign={() => {
+            before.current = new Set(watches.data?.map((w) => w.priceWatchId));
+            void flow.sign();
+          }}
         />
       </div>
     </>,
