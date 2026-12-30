@@ -55,16 +55,13 @@ export function ResultPriceWatch({ searchKey, offer }: { searchKey: SearchKey; o
         </span>
       </div>
       <div className="pnl-b pnl-kv num">
-        {watch.sourceSearchId !== searchKey.searchId && (
-          <Kv k="여행" line={false}>
-            {watch.destination}
-            <br />
-            <span className="t-xs c3">{tripDates(watch.departureDate, watch.returnDate)}</span>
-          </Kv>
-        )}
-        <Kv k="목표가" line={watch.sourceSearchId !== searchKey.searchId}>
-          {`${money(watch.targetAmount)} 이하`}
+        {/* 같은 검색이라도 버전이나 고른 대안에 따라 날짜가 다를 수 있어 늘 적는다 */}
+        <Kv k="여행" line={false}>
+          {watch.destination}
+          <br />
+          <span className="t-xs c3">{tripDates(watch.departureDate, watch.returnDate)}</span>
         </Kv>
+        <Kv k="목표가">{`${money(watch.targetAmount)} 이하`}</Kv>
         <Kv k="최근 확인">
           {watch.lastCheckedAt ? (
             <>

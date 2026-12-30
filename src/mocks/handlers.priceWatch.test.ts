@@ -130,6 +130,11 @@ describe('POST /price-watches', () => {
       roundCount: 2,
       nextCheckAt: '2026-12-02T12:17:00.000Z',
     });
+    // 기한 날의 마지막 회차 뒤에는 백엔드처럼 기한이 끝나는 때를 준다
+    expect(at('2026-12-10T12:30:00Z')).toMatchObject({
+      status: 'WATCHING',
+      nextCheckAt: '2026-12-10T15:00:00.000Z',
+    });
     expect(watch.lastAmount).toBeGreaterThan(500_000);
     expect(watch.lowestAmount).toBeLessThanOrEqual(watch.lastAmount!);
     expect(at('2026-12-10T15:00:00Z')).toMatchObject({
