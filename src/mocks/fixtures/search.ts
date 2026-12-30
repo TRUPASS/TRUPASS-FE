@@ -376,11 +376,15 @@ const CHANGE_SUMMARY =
 
 const RETURN_NOTE = '돌아오는 날을 적지 않아 숙박 일수(3박)로 정했습니다.';
 
-/** 요청 표 조건. 백엔드 SearchConditionBuilder 와 같은 라벨 · 순서 · 값 모양이다 (예산은 항공 쪽에 있다) */
+/** 요청 표 조건. 구간은 백엔드 SearchConditionBuilder 와 같은 모양이다. 나머지 줄은 라벨과 나눈 방식이 백엔드와 다르다 */
 function conditionsOf(s: MockSearch): SearchCondition[] {
   const rows: Omit<SearchCondition, 'conditionId' | 'sortOrder' | 'changed'>[] = [
-    { category: 'FLIGHT', label: '출발지', value: '서울(SEL)', note: null },
-    { category: 'FLIGHT', label: '도착지', value: '도쿄(TYO)', note: null },
+    {
+      category: 'FLIGHT',
+      label: '구간',
+      value: '인천, 김포 → 도쿄 (나리타, 하네다)',
+      note: '가까운 공항 포함',
+    },
     { category: 'FLIGHT', label: '가는 날', value: '2026.12.18 (금)', note: null },
     { category: 'FLIGHT', label: '오는 날', value: '2026.12.21 (월)', note: RETURN_NOTE },
     { category: 'FLIGHT', label: '출발 시간대', value: '오전 06:00–12:00', note: null },

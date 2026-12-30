@@ -28,7 +28,7 @@ import {
   type WatchField,
 } from './terms';
 import { usePriceWatchSigning } from './usePriceWatchSigning';
-import { tripDates, WATCH_NAME } from './view';
+import { destinationOf, tripDates, WATCH_NAME } from './view';
 
 const INITIAL: WatchDraft = {
   target: '',
@@ -86,11 +86,7 @@ export function PriceWatchSetup({ owner, searchKey }: { owner: number; searchKey
     listed[0] ??
     (c && findChosen(o, c.flight.flightOfferId, c.stay.stayOfferId).flight);
   const version = selection.version.data;
-  const arrival = version?.conditions.find(
-    (x) => x.category === 'FLIGHT' && x.label.startsWith('도착'),
-  );
-  // "도쿄(TYO)" → "도쿄"
-  const destination = arrival?.value.replace(/\s*\(.*\)$/, '') || null;
+  const destination = destinationOf(version?.conditions);
   const departure = flight?.outbound.departingAt.slice(0, 10);
   const dates = departure
     ? tripDates(departure, flight?.inbound?.departingAt.slice(0, 10) ?? null)

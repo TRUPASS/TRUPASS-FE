@@ -76,7 +76,7 @@ describe('검색 결과 (API)', () => {
     expect(
       within(table).getByText('12월 18일 인천에서 도쿄, 아침 출발. 성인 2명'),
     ).toBeInTheDocument();
-    expect(within(table).getByText('서울(SEL)')).toBeInTheDocument();
+    expect(within(table).getByText('인천, 김포 → 도쿄 (나리타, 하네다)')).toBeInTheDocument();
     // 다섯 글자 라벨도 그대로 (이름 칸이 가장 긴 이름에 맞춰 넓어진다)
     expect(within(table).getByText('출발 시간대')).toBeInTheDocument();
     expect(within(table).getByText('오전 06:00–12:00')).toBeInTheDocument();
