@@ -114,7 +114,9 @@ export function PriceWatchSetup({ owner, searchKey }: { owner: number; searchKey
       {children}
     </>
   );
-  const stop = (guide: BlockGuide) => shell(<BlockNote {...guide} />);
+  // 불러오는 중이라는 안내와 걸 수 없는 까닭을 같은 자리에 두어, 바뀐 내용을 화면 읽기 프로그램이 읽게 한다
+  const tell = (children: ReactNode) => shell(<div role="status">{children}</div>);
+  const stop = (guide: BlockGuide) => tell(<BlockNote {...guide} />);
   const toResults = { label: '검색 결과로', to: results };
 
   const failed = [mine, watches, combination, offers, selection.version].filter(
@@ -138,8 +140,8 @@ export function PriceWatchSetup({ owner, searchKey }: { owner: number; searchKey
     );
   }
   if (!mine.data || !watches.data || !c || !o || !version) {
-    return shell(
-      <div className="row g8" role="status">
+    return tell(
+      <div className="row g8">
         <Spinner />
         <span className="t-md c2">검색한 조건을 불러오는 중입니다</span>
       </div>,
@@ -182,8 +184,8 @@ export function PriceWatchSetup({ owner, searchKey }: { owner: number; searchKey
     // 서명을 보낸 뒤 날이 바뀌어 기한이 없어졌어도, 이미 보낸 것의 결과는 확인하게 한다
     if (unknown) return shell(unknown);
     if (flow.step === 'signing' || flow.step === 'checking') {
-      return shell(
-        <div className="row g8" role="status">
+      return tell(
+        <div className="row g8">
           <Spinner />
           <span className="t-md c2">걸렸는지 확인하는 중입니다</span>
         </div>,

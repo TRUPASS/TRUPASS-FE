@@ -134,6 +134,8 @@ export function PriceWatchesScreen({ owner }: { owner: number }) {
   }
   const active = data.find((w) => w.active);
   const past = data.filter((w) => !w.active);
+  // 누르기 전에 기한이 지나 끝난 것도 멈추기는 성공으로 답한다. 정말 멈춘 것만 멈췄다고 한다
+  const stopped = data.some((w) => w.priceWatchId === stop.variables && w.status === 'CANCELLED');
   return (
     <>
       {isError && (
@@ -142,7 +144,7 @@ export function PriceWatchesScreen({ owner }: { owner: number }) {
         </p>
       )}
       <p className="vh" role="status">
-        {stop.isSuccess && !active ? '조건부 자동 결제를 멈췄습니다.' : ''}
+        {stopped ? '조건부 자동 결제를 멈췄습니다.' : ''}
       </p>
       {active ? (
         <Active watch={active} stop={stop} />

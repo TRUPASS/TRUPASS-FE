@@ -9,9 +9,12 @@ import {
 } from '../priceWatch';
 import { queryKeys } from './keys';
 
-/** 다시 검색하는 중이거나 자동 결제로 넘겼으면 곧 바뀐다. 기다리는 동안에는 하루 한두 번만 바뀐다 */
+/** 다시 검색하는 중이거나 자동 결제로 넘겼으면 곧 바뀐다 */
 const SOON_MS = 10_000;
-const LATER_MS = 5 * 60_000;
+/** 기다리는 동안. 목표가에 닿은 뒤 결제하기까지 가장 짧으면 3분이라, 그 안에 멈출 수 있게 그보다 자주 읽는다 */
+const LATER_MS = 60_000;
+/** 멈추지 못했을 때 목록을 다시 읽기를 기다리는 한도. 넘기면 까닭부터 알리고 [멈추기]를 다시 열어 준다 */
+const REREAD_WAIT_MS = 5000;
 
 /** 끝나지 않은 조건부 자동 결제. 한 사람에 하나뿐이다 */
 export const activeWatch = (watches: readonly PriceWatch[] | undefined) =>
@@ -53,17 +56,26 @@ export function useRegisterPriceWatch(owner: number) {
   });
 }
 
-/** 멈춘다. 성공해도 실패해도 목록과 자동 결제를 다시 읽는다. 멈췄는지는 읽은 상태로 판단한다 */
+/** 멈춘다. 서버가 준 상태를 목록에 넣고, 성공해도 실패해도 목록과 자동 결제를 다시 읽는다. 멈췄는지는 목록의 상태로 판단한다 */
 export function useCancelPriceWatch(owner: number) {
   const client = useQueryClient();
   return useMutation({
     networkMode: 'always',
     mutationFn: (priceWatchId: number) => cancelPriceWatch(owner, priceWatchId),
+    onSuccess: (now) => {
+      if (session.get()?.user.userId !== owner) return;
+      client.setQueryData<PriceWatch[]>(queryKeys.priceWatchList(owner), (list) =>
+        list?.map((w) => (w.priceWatchId === now.priceWatchId ? now : w)),
+      );
+    },
     onSettled: async () => {
       if (session.get()?.user.userId !== owner) return;
       void client.invalidateQueries({ queryKey: queryKeys.autoPayments });
       // 다시 읽을 때까지 기다려, 멈춘 뒤에 [멈추기]가 다시 눌리지 않게 한다
-      await client.invalidateQueries({ queryKey: queryKeys.priceWatches });
+      await Promise.race([
+        client.invalidateQueries({ queryKey: queryKeys.priceWatches }),
+        new Promise((done) => setTimeout(done, REREAD_WAIT_MS)),
+      ]);
     },
   });
 }

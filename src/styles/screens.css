@@ -3211,7 +3211,8 @@ body[data-stage='done'] .dots.live {
 /* 아주 좁은 화면: 선택 타일은 이름이 꺾이지 않게 한 줄에 하나씩 놓는다 */
 @media (max-width: 360px) {
   .tiles .opt,
-  .tiles.t3 .opt {
+  .tiles.t3 .opt,
+  .tiles.t2 .opt {
     width: 100%;
   }
 }

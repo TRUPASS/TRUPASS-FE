@@ -1,9 +1,10 @@
 // 조건부 자동 결제 관리 (/price-watches) 와 내 여행의 한 줄
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { noticeView } from '@/features/notifications/view';
 import { failure, ok } from '@/mocks/fixtures/auth';
+import { SCHEDULED, servePending } from '@/test/autoPayment';
 import { openPay, readyToPay } from '@/test/payApp';
 import { servePriceWatches, WATCH } from '@/test/priceWatch';
 import { server } from '@/test/server';
@@ -61,7 +62,78 @@ it('멈추면 지난 내역으로 옮긴다', async () => {
   await userEvent.click(stop);
   expect(await screen.findByText('화면에서 멈췄습니다.')).toBeInTheDocument();
   expect(screen.getByText('지금 걸어 둔 것이 없습니다.')).toBeInTheDocument();
+  expect(screen.getByText('조건부 자동 결제를 멈췄습니다.')).toBeInTheDocument();
   expect(sent).toEqual(['30']);
+});
+
+it('누르기 전에 기한이 지나 끝났으면 멈췄다고 하지 않는다', async () => {
+  readyToPay();
+  servePriceWatches();
+  openPay(PATH);
+  const stop = await stopButton();
+  const ended = { status: 'EXPIRED', active: false, nextCheckAt: null } as const;
+  server.use(
+    http.post('*/price-watches/:id/cancel', () => {
+      servePriceWatches(ended);
+      return HttpResponse.json(ok({ ...WATCH, priceWatchId: 30, ...ended }));
+    }),
+  );
+  await userEvent.click(stop);
+  expect(await screen.findByText(/기한까지 목표가에 닿지 않았습니다/)).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('button', { name: /멈추/ })).toBeNull());
+  expect(screen.queryByText('조건부 자동 결제를 멈췄습니다.')).toBeNull();
+});
+
+it('멈추지 못했으면 목록을 다시 읽어 바뀐 상태를 보여 준다', async () => {
+  readyToPay();
+  servePriceWatches();
+  openPay(PATH);
+  const stop = await stopButton();
+  expect(screen.queryByRole('link', { name: '남은 시간 보기' })).toBeNull();
+  server.use(
+    http.post('*/price-watches/:id/cancel', () => {
+      servePriceWatches({ status: 'BUYING', roundSearchId: 9, nextCheckAt: null });
+      return HttpResponse.json(failure('AUTOPAY409_2', '이미 결제가 시작됐습니다.'), {
+        status: 409,
+      });
+    }),
+  );
+  await userEvent.click(stop);
+  expect(await screen.findByRole('link', { name: '남은 시간 보기' })).toBeInTheDocument();
+  expect(await screen.findByRole('alert')).toHaveTextContent('이미 결제가 시작됐습니다.');
+});
+
+it('목록을 다시 읽는 응답이 오지 않아도, 멈추지 못한 까닭을 알리고 버튼을 다시 연다', async () => {
+  readyToPay();
+  servePriceWatches();
+  openPay(PATH);
+  const stop = await stopButton();
+  server.use(
+    http.post('*/price-watches/:id/cancel', () =>
+      HttpResponse.json(failure('AUTOPAY409_2', '이미 결제가 시작됐습니다.'), { status: 409 }),
+    ),
+    http.get('*/price-watches', () => new Promise<never>(() => {})),
+  );
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  try {
+    act(() => stop.click());
+    await waitFor(() => expect(screen.getByRole('button', { name: '멈추는 중' })).toBeDisabled());
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    expect(await screen.findByRole('alert')).toHaveTextContent('이미 결제가 시작됐습니다.');
+    expect(await stopButton()).toBeEnabled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('기다리는 동안에도 결제 전 대기(가장 짧으면 3분)보다 자주 다시 읽는다', async () => {
+  const every = vi.spyOn(globalThis, 'setInterval');
+  readyToPay();
+  servePriceWatches();
+  openPay(PATH);
+  await active();
+  await waitFor(() => expect(every.mock.calls.map(([, ms]) => ms)).toContain(60_000));
+  every.mockRestore();
 });
 
 it('이미 결제가 시작됐으면 멈추지 못했다고 알리고 상태를 다시 읽는다', async () => {
@@ -125,16 +197,50 @@ it('내 여행: 진행 중이면 한 줄로 알리고, 목표가에 닿았으면
   );
   expect(within(line).getByRole('link')).toHaveAttribute('href', PATH);
   first.unmount();
-  let asked = 0;
+  servePending(SCHEDULED);
   servePriceWatches({ status: 'BUYING' });
-  server.events.on('response:mocked', ({ request }) => {
-    if (request.url.endsWith('/price-watches')) asked += 1;
-  });
   openPay('/trips');
-  await waitFor(() => expect(asked).toBe(1));
-  await screen.findByRole('heading', { name: '내 여행' });
+  expect(await screen.findByRole('region', { name: '자동 결제' })).toBeInTheDocument();
+  await new Promise((done) => setTimeout(done, 100));
   expect(screen.queryByRole('region', LINE)).toBeNull();
-  server.events.removeAllListeners();
+});
+
+it('내 여행: 보는 사이 목표가에 닿으면 자동 결제를 다시 읽고, 그 줄이 보일 때까지 여기서 알린다', async () => {
+  readyToPay();
+  servePriceWatches();
+  const mine = servePending(null);
+  openPay('/trips');
+  const line = await screen.findByRole('region', LINE);
+  await waitFor(() => expect(mine.asked).toBe(1));
+  servePriceWatches({ status: 'BUYING' });
+  const back = () => act(() => void window.dispatchEvent(new Event('visibilitychange')));
+  back();
+  await waitFor(() => expect(line).toHaveTextContent('목표가에 닿아 결제를 준비하고 있습니다'));
+  expect(within(line).getByRole('link')).toHaveAttribute('href', PATH);
+  const before = mine.asked;
+  mine.pending = SCHEDULED;
+  back();
+  expect(await screen.findByRole('region', { name: '자동 결제' })).toBeInTheDocument();
+  expect(mine.asked).toBeGreaterThan(before);
+  await waitFor(() => expect(screen.queryByRole('region', LINE)).toBeNull());
+});
+
+it('내 여행: 자동 결제를 읽어 둔 뒤에 목표가에 닿은 것을 알면 바로 다시 읽는다', async () => {
+  readyToPay();
+  const mine = servePending(null);
+  let answer = () => {};
+  const held = new Promise<void>((done) => {
+    answer = done;
+  });
+  servePriceWatches({ status: 'BUYING' });
+  server.use(http.get('*/price-watches', () => held.then(() => undefined)));
+  openPay('/trips');
+  await waitFor(() => expect(mine.asked).toBe(1));
+  await act(() => new Promise((done) => setTimeout(done, 50)));
+  mine.pending = SCHEDULED;
+  answer();
+  expect(await screen.findByRole('region', { name: '자동 결제' })).toBeInTheDocument();
+  expect(mine.asked).toBe(2);
 });
 
 it('끝났다는 알림은 관리 화면으로 간다', () => {
