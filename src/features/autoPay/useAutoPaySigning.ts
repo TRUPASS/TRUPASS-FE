@@ -44,6 +44,14 @@ export function useAutoPaySigning(
     },
     [owner],
   );
+  // 화면을 떠났는지만 본다. 로그인이 풀려 owner 가 바뀐 것이면 로그인 화면으로 보내야 하므로 attempt 로 보지 않는다
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   if (review && review.owner !== owner) setReview(null);
 
   const prepare = async (sentences: Sentences, { owner: startedBy, terms }: AutoPayRequest) => {
@@ -60,6 +68,7 @@ export function useAutoPaySigning(
       });
       setReview({ owner: startedBy, signing, asserting: false, failure: null });
     } catch (error) {
+      if (!here.current) return;
       if (error instanceof ApiError && error.status === 401 && !session.get()) leave(routes.login);
       else setProblem(prepareFailure(error));
     } finally {

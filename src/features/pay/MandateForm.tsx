@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { routes } from '@/app/routes';
 import { TestPaymentNote } from '@/features/autoPay/TestPaymentNote';
+import { AmountInput } from '@/features/mandate/AmountInput';
 import { APPROVAL_LABEL, dotted, ITEM_LABEL, TERM_LABEL } from '@/features/mandate/labels';
 import {
   FIELD_ID,
-  parseAmount,
   validUntilOf,
   type MandateDraft,
   type MandateFieldErrors,
@@ -45,37 +45,6 @@ interface MandateFormProps {
   onSubmit: () => void;
   /** 확인을 멈추고 다시 고친다 */
   onEdit: () => void;
-}
-
-/** 금액 칸: 칸을 떠날 때 쉼표를 찍는다 */
-function AmountInput({
-  id,
-  value,
-  invalid,
-  onChange,
-}: {
-  id: string;
-  value: string;
-  invalid: boolean;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <Input
-      id={id}
-      className="num"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      onBlur={() => {
-        const amount = parseAmount(value);
-        if (amount !== null) onChange(amount.toLocaleString('ko-KR'));
-      }}
-      inputMode="numeric"
-      autoComplete="off"
-      aria-invalid={invalid}
-      hinted
-      after={<span className="c3 fn">원</span>}
-    />
-  );
 }
 
 /** 결제수단: 고른 카드를 보여 주고, [변경]을 누르면 다른 카드를 고른다 */

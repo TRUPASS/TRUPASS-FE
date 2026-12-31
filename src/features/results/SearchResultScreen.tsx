@@ -5,6 +5,8 @@ import { AppHeader } from '@/app/layout/AppHeader';
 import { routes } from '@/app/routes';
 import { ResultAutoPay } from '@/features/autoPay/ResultAutoPay';
 import { useStopAsk } from '@/features/autoPay/StopAsk';
+import { autoPayUnpaid } from '@/features/autoPay/result';
+import { ResultPriceWatch } from '@/features/priceWatch/ResultPriceWatch';
 import { withNotice } from '@/features/search/notice';
 import {
   apiErrorText,
@@ -109,6 +111,7 @@ function Empty({ text }: { text: string }) {
  * - 수정 요청 독: 적은 문장으로 다시 검색(POST …/versions)하고 새 버전의 검색 중 화면으로 간다. 다시 찾은 결과(v2~)에는 검색 기록을 둔다
  * - 자동 결제를 켠 검색이면 제목 아래에 그 상태를 한 줄로 보여 준다 (ResultAutoPay). 기다리는 동안 다른 조합을 고르거나
  *   수정 요청을 보내면 서버가 자동 결제를 멈추므로 먼저 묻는다 (useStopAsk)
+ * - [선택한 조합] 아래에는 조건부 자동 결제 칸을 둔다 (ResultPriceWatch)
  * 조합이 아직 없으면(COMBINATION404_1) 진행 상태를 보고, 진행 중이거나 답을 기다리면 검색 중 화면으로, 실패 · 취소면 새 검색으로 보낸다.
  */
 export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
@@ -163,6 +166,9 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
     stale: autoPay.isError,
     reread: async () => (await autoPay.refetch({ cancelRefetch: false })).data?.autoPayment,
   });
+  // 이 검색을 이미 자동 결제하는 중이거나 결제했으면 조건부 자동 결제를 권하지 않는다. 확인하지 못했을 때도 권하지 않는다
+  const paid = autoPay.data?.autoPayment;
+  const offerWatch = autoPay.isSuccess && (!paid || autoPayUnpaid(paid));
   const choice = useOfferChoice(searchKey, choosable, c, (run) => stop.before('combination', run), [
     ...picks,
     ...alternatives,
@@ -279,6 +285,7 @@ export function SearchResultScreen({ searchKey }: { searchKey: SearchKey }) {
           foot={FOOT}
           busy={choice.pending}
         />
+        <ResultPriceWatch searchKey={searchKey} offer={offerWatch} />
         {choice.error != null && (
           <div role="alert">
             <Note tone="y" icon="warning--alt">

@@ -40,6 +40,9 @@ export const queryKeys = {
   myAutoPayment: (owner: number) => ['auto-payments', 'me', owner] as const,
   searchAutoPayment: (owner: number, searchId: number, versionNo: number) =>
     ['auto-payments', 'search', owner, searchId, versionNo] as const,
+  // 내 조건부 자동 결제 목록. 사람마다 따로 둔다. 한꺼번에 낡은 것으로 표시할 때는 priceWatches 를 쓴다
+  priceWatches: ['price-watches'] as const,
+  priceWatchList: (owner: number) => ['price-watches', owner] as const,
   // 주문 한 건의 진행 상태
   checkout: (checkoutId: number) => ['checkouts', checkoutId] as const,
   // 결제 확인에서 쓰는 주문 초안(금액 · 카드 · 여행자). 버리면 지우고, 승인한 뒤에도 카드를 읽도록 진행 상태와 따로 둔다

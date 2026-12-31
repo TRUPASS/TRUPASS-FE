@@ -11,6 +11,8 @@ export const routes = {
   checkout: '/pay/checkout',
   // 자동 결제의 남은 시간과 결과 (?searchId=…&versionNo=…)
   autoPay: '/pay/auto',
+  // 조건부 자동 결제 걸기: 목표가 · 기한을 정하고 서명한다 (?searchId=…&versionNo=…)
+  priceWatch: '/pay/price-watch',
   paying: '/pay/processing',
   complete: '/pay/complete',
   trips: '/trips',

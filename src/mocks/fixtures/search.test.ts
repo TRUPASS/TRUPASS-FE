@@ -169,14 +169,13 @@ describe('검색 목: 조건과 조합', () => {
     });
   });
 
-  it('검색 조건: 문장 해석 뒤에 생기고, 라벨 · 순서는 백엔드 SearchConditionBuilder 와 같다', () => {
+  it('검색 조건: 문장 해석 뒤에 생기고, 구간은 백엔드 SearchConditionBuilder 와 같은 모양이다', () => {
     const s = search();
     expect(versionOf(s, s.startedAt).conditions).toEqual([]);
     const done = versionOf(s, s.startedAt + T.done);
     expect(done).toMatchObject({ latest: true, status: 'COMPLETED', budgetAmount: 1600000 });
     expect(done.conditions.map((c) => `${c.category}:${c.label}`)).toEqual([
-      'FLIGHT:출발지',
-      'FLIGHT:도착지',
+      'FLIGHT:구간',
       'FLIGHT:가는 날',
       'FLIGHT:오는 날',
       'FLIGHT:출발 시간대',
@@ -187,6 +186,7 @@ describe('검색 목: 조건과 조합', () => {
       'STAY:숙소 선호',
       'EXPERIENCE:여행 목적',
     ]);
+    expect(done.conditions[0]?.value).toBe('인천, 김포 → 도쿄 (나리타, 하네다)');
     expect(done.notices).toHaveLength(1);
   });
 
