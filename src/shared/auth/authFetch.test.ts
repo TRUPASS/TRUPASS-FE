@@ -382,6 +382,22 @@ describe('authFetch (API 클라이언트)', () => {
     const storeFromOtherTab = (user: typeof USER, token: string) =>
       localStorage.setItem('tp.auth', JSON.stringify(sessionOf(user, token)));
 
+    it('요청의 시간 제한이 먼저 지나면 보내지 않고 끝낸다. 재발급은 이어져 받은 토큰을 저장한다', async () => {
+      const { calls } = backend();
+      const held = heldRefresh();
+      signIn({ accessExpiresAt: Date.now() - 1000 });
+      const limit = new AbortController();
+
+      const pending = apiClient.GET('/users/me', { signal: limit.signal });
+      await held.started;
+      limit.abort(new DOMException('시간 초과', 'TimeoutError'));
+      await expect(pending).rejects.toMatchObject({ name: 'TimeoutError' });
+
+      held.open();
+      await vi.waitFor(() => expect(session.get()?.accessToken).toBe('access-late'));
+      expect(calls).toEqual([]);
+    });
+
     it('정상 갱신이면 받은 토큰을 저장한다', async () => {
       backend();
       const held = heldRefresh();
