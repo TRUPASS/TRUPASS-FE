@@ -25,7 +25,7 @@ export interface NotificationItem {
   subject: string;
   /** 주문 번호. 주문에 대한 알림이 아니면 null */
   checkoutId: number | null;
-  /** 자동 결제를 켠 검색 번호. 결제하지 않은 자동 결제의 알림에만 있다 */
+  /** 검색 번호. 결제하지 않은 자동 결제와 끝난 조건부 자동 결제의 알림에만 있다 */
   searchId: number | null;
   createdAt: string;
   read: boolean;
@@ -49,6 +49,7 @@ const known = isOneOf(
   'PASSKEY_RESET_REQUESTED',
   'PASSKEY_RESET_COMPLETED',
   'AUTO_PAYMENT_NOT_PAID',
+  'PRICE_WATCH_ENDED',
 );
 
 function readItem(raw: unknown): NotificationItem {

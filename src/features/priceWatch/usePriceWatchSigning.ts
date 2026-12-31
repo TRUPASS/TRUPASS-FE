@@ -16,6 +16,11 @@ import { session } from '@/shared/auth/session';
 import { assertPasskey } from '@/shared/lib/passkey';
 
 const REDO = '조건 확인부터 다시 해 주세요.';
+/** 응답을 받지 못했고 목록에도 아직 없다 */
+const NOT_SEEN: BlockGuide = {
+  text: '응답을 받지 못했고, 걸렸는지 아직 확인되지 않았습니다. 잠시 뒤 관리 화면에서 확인해 주세요. 확인하기 전에는 다시 서명하지 마세요.',
+  link: { label: '관리 화면에서 확인', to: routes.priceWatches },
+};
 /** 걸지 않았다고 분명히 답한 5xx */
 const REFUSED = ['AUTOPAY503_1', 'AUTOPAY503_2', 'MANDATE500_1', 'CHECKOUT503_1'];
 
@@ -82,12 +87,12 @@ export function usePriceWatchSigning(
     }
   };
 
-  /** 보낸 서명의 결과를 모를 때: 걸렸으면 끝내고, 걸리지 않았으면 처음부터 다시 한다 */
+  /** 보낸 서명의 결과를 모를 때: 걸렸으면 끝낸다. 보이지 않아도 서버가 아직 거는 중일 수 있어, 걸리지 않았다고 하지 않는다 */
   const check = async () => {
     setStep('checking');
     try {
       if (await look()) done();
-      else back({ text: `응답을 받지 못했고, 걸린 것이 없습니다. ${REDO}` });
+      else back(NOT_SEEN);
     } catch {
       setStep('unknown');
     }

@@ -144,6 +144,19 @@ export async function registerPriceWatch(
   return readResult(res, readPriceWatch);
 }
 
+/** 멈추기 응답을 기다리는 시간. 지나면 화면이 목록을 다시 읽는다 */
+const STOP_WAIT_MS = 15_000;
+
+/** 멈춘다. 이미 끝났으면 지금 상태를 그대로 주고, 결제가 시작됐으면 AUTOPAY409_2 다 */
+export async function cancelPriceWatch(owner: number, priceWatchId: number): Promise<PriceWatch> {
+  const res = await apiClient.POST('/price-watches/{priceWatchId}/cancel', {
+    params: { path: { priceWatchId } },
+    fetch: authFetchAs(owner),
+    signal: AbortSignal.timeout(STOP_WAIT_MS),
+  });
+  return readResult(res, readPriceWatch);
+}
+
 /** 내 조건부 자동 결제. 최근에 건 것부터 */
 export async function getPriceWatches(owner: number): Promise<PriceWatch[]> {
   const res = await apiClient.GET('/price-watches', { fetch: authFetchAs(owner) });

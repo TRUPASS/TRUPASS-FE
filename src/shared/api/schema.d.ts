@@ -821,6 +821,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/price-watches/{priceWatchId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 조건부 자동 결제 멈추기
+         * @description 본문이 없다. 이미 끝났으면 지금 상태를 그대로 준다. 목표가에 닿아 결제가 시작됐으면 AUTOPAY409_2
+         */
+        post: operations["cancelPriceWatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auto-payments/cancel-by-token": {
         parameters: {
             query?: never;
@@ -2234,10 +2254,10 @@ export interface components {
             result?: components["schemas"]["PaymentPage"];
         };
         /**
-         * @description 알림 종류. BOOKING_CONFIRMED 예약 확정 · BOOKING_FAILED 예약하지 못함(결제했으면 모두 돌려줬다) · BOOKING_UNDER_REVIEW 운영자가 확인 중 · BOOKING_CANCELLED 취소와 환불이 끝남 · CANCELLATION_REJECTED 판매자가 취소를 거절해 예약이 그대로 · DEPARTURE_SOON 여행이 일주일 안으로 다가옴 · DEPARTURE_TOMORROW 내일 떠남 · PASSKEY_RESET_REQUESTED 패스키 초기화를 요청함 · PASSKEY_RESET_COMPLETED 패스키를 초기화함 · AUTO_PAYMENT_NOT_PAID 자동 결제가 결제를 시작하지 않고 끝남(사용자가 멈춘 것은 알리지 않는다)
+         * @description 알림 종류. BOOKING_CONFIRMED 예약 확정 · BOOKING_FAILED 예약하지 못함(결제했으면 모두 돌려줬다) · BOOKING_UNDER_REVIEW 운영자가 확인 중 · BOOKING_CANCELLED 취소와 환불이 끝남 · CANCELLATION_REJECTED 판매자가 취소를 거절해 예약이 그대로 · DEPARTURE_SOON 여행이 일주일 안으로 다가옴 · DEPARTURE_TOMORROW 내일 떠남 · PASSKEY_RESET_REQUESTED 패스키 초기화를 요청함 · PASSKEY_RESET_COMPLETED 패스키를 초기화함 · AUTO_PAYMENT_NOT_PAID 자동 결제가 결제를 시작하지 않고 끝남(사용자가 멈춘 것은 알리지 않는다) · PRICE_WATCH_ENDED 조건부 자동 결제가 결제하지 않고 끝남(기한이 지났거나 결제할 수 없게 됐다. 사용자가 멈춘 것은 알리지 않는다)
          * @enum {string}
          */
-        NotificationType: "BOOKING_CONFIRMED" | "BOOKING_FAILED" | "BOOKING_UNDER_REVIEW" | "BOOKING_CANCELLED" | "CANCELLATION_REJECTED" | "DEPARTURE_SOON" | "DEPARTURE_TOMORROW" | "PASSKEY_RESET_REQUESTED" | "PASSKEY_RESET_COMPLETED" | "AUTO_PAYMENT_NOT_PAID";
+        NotificationType: "BOOKING_CONFIRMED" | "BOOKING_FAILED" | "BOOKING_UNDER_REVIEW" | "BOOKING_CANCELLED" | "CANCELLATION_REJECTED" | "DEPARTURE_SOON" | "DEPARTURE_TOMORROW" | "PASSKEY_RESET_REQUESTED" | "PASSKEY_RESET_COMPLETED" | "AUTO_PAYMENT_NOT_PAID" | "PRICE_WATCH_ENDED";
         /** @description 알림 목록 */
         NotificationPage: {
             /** @description 최근 순 */
@@ -2265,12 +2285,12 @@ export interface components {
             subject: string;
             /**
              * Format: int64
-             * @description 주문 ID. 내 여행의 tripId 와 같다. PASSKEY_RESET_ 으로 시작하는 알림과 AUTO_PAYMENT_NOT_PAID 는 null
+             * @description 주문 ID. 내 여행의 tripId 와 같다. PASSKEY_RESET_ 으로 시작하는 알림과 AUTO_PAYMENT_NOT_PAID · PRICE_WATCH_ENDED 는 null
              */
             checkoutId?: number | null;
             /**
              * Format: int64
-             * @description 검색 ID. AUTO_PAYMENT_NOT_PAID 일 때만 있다. 그 검색의 결과 화면으로 보낸다
+             * @description 검색 ID. AUTO_PAYMENT_NOT_PAID(그 검색) · PRICE_WATCH_ENDED(조건을 가져온 검색)일 때만 있다
              */
             searchId?: number | null;
             /** Format: date-time */
@@ -5739,6 +5759,37 @@ export interface operations {
                 };
             };
             /** @description AUTOPAY400_1(서명을 확인하지 못함) · AUTOPAY410_1(서명 요청 만료 · 이미 씀) · MANDATE500_1(서명 기록을 보관하지 못함) · 그 밖에는 서명 준비와 같다 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelPriceWatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                priceWatchId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 멈춘 뒤의 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePriceWatch"];
+                };
+            };
+            /** @description AUTOPAY404_3(없거나 남의 것) · AUTOPAY409_2(이미 결제가 시작됐다) · 401 */
             default: {
                 headers: {
                     [name: string]: unknown;

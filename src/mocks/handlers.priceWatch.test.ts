@@ -5,6 +5,7 @@ import { env } from '@/shared/lib/env';
 import { fakeAssertion } from '@/test/fakePasskey';
 import { readyToPay } from '@/test/payApp';
 import { mockDb } from './db';
+import { newNotices } from './fixtures/notifications';
 import { priceWatchView } from './priceWatchEngine';
 
 vi.mock('@/shared/auth/mode', () => ({ authMode: 'mock' }));
@@ -82,9 +83,18 @@ describe('POST /price-watches/signing-options', () => {
     ['CHECKOUT400_2', { travelerIds: [1] }],
     ['COMMON400_1', { personalInfoAgreed: false }],
     ['COMMON400_1', { intervalHours: 6 }],
+    ['COMMON400_1', { checkHour: 24 }],
+    ['COMMON400_1', { checkHour: 10.5 }],
   ])('%s: %o', async (code, changes) => {
     readyToPay(AUTO);
     expect((await prepare(changes)).code).toBe(code);
+  });
+
+  it('하루 짧은 대안을 골랐어도 여권은 처음 검색한 귀국일로 본다', async () => {
+    const selection = { flightOfferId: 151, stayOfferId: 401, addonIds: [] };
+    const search = { scenario: 'alternatives', selection } as const;
+    readyToPay({ ...AUTO, search, passportUntil: '2026-12-20' });
+    expect((await prepare()).code).toBe('CHECKOUT400_4');
   });
 
   it('결제 권한이 자동 결제를 허락하지 않거나 기한 전에 끝나면 거절한다', async () => {
@@ -143,5 +153,47 @@ describe('POST /price-watches', () => {
       nextCheckAt: null,
       finishedAt: '2026-12-10T15:00:00.000Z',
     });
+    expect(
+      newNotices([], [], mockDb.priceWatchesOf(1), [], Date.parse('2026-12-11T00:00:00Z')),
+    ).toMatchObject([
+      {
+        type: 'PRICE_WATCH_ENDED',
+        subject: '도쿄 조건부 자동 결제',
+        searchId: 1,
+        checkoutId: null,
+      },
+    ]);
+  });
+});
+
+describe('POST /price-watches/{id}/cancel', () => {
+  it('멈추면 끝나고, 다시 걸 수 있다. 이미 끝난 것은 그대로 준다', async () => {
+    readyToPay(AUTO);
+    await start();
+    const stop = () => call<Watch>('POST', '/price-watches/1/cancel');
+    const { result } = await stop();
+    expect(result).toMatchObject({ status: 'CANCELLED', reason: 'USER', active: false });
+    vi.setSystemTime(Date.now() + 60_000);
+    expect((await stop()).result.finishedAt).toBe(result.finishedAt);
+    expect(newNotices([], [], mockDb.priceWatchesOf(1), [], Date.now())).toEqual([]);
+    expect((await start()).status).toBe(200);
+    expect((await list()).map((w) => w.status)).toEqual(['WATCHING', 'CANCELLED']);
+  });
+
+  it('탈퇴로 목록이 줄어도 남은 것과 번호가 겹치지 않는다', async () => {
+    readyToPay(AUTO);
+    await start();
+    const [mine] = mockDb.priceWatchesOf(1);
+    const other = mockDb.addPriceWatch({ ...mine!, userId: 2 });
+    mockDb.withdrawUser(1);
+    const next = mockDb.addPriceWatch({ ...mine!, userId: 3 });
+    expect(next.priceWatchId).not.toBe(other.priceWatchId);
+    mockDb.savePriceWatch({ ...next, cancelledAt: Date.now() });
+    expect(mockDb.priceWatchesOf(2)).toEqual([other]);
+  });
+
+  it('없는 번호면 AUTOPAY404_3', async () => {
+    readyToPay(AUTO);
+    expect((await call('POST', '/price-watches/9/cancel')).code).toBe('AUTOPAY404_3');
   });
 });

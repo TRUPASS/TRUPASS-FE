@@ -5,6 +5,7 @@ import type { AutoPayStep } from './result';
 
 /** 자동 결제의 상태 한 줄과 이어서 볼 화면. 결과 · 내 여행 · 알림 화면의 위쪽에 둔다 */
 export function AutoPayLine({
+  label = '자동 결제',
   tone,
   name,
   children,
@@ -13,6 +14,8 @@ export function AutoPayLine({
   step,
   main,
 }: {
+  /** 이 칸의 이름 (스크린리더) */
+  label?: string;
   tone?: 'run' | 'ok' | 'warn';
   name: string;
   children: ReactNode;
@@ -24,7 +27,7 @@ export function AutoPayLine({
   main?: boolean;
 }) {
   return (
-    <section className="ap-line" aria-label="자동 결제">
+    <section className="ap-line" aria-label={label}>
       <div className="g2 grow">
         <div className="g2" role="status">
           <Status tone={tone}>{name}</Status>

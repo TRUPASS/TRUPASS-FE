@@ -680,7 +680,9 @@ export const mockDb = {
   },
   addPriceWatch(watch: Omit<MockPriceWatch, 'priceWatchId' | 'cancelledAt'>): MockPriceWatch {
     const list = allPriceWatches();
-    const added = { ...watch, priceWatchId: list.length + 1, cancelledAt: null };
+    // 탈퇴하면 목록에서 지우므로 개수로 번호를 정하지 않는다
+    const priceWatchId = Math.max(0, ...list.map((w) => w.priceWatchId)) + 1;
+    const added = { ...watch, priceWatchId, cancelledAt: null };
     savePriceWatches([...list, added]);
     return added;
   },

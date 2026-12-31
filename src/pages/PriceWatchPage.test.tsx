@@ -56,7 +56,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('조건을 확인하고 서명하면 걸리고 검색 결과로 간다', async () => {
+it('조건을 확인하고 서명하면 걸리고 관리 화면으로 간다', async () => {
   readyToPay(AUTO);
   openPay(PATH);
   await fillIn();
@@ -77,7 +77,7 @@ it('조건을 확인하고 서명하면 걸리고 검색 결과로 간다', asyn
   expect(screen.getByLabelText('목표가')).toBeDisabled();
 
   await userEvent.click(sign);
-  expect(await screen.findByText('검색 결과 화면')).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: '멈추기' })).toBeInTheDocument();
   expect(watches()).toHaveLength(1);
 });
 
@@ -180,7 +180,12 @@ it('응답을 받지 못하면 다시 보내지 않고 목록을 본다. 목록�
   expect(screen.queryByRole('button', CHECK)).toBeNull();
   server.resetHandlers();
   await userEvent.click(look);
-  expect(await screen.findByText(/걸린 것이 없습니다/)).toBeInTheDocument();
+  // 서버가 아직 거는 중일 수 있으므로 걸리지 않았다고 하지 않는다
+  expect(await screen.findByText(/아직 확인되지 않았습니다.*다시 서명하지 마세요/)).toBeVisible();
+  expect(screen.getByRole('link', { name: '관리 화면에서 확인' })).toHaveAttribute(
+    'href',
+    '/price-watches',
+  );
   expect(await button(CHECK)).toBeEnabled();
   expect(sent).toBe(1);
 });
@@ -231,7 +236,8 @@ it('응답을 받지 못한 사이 걸리고 끝났어도, 걸린 것으로 보�
     ),
   );
   await userEvent.click(sign);
-  expect(await screen.findByText('검색 결과 화면')).toBeInTheDocument();
+  expect(await screen.findByText('결제 완료')).toBeInTheDocument();
+  expect(screen.queryByText(/아직 확인되지 않았습니다/)).toBeNull();
 });
 
 it('보낸 뒤 날이 바뀌어 고를 기한이 없어져도, 걸렸는지 확인하게 한다', async () => {
@@ -318,7 +324,13 @@ it('날짜를 바꾼 대안을 골랐어도 걸 수 있고, 처음 검색한 날
 it('걸 수 없으면 까닭과 갈 곳을 보여 준다', async () => {
   readyToPay();
   openPay(PATH);
+  // 불러오는 중이라고 알리던 영역이 그대로 남아 까닭을 알린다
+  const told = (await screen.findByText('검색한 조건을 불러오는 중입니다')).closest(
+    '[role="status"]',
+  );
   expect(await screen.findByRole('link', { name: '결제 권한 다시 등록' })).toBeInTheDocument();
+  expect(told).toBeInTheDocument();
+  expect(told).toContainElement(screen.getByRole('link', { name: '결제 권한 다시 등록' }));
   expect(screen.queryByLabelText('목표가')).toBeNull();
 });
 

@@ -41,6 +41,7 @@ function withToken(request: Request, accessToken: string | undefined): Request {
  * - 401 을 받으면: 토큰을 바꾼 뒤 같은 요청을 한 번 더 보낸다. 바꾸지 못하면(다시 로그인해야 함) 401 응답을 그대로 돌려준다
  * - 바꾼 토큰이 다른 사람의 것이면 바꾸지 못한 것으로 본다 (앞 사람의 요청을 다음 사람 이름으로 보내지 않는다)
  * - 저장해 둔 만료 시각을 이미 넘겼으면 토큰을 바꾸러 가지 않고 만료로 끝낸다 (요청은 로그인하지 않은 것으로 나간다)
+ * - 요청에 signal 이 있으면 토큰을 기다리는 것도 그때까지다. 재발급은 멈추지 않고 두어, 받은 토큰을 다음 요청이 쓴다
  * - startedBy: 이 요청을 시작한 사람(userId). 실을 토큰이 그 사람의 것이 아니면 보내지 않고 AccountChangedError 를 던진다(authFetchAs)
  */
 export async function authFetch(request: Request, startedBy?: number): Promise<Response> {
@@ -56,7 +57,7 @@ export async function authFetch(request: Request, startedBy?: number): Promise<R
   const owner = current.user.userId;
   const mine = (s: Session | null) => (s?.user.userId === owner ? s : null);
   if (accessExpired(current)) {
-    current = mine(await refreshSession(current.refreshToken));
+    current = mine(await within(request.signal, refreshSession(current.refreshToken)));
     if (startedBy !== undefined && session.reload()?.user.userId !== startedBy) {
       throw new AccountChangedError();
     }
@@ -64,7 +65,7 @@ export async function authFetch(request: Request, startedBy?: number): Promise<R
   const first = await send(withToken(request, current?.accessToken));
   if (first.status !== 401 || !current) return first;
 
-  const next = mine(await refreshSession(current.refreshToken));
+  const next = mine(await within(request.signal, refreshSession(current.refreshToken)));
   if (!next) {
     // 다른 계정으로 바뀌어서 다시 보내지 못한 것이면 그렇게 알린다. 세션이 끝났거나 토큰을 바꾸지 못했으면 401 을 그대로 돌려준다
     const now = session.reload()?.user.userId;
@@ -74,6 +75,16 @@ export async function authFetch(request: Request, startedBy?: number): Promise<R
     return first;
   }
   return send(withToken(again, next.accessToken));
+}
+
+/** work 를 signal 이 끊길 때까지만 기다린다. 끊기면 그 까닭으로 던지고, work 는 그대로 둔다 */
+function within<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason as Error);
+    if (signal.aborted) stop();
+    else signal.addEventListener('abort', stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
 }
 
 /**

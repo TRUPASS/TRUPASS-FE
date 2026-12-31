@@ -322,7 +322,7 @@ function watchSource(request: Request, key: { searchId: number; versionNo: numbe
     // 고른 항공권이 날짜를 바꾼 대안이어도 처음 검색한 날짜로 다시 검색한다
     departureDate: TRIP.departDateFrom,
     returnDate: TRIP.returnDate,
-    endsOn: trip.flight.inbound?.arrivingAt.slice(0, 10) ?? trip.stay.checkOut,
+    endsOn: TRIP.returnDate,
   };
 }
 
@@ -435,9 +435,13 @@ function noticesOf({ userId }: MockUser): MockNotification[] {
   const known = mockDb.notificationsOf(userId);
   const now = Date.now();
   settleAutoPayments(userId, now);
-  newNotices(mockDb.checkoutsOf(userId), mockDb.autoPaymentsOf(userId), known, now).forEach(
-    mockDb.addNotification,
-  );
+  newNotices(
+    mockDb.checkoutsOf(userId),
+    mockDb.autoPaymentsOf(userId),
+    mockDb.priceWatchesOf(userId),
+    known,
+    now,
+  ).forEach(mockDb.addNotification);
   return mockDb.notificationsOf(userId);
 }
 const unreadIn = (list: MockNotification[]) => list.filter((n) => !n.read).length;
@@ -1481,6 +1485,19 @@ export function createHandlers({ searchScenario }: { searchScenario?: SearchScen
         createdAt: now,
       });
       return json(ok(priceWatchView(watch, now)));
+    }),
+
+    http.post(api('/price-watches/:priceWatchId/cancel'), ({ request, params }) => {
+      const user = signedInUser(request);
+      if (user instanceof Response) return user;
+      const now = Date.now();
+      const watch = mockDb
+        .priceWatchesOf(user.userId)
+        .find((w) => w.priceWatchId === Number(params.priceWatchId));
+      if (!watch) return autoPaymentFailure('AUTOPAY404_3');
+      const stopped = priceWatchView(watch, now).active ? { ...watch, cancelledAt: now } : watch;
+      mockDb.savePriceWatch(stopped);
+      return json(ok(priceWatchView(stopped, now)));
     }),
 
     http.get(api('/price-watches'), ({ request }) => {

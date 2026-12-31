@@ -3,6 +3,7 @@
 import type { Schemas } from '@/shared/api/client';
 import { seoulDate } from '@/shared/lib/seoulDate';
 import { notPaidNotice, type MockAutoPayment } from '../autoPaymentEngine';
+import { expiredNotice, type MockPriceWatch } from '../priceWatchEngine';
 import { cancelMs, CANCELED_AT, checkoutProgressOf, STEP_MS, type MockCheckout } from './checkout';
 import { plusDays, tripSummaryOf } from './trips';
 
@@ -72,10 +73,11 @@ function remindersOf(order: MockCheckout, now: number): Notice[] {
 
 type NewNotice = Omit<MockNotification, 'notificationId' | 'read'>;
 
-/** 이 사람의 주문과 자동 결제에서 아직 적지 않은 결과와 출발 전 안내를 오래된 순으로 */
+/** 이 사람의 주문 · 자동 결제 · 조건부 자동 결제에서 아직 적지 않은 결과와 출발 전 안내를 오래된 순으로 */
 export const newNotices = (
   orders: MockCheckout[],
   autoPayments: readonly MockAutoPayment[],
+  priceWatches: readonly MockPriceWatch[],
   known: MockNotification[],
   now: number,
 ): NewNotice[] =>
@@ -92,6 +94,12 @@ export const newNotices = (
     ...autoPayments.flatMap((auto): NewNotice[] => {
       const notice = notPaidNotice(auto);
       return notice ? [{ ...notice, userId: auto.userId, key: `auto.${auto.autoPaymentId}` }] : [];
+    }),
+    ...priceWatches.flatMap((watch): NewNotice[] => {
+      const notice = expiredNotice(watch, now);
+      return notice
+        ? [{ ...notice, userId: watch.userId, key: `watch.${watch.priceWatchId}` }]
+        : [];
     }),
   ]
     .filter(({ key }) => !known.some((n) => n.key === key))

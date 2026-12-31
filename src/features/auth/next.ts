@@ -46,6 +46,7 @@ const PAY_SCREENS: string[] = [
   routes.trips,
   routes.payments,
   routes.notifications,
+  routes.priceWatches,
 ];
 
 const trimSlash = (pathname: string) => pathname.replace(/\/+$/, '') || '/';

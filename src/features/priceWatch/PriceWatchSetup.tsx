@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
+import { routes } from '@/app/routes';
 import { BlockNote } from '@/features/autoPay/BlockNote';
 import { blockGuide, type BlockGuide } from '@/features/autoPay/blocked';
 import { TestPaymentNote } from '@/features/autoPay/TestPaymentNote';
@@ -60,7 +61,7 @@ export function PriceWatchSetup({ owner, searchKey }: { owner: number; searchKey
   /** 서명하기 전에 있던 것들. 응답을 받지 못했을 때 새로 걸린 것을 가려낸다 */
   const before = useRef<ReadonlySet<number>>(new Set());
   const flow = usePriceWatchSigning(owner, {
-    onDone: () => void navigate(results, { replace: true }),
+    onDone: () => void navigate(routes.priceWatches, { replace: true }),
     look: async () => {
       const { data, error } = await watches.refetch();
       if (error || !data) throw error ?? new Error('목록을 읽지 못했습니다');
@@ -113,7 +114,9 @@ export function PriceWatchSetup({ owner, searchKey }: { owner: number; searchKey
       {children}
     </>
   );
-  const stop = (guide: BlockGuide) => shell(<BlockNote {...guide} />);
+  // 불러오는 중이라는 안내와 걸 수 없는 까닭을 같은 자리에 두어, 바뀐 내용을 화면 읽기 프로그램이 읽게 한다
+  const tell = (children: ReactNode) => shell(<div role="status">{children}</div>);
+  const stop = (guide: BlockGuide) => tell(<BlockNote {...guide} />);
   const toResults = { label: '검색 결과로', to: results };
 
   const failed = [mine, watches, combination, offers, selection.version].filter(
@@ -137,8 +140,8 @@ export function PriceWatchSetup({ owner, searchKey }: { owner: number; searchKey
     );
   }
   if (!mine.data || !watches.data || !c || !o || !version) {
-    return shell(
-      <div className="row g8" role="status">
+    return tell(
+      <div className="row g8">
         <Spinner />
         <span className="t-md c2">검색한 조건을 불러오는 중입니다</span>
       </div>,
@@ -153,7 +156,7 @@ export function PriceWatchSetup({ owner, searchKey }: { owner: number; searchKey
     if (active) {
       return stop({
         text: '이미 걸어 둔 조건부 자동 결제가 있습니다. 한 번에 하나만 걸 수 있습니다.',
-        link: toResults,
+        link: { label: '걸어 둔 것 보기', to: routes.priceWatches },
       });
     }
     // 기다리는 자동 결제(AUTOPAY409_1)는 조건부 자동 결제를 막지 않는다
@@ -181,8 +184,8 @@ export function PriceWatchSetup({ owner, searchKey }: { owner: number; searchKey
     // 서명을 보낸 뒤 날이 바뀌어 기한이 없어졌어도, 이미 보낸 것의 결과는 확인하게 한다
     if (unknown) return shell(unknown);
     if (flow.step === 'signing' || flow.step === 'checking') {
-      return shell(
-        <div className="row g8" role="status">
+      return tell(
+        <div className="row g8">
           <Spinner />
           <span className="t-md c2">걸렸는지 확인하는 중입니다</span>
         </div>,
