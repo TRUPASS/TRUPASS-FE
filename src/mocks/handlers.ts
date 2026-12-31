@@ -322,7 +322,7 @@ function watchSource(request: Request, key: { searchId: number; versionNo: numbe
     // 고른 항공권이 날짜를 바꾼 대안이어도 처음 검색한 날짜로 다시 검색한다
     departureDate: TRIP.departDateFrom,
     returnDate: TRIP.returnDate,
-    endsOn: trip.flight.inbound?.arrivingAt.slice(0, 10) ?? trip.stay.checkOut,
+    endsOn: TRIP.returnDate,
   };
 }
 

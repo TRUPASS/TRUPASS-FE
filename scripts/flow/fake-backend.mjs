@@ -777,18 +777,23 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
     cardless.add(userId);
   };
 
-  const addNotice = (userId, item) =>
+  /** priceWatchId: 조건부 자동 결제의 알림이면 그 번호. 응답에는 넣지 않고 이미 적었는지 가릴 때만 쓴다 */
+  const addNotice = (userId, { priceWatchId, ...item }) =>
     notices.push({
       userId,
+      priceWatchId,
       item: { notificationId: notices.length + 1, searchId: null, ...item },
     });
   /** 그사이 정해진 주문의 결과를 알림으로 적고, 이 사람의 알림을 최근 순으로 준다 */
   const noticesOf = (userId, at) => {
-    // 주문의 알림은 주문 번호로, 결제하지 않은 자동 결제의 알림은 검색 번호로 가린다
-    const known = ({ type, checkoutId, searchId = null }) =>
+    // 주문의 알림은 주문 번호로, 결제하지 않은 자동 결제의 알림은 검색 번호로, 조건부 자동 결제의 알림은 그 번호로 가린다
+    const known = ({ type, checkoutId, searchId = null, priceWatchId }) =>
       notices.some(
-        ({ item }) =>
-          item.type === type && item.checkoutId === checkoutId && item.searchId === searchId,
+        ({ item, priceWatchId: watchId }) =>
+          item.type === type &&
+          item.checkoutId === checkoutId &&
+          item.searchId === searchId &&
+          watchId === priceWatchId,
       );
     const mine = (list) => list.filter((x) => x.userId === userId);
     [
@@ -798,8 +803,8 @@ export function createFakeBackend({ now: clock = Date.now } = {}) {
         .filter(Boolean)
         .map((n) => ({ ...n, createdAt: iso(n.createdAt) })),
       ...mine(priceWatches)
-        .map((w) => expiredNotice(w, at))
-        .filter(Boolean)
+        .map((w) => ({ priceWatchId: w.priceWatchId, ...expiredNotice(w, at) }))
+        .filter((n) => n.type)
         .map((n) => ({ ...n, createdAt: iso(n.createdAt) })),
     ]
       .filter((n) => !known(n))

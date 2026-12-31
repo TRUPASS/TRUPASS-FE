@@ -110,7 +110,8 @@ export function priceWatchTermsErrors(value: unknown): Record<string, string> {
   if (v.intervalHours != null && v.intervalHours !== 12 && v.intervalHours !== 24) {
     errors.intervalSupported = '재검색 간격은 12시간이나 24시간입니다.';
   }
-  if (v.checkHour != null && !(Number(v.checkHour) >= 0 && Number(v.checkHour) <= 23)) {
+  const hour = Number.isInteger(v.checkHour) ? Number(v.checkHour) : -1;
+  if (v.checkHour != null && !(hour >= 0 && hour <= 23)) {
     errors.checkHour = '0에서 23 사이여야 합니다';
   }
   return errors;
